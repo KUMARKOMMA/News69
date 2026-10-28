@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A global view of markets, cross-asset prices and financial headlines.">
+  <meta name="color-scheme" content="light dark">
+  <title>Market Atlas — Global Market News</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#news-section">Skip to headlines</a>
+  <header class="masthead">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div>MARKET <strong>ATLAS</strong><span class="brand-caption">THE WORLD, AT A GLANCE</span></div></div>
+    <div class="header-tools">
+      <span id="today" class="today"></span>
+      <label class="theme-label"><span class="sr-only">Colour theme</span>
+        <select id="theme" aria-label="Colour theme"><option value="system">◐ System</option><option value="light">☀ Light</option><option value="dark">☾ Dark</option></select>
+      </label>
+      <button id="refresh" class="refresh-button" type="button"><span aria-hidden="true">↻</span> Refresh</button>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="page-heading">
+      <div><div class="eyebrow">GLOBAL MARKET MONITOR</div><h1>Your world of markets.</h1><p class="subtitle">The indices, headlines and events moving the global economy.</p></div>
+      <div class="connection"><span id="connection-dot" class="status-dot"></span><span id="connection-text">Connecting to markets</span><small id="last-updated">Waiting for first update</small></div>
+    </div>
+    <div id="offline" class="notice" role="status" hidden>You’re offline. Previously loaded data may be out of date.</div>
+    <section aria-labelledby="indices-title" class="indices-section">
+      <div class="section-heading"><h2 id="indices-title">Global indices</h2><span class="section-note">Auto-refresh · 60 sec <span class="info-separator">/</span> Quotes may be delayed</span></div>
+      <p id="quotes-notice" class="inline-notice" role="status"></p>
+      <div id="indices" class="index-grid" aria-busy="true"></div>
+    </section>
+    <div class="content-grid">
+      <section id="news-section" class="news-section" aria-labelledby="news-title">
+        <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">The latest</h2><span id="news-count" class="count-label">Connecting</span></div><span class="section-note">Headlines · 5 min</span></div>
+        <div class="news-controls">
+          <div id="region-filters" class="region-filters" role="group" aria-label="Filter news by region">
+            {% for region in ['All', 'US', 'Europe', 'Asia', 'India', 'Macro'] %}
+            <button type="button" class="chip{% if region == 'All' %} active{% endif %}" data-region="{{ region }}" aria-pressed="{{ 'true' if region == 'All' else 'false' }}">{{ region }}</button>
+            {% endfor %}
+          </div>
+          <label class="search-box"><span aria-hidden="true">⌕</span><span class="sr-only">Search news headlines</span><input id="search" type="search" maxlength="120" placeholder="Search markets, companies, topics…" autocomplete="off"><kbd aria-hidden="true">/</kbd></label>
+        </div>
+        <p id="news-notice" class="inline-notice" role="status"></p>
+        <div id="news-list" class="news-list" aria-busy="true"></div>
+        <button id="load-more" class="load-more" type="button" hidden>Show more headlines</button>
+        <div id="news-footer" class="section-footnote"></div>
+      </section>
+      <aside class="sidebar" aria-label="Cross assets and upcoming events">
+        <section class="panel" aria-labelledby="assets-title">
+          <div class="panel-heading"><h2 id="assets-title">Across asset classes</h2><span aria-hidden="true">↗</span></div>
+          <div id="assets" class="asset-list" aria-busy="true"></div>
+          <p class="panel-footnote">Oil & gold: futures · BTC: USD<br>Changes versus the previous session close.</p>
+        </section>
+        <section class="panel calendar-panel" aria-labelledby="events-title">
+          <div class="panel-heading"><h2 id="events-title">On the horizon</h2><span class="calendar-icon" aria-hidden="true">▦</span></div>
+          <p class="panel-intro">Policy decisions & major earnings</p>
+          <div class="calendar-filters" role="group" aria-label="Filter calendar">
+            <button type="button" class="calendar-filter active" data-kind="all" aria-pressed="true">All</button>
+            <button type="button" class="calendar-filter" data-kind="central_bank" aria-pressed="false">Central banks</button>
+            <button type="button" class="calendar-filter" data-kind="earnings" aria-pressed="false">Earnings</button>
+          </div>
+          <p id="events-notice" class="inline-notice" role="status"></p>
+          <div id="events" class="event-list" aria-busy="true"></div>
+          <button id="more-events" class="more-events" type="button" hidden>Show more events</button>
+          <p class="panel-footnote">Dates shown in the event’s local timezone. Earnings are estimates; schedules can change.</p>
+        </section>
+        {% if summary_enabled %}
+        <section id="summary-panel" class="panel summary-panel" aria-labelledby="summary-title">
+          <div class="panel-heading"><h2 id="summary-title">The daily perspective</h2><span class="ai-label">AI</span></div>
+          <p id="summary-text">Preparing a headline digest…</p><div id="summary-sources"></div>
+          <p id="summary-note" class="panel-footnote"></p>
+        </section>
+        {% endif %}
+        <details class="source-panel"><summary>Source availability <span id="source-count"></span></summary><ul id="source-list"></ul></details>
+      </aside>
+    </div>
+    <footer class="footer"><span>◈ MARKET ATLAS <span class="footer-dim">/ A global perspective</span></span><span>Headlines link to their publishers. For information only.</span><a href="/api/health" target="_blank" rel="noopener">System status ↗</a></footer>
+  </main>
+  <div id="announcement" class="sr-only" role="status" aria-live="polite"></div>
+  <noscript><p class="notice">JavaScript is required to load quotes, headlines and the event calendar.</p></noscript>
+</body>
+</html>

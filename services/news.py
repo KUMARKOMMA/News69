@@ -1,0 +1,182 @@
+"""Bounded RSS aggregation, plain-text summaries, region tags and deduplication."""
+
+import calendar
+from dataclasses import replace
+import hashlib
+from html import unescape
+import logging
+import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from difflib import SequenceMatcher
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+
+import feedparser
+from bs4 import BeautifulSoup
+
+from feeds import get_feeds
+from services.common import CachedService, now_iso, recent
+from services.http import fetch
+
+log = logging.getLogger(__name__)
+REGIONS = ("US", "Europe", "Asia", "India", "Macro")
+RULES = [
+    ("India", r"\b(nifty|sensex|rbi|india|indian|rupee|mumbai|nse|bse)\b"),
+    ("Asia", r"\b(nikkei|hang seng|pboc|boj|china|chinese|japan|japanese|hong kong|asia|kospi|taiwan|israel|tel aviv|korea|korean)\b"),
+    ("Europe", r"\b(ftse|dax|ecb|europe|european|eurozone|boe|london|stoxx|germany|britain|poland|france|french|italy)\b"),
+    ("US", r"\b(fed|federal reserve|s&p|nasdaq|wall street|dow|us|united states|american|nvidia|alphabet|google|amazon|apple|microsoft|tesla|jetblue|boeing|coca-cola|amd|micron)\b|\bu\.s\."),
+    ("Macro", r"\b(oil|gold|inflation|rates|bitcoin|crypto|brent|wti|dollar|treasury|bonds)\b"),
+]
+
+
+def region_for(headline, default="Macro"):
+    for region, pattern in RULES:
+        if re.search(pattern, headline, re.I):
+            return region
+    return default if default in REGIONS else "Macro"
+
+
+def plain_text(value, max_chars=240, max_words=38):
+    soup = BeautifulSoup(unescape(str(value or "")[:16000]), "html.parser")
+    for node in soup(["script", "style", "iframe", "object"]):
+        node.decompose()
+    text = " ".join(soup.get_text(" ", strip=True).split())
+    words = text.split()
+    shortened = " ".join(words[:max_words])
+    if len(shortened) > max_chars:
+        shortened = shortened[:max_chars].rsplit(" ", 1)[0]
+    return shortened + ("…" if shortened != text else "")
+
+
+def safe_url(value):
+    try:
+        parsed = urlsplit(str(value or "").strip())
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+            return None
+        return parsed.geturl()
+    except ValueError:
+        return None
+
+
+def canonical_url(value):
+    parsed = urlsplit(value)
+    query = [(k, v) for k, v in parse_qsl(parsed.query) if not k.lower().startswith("utm_")]
+    return urlunsplit((parsed.scheme, parsed.netloc.lower(), parsed.path.rstrip("/"), urlencode(query), ""))
+
+
+def deduplicate(items):
+    result, urls, normalized = [], set(), []
+    for item in items:
+        title = " ".join(re.findall(r"\w+", item["headline"].lower()))
+        numbers = re.findall(r"\d+(?:\.\d+)?", item["headline"])
+        url = canonical_url(item["url"])
+        if url in urls:
+            continue
+        duplicate = any(title == previous or (
+            numbers == nums and SequenceMatcher(None, title, previous).ratio() >= 0.90
+        ) for previous, nums in normalized)
+        if duplicate:
+            continue
+        result.append(item)
+        normalized.append((title, numbers))
+        urls.add(url)
+    return result
+
+
+def parse_feed(raw, feed, now=None):
+    now = now or datetime.now(timezone.utc)
+    parsed = feedparser.parse(raw)
+    if not parsed.get("version") and not parsed.get("entries"):
+        raise ValueError("Response is not an RSS or Atom feed")
+    items = []
+    for entry in parsed.get("entries", [])[:60]:
+        if feed.via_google:
+            publisher = safe_url(entry.get("source", {}).get("href"))
+            host = urlsplit(publisher).hostname if publisher else ""
+            if host != feed.publisher_domain and not host.endswith("." + feed.publisher_domain):
+                continue
+        headline = plain_text(entry.get("title"), 240, 45)
+        url = safe_url(entry.get("link"))
+        if not headline or not url:
+            continue
+        stamp = entry.get("published_parsed") or entry.get("updated_parsed")
+        published = None
+        if stamp:
+            try:
+                date = datetime.fromtimestamp(calendar.timegm(stamp), timezone.utc)
+                if date > now + timedelta(minutes=10) or date < now - timedelta(days=7):
+                    continue
+                published = date.isoformat()
+            except (ValueError, OverflowError, TypeError):
+                pass
+        items.append({
+            "id": hashlib.sha256(url.encode()).hexdigest()[:20],
+            "headline": headline, "summary": "" if feed.via_google else plain_text(entry.get("summary", ""), 220, 35),
+            "url": url, "source": feed.name, "source_id": feed.id,
+            "region": region_for(headline, "US" if "/us-stocks/" in url else feed.region), "published_at": published,
+            "stale": False, "delivery": "google_news" if feed.via_google else "direct",
+        })
+    if not items:
+        raise ValueError("No usable recent entries in feed")
+    return items
+
+
+class NewsService(CachedService):
+    def __init__(self, cache, ttl=300, timeout=8, feeds=None):
+        super().__init__(cache, "news", ttl)
+        self.timeout, self.feeds = timeout, feeds if feeds is not None else get_feeds()
+
+    def load(self, old):
+        def one(feed):
+            checked = now_iso()
+            if not feed.enabled:
+                return [], {"id": feed.id, "name": feed.name, "status": "unavailable",
+                            "note": feed.note, "checked_at": checked}
+            try:
+                if not safe_url(feed.url):
+                    raise ValueError("Invalid configured feed URL")
+                selected = feed
+                try:
+                    items = parse_feed(fetch(feed.url, timeout=self.timeout), feed)
+                except Exception as direct_error:
+                    if not feed.fallback_url:
+                        raise
+                    log.warning("Direct RSS unavailable: %s (%s); using labelled aggregator", feed.id, type(direct_error).__name__)
+                    selected = replace(feed, url=feed.fallback_url, via_google=True,
+                                       name=feed.name + " (via Google News)")
+                    items = parse_feed(fetch(selected.url, timeout=self.timeout), selected)
+                return items, {"id": feed.id, "name": selected.name, "status": "ok",
+                               "delivery": "google_news" if selected.via_google else "direct",
+                               "note": "Publisher-checked headlines; Google News links to original articles" if selected.via_google else "",
+                               "count": len(items), "checked_at": checked, "last_success_at": checked}
+            except Exception as error:
+                log.warning("RSS source unavailable: %s (%s)", feed.id, type(error).__name__)
+                prior_status = next((s for s in (old or {}).get("sources", []) if s["id"] == feed.id), {})
+                last_success = prior_status.get("last_success_at")
+                retained = []
+                if recent(last_success, 86400):
+                    retained = [{**item, "stale": True} for item in (old or {}).get("items", [])
+                                if item["source_id"] == feed.id]
+                return retained, {"id": feed.id, "name": feed.name, "status": "unavailable",
+                                  "note": "Source unavailable" + (" · showing cached headlines" if retained else ""),
+                                  "checked_at": checked, "last_success_at": last_success}
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(one, self.feeds))
+        items = [item for batch, _ in results for item in batch]
+        items.sort(key=lambda item: item["published_at"] or "", reverse=True)
+        sources = [status for _, status in results]
+        good = sum(s["status"] == "ok" for s in sources)
+        return {"items": deduplicate(items)[:400], "sources": sources,
+                "updated_at": now_iso() if good else (old or {}).get("updated_at"),
+                "status": "ok" if good == len(sources) else "degraded" if items else "unavailable"}
+
+    def filtered(self, region="", query="", limit=60):
+        result = self.snapshot()
+        items = result["items"]
+        if region and region != "All":
+            items = [x for x in items if x["region"] == region]
+        if query:
+            terms = query.casefold().split()
+            items = [x for x in items if all(term in (x["headline"] + " " + x["summary"]).casefold() for term in terms)]
+        return {**result, "items": items[:limit], "total": len(items), "limit": limit}

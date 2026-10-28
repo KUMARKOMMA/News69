@@ -1,0 +1,133 @@
+"""Single Flask application with web/API blueprints and isolated service state."""
+
+import logging
+from collections.abc import Mapping
+from flask import Blueprint, Flask, current_app, jsonify, render_template, request
+from werkzeug.exceptions import BadRequest, HTTPException
+from config import load_config
+from providers.fyers_provider import FyersProvider
+from providers.yfinance_provider import YFinanceProvider
+from services.cache import MemoryTTLCache
+from services.common import now_iso
+from services.events import EventsService
+from services.news import NewsService, REGIONS
+from services.quotes import QuotesService
+from services.summary import SummaryService
+
+web = Blueprint('web', __name__)
+api = Blueprint('api', __name__, url_prefix='/api')
+
+
+def service(name):
+    return current_app.extensions['market_services'][name]
+
+
+@web.get('/')
+def index():
+    return render_template('index.html', summary_enabled=current_app.config['GEMINI_ENABLED'])
+
+
+@api.get('/quotes')
+def quotes():
+    result = service('quotes').snapshot()
+    return jsonify(result), 503 if result['status'] == 'unavailable' else 200
+
+
+@api.get('/news')
+def news():
+    regions = {r.lower(): r for r in (*REGIONS, 'All')}
+    raw_region = request.args.get('region', 'All').strip()
+    region = regions.get(raw_region.lower()) if raw_region else 'All'
+    if not region:
+        raise BadRequest('region must be All, US, Europe, Asia, India, or Macro')
+    query = request.args.get('q', '').strip()
+    if len(query) > 120:
+        raise BadRequest('q must be at most 120 characters')
+    try:
+        limit = int(request.args.get('limit', '60'))
+    except ValueError:
+        raise BadRequest('limit must be an integer from 1 to 200') from None
+    if not 1 <= limit <= 200:
+        raise BadRequest('limit must be an integer from 1 to 200')
+    result = service('news').filtered(region, query, limit)
+    return jsonify(result), 503 if result['status'] == 'unavailable' else 200
+
+
+@api.get('/events')
+def events():
+    result = service('events').snapshot()
+    return jsonify(result), 503 if result['status'] == 'unavailable' else 200
+
+
+@api.get('/summary')
+def summary():
+    result = service('summary').snapshot()
+    return jsonify(result), 503 if result['status'] == 'unavailable' else 200
+
+
+@api.get('/health')
+def health():
+    cache = current_app.extensions['market_cache']
+    states = {name: service(name).health() for name in ('quotes', 'news', 'events')}
+    unhealthy = any(s['status'] in ('degraded', 'unavailable') for s in states.values())
+    return jsonify(status='degraded' if unhealthy else 'ok', phase=7, timestamp=now_iso(),
+                   display_timezone='Asia/Kolkata', providers=states,
+                   cache={'backend': 'memory', 'scope': 'process',
+                          **{name: cache.inspect(name) for name in states}})
+
+
+def create_app(test_config: Mapping | None = None) -> Flask:
+    app = Flask(__name__)
+    app.config.from_mapping(load_config(read_dotenv=test_config is None))
+    if test_config is not None:
+        app.config.from_mapping(test_config)
+    logging.basicConfig(level=app.config['LOG_LEVEL'],
+                        format='%(asctime)s %(levelname)s %(name)s: %(message)s')
+    app.logger.setLevel(app.config['LOG_LEVEL'])
+    logging.getLogger('yfinance').setLevel(logging.CRITICAL)
+    cache = MemoryTTLCache(app.config['CACHE_MAX_ENTRIES'])
+    app.extensions['market_cache'] = cache
+    timeout = app.config['EXTERNAL_TIMEOUT_SECONDS']
+    yahoo = YFinanceProvider(timeout)
+    fyers = FyersProvider(app.config['FYERS_CLIENT_ID'], app.config['FYERS_ACCESS_TOKEN'], timeout) if app.config['QUOTE_PROVIDER'] == 'fyers' else None
+    news_service = NewsService(cache, app.config['NEWS_CACHE_TTL'], timeout)
+    app.extensions['market_services'] = {
+        'quotes': QuotesService(cache, yahoo, app.config['QUOTES_CACHE_TTL'], fyers),
+        'news': news_service,
+        'events': EventsService(cache, yahoo, app.config['EVENTS_CACHE_TTL'], timeout, app.config['EARNINGS_SYMBOLS']),
+        'summary': SummaryService(cache, news_service, app.config),
+    }
+    app.register_blueprint(web)
+    app.register_blueprint(api)
+
+    @app.after_request
+    def response_headers(response):
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+        response.headers['Content-Security-Policy'] = (
+            "default-src 'self'; script-src 'self'; style-src 'self'; "
+            "img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+        if response.is_json:
+            response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    @app.errorhandler(HTTPException)
+    def http_error(error):
+        response = error.get_response()
+        message = error.description if isinstance(error, BadRequest) else error.name
+        response.data = app.json.dumps({'error': {'code': error.code, 'message': message}})
+        response.content_type = 'application/json'
+        return response
+
+    @app.errorhandler(Exception)
+    def unexpected_error(error):
+        app.logger.exception('Unhandled request error')
+        return jsonify(error={'code': 500, 'message': 'Internal server error'}), 500
+
+    app.logger.info('Dashboard ready; providers load on demand')
+    return app
+
+
+if __name__ == '__main__':
+    application = create_app()
+    application.run(host=application.config['HOST'], port=application.config['PORT'], debug=False)

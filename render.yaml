@@ -1,0 +1,20 @@
+# Optional blueprint; review the host's plan before deploying.
+services:
+  - type: web
+    name: market-atlas
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python serve.py
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: PYTHON_VERSION
+        value: 3.12.14
+      - key: QUOTE_PROVIDER
+        value: yfinance
+      - key: GEMINI_ENABLED
+        value: 'false'
+      - key: LOG_LEVEL
+        value: INFO

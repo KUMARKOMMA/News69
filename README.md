@@ -1,0 +1,205 @@
+# Market Atlas — Global Market News Dashboard
+
+A complete single-page Flask dashboard with vanilla HTML/CSS/JavaScript. No frontend framework, build step, paid API key, or database is needed for the default setup. All seven implementation phases are included. FYERS and Gemini are optional and disabled by default.
+
+## Quick start: Windows PowerShell
+
+Extract the ZIP and open PowerShell in the extracted `market-dashboard` folder. Install Python 3.11 or newer first if necessary (`py -3 --version`).
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+.\.venv\Scripts\python.exe app.py
+```
+
+Open **http://127.0.0.1:5000**. Stop with **Ctrl+C**. Copy `.env.example` only on first setup; do not overwrite existing credentials when upgrading. Using the virtual environment's Python directly avoids PowerShell execution-policy changes.
+
+## Quick start: macOS / Linux
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+cp -n .env.example .env
+.venv/bin/python app.py
+```
+
+The first load fetches provider data and can take several seconds. Each panel loads independently. If port 5000 is busy, change `PORT` in `.env` and restart. This is a server application: opening `templates/index.html` directly will not work.
+
+For production serving locally, use `python serve.py` with the same virtual environment. It uses Waitress, not Flask's development server. Deployment instructions are in **DEPLOY.md**.
+
+## Included features
+
+- Ten indices: S&P 500, Nasdaq, Dow, PHLX Semiconductor (SOX), Nikkei 225, Hang Seng, FTSE 100, DAX, Sensex, Nifty 50.
+- WTI and Brent futures (USD/barrel), gold futures (USD/troy ounce), Bitcoin (USD), Dollar Index (points).
+- Price and change versus the previous close, directional symbols and red/green colours, provider observation timestamps and local session-close times where supplied.
+- RSS headlines, short plain-text excerpts, publisher links, region chips, multi-word search, pagination, and source status.
+- Upcoming Fed, ECB, BoJ and RBI decision dates; major US company earnings estimates. Central-bank and earnings filters and additional-event pagination.
+- Responsive desktop/mobile layout, system/light/dark theme, keyboard search shortcut `/`, focus styles, reduced-motion support, loading skeletons, empty/error/offline states.
+- Quotes refresh every 60 seconds, news every five minutes, calendar every hour while the page is visible. Returning to the page catches up due updates. Background tabs pause requests.
+- Manual refresh retrieves the current backend snapshot; it respects backend TTLs to avoid repeated provider calls across visitors. Cached errors retry after at most 30 seconds on the next request.
+- Optional read-only FYERS Indian indices including Bank Nifty; optional Gemini daily market digest.
+
+**Data semantics:** fetching every minute does not guarantee exchange-real-time data. Yahoo quotes may be delayed. Each quote shows the observation time separately from the dashboard's last-fetch timestamp. Indices are **points**, including Sensex/Nifty; Indian values use `en-IN` grouping and Asia/Kolkata time, without incorrectly treating an index level as a rupee asset price. Cross-asset prices retain their source currency. No FX conversion is performed. BTC's change is versus the previous daily UTC close, not a rolling 24-hour return.
+
+## Project layout
+
+```text
+market-dashboard/
+├── app.py                         # App factory and web/API blueprints
+├── config.py                      # Validated .env configuration
+├── feeds.py                       # Editable eight-source RSS catalogue
+├── providers/
+│   ├── base.py                    # Provider protocol and instrument metadata
+│   ├── yfinance_provider.py       # Yahoo quotes and earnings
+│   └── fyers_provider.py          # Optional read-only FYERS adapter
+├── services/
+│   ├── cache.py                   # TTL cache and Redis-ready interface
+│   ├── common.py                  # Refresh coalescing and metadata envelopes
+│   ├── http.py                    # Total HTTP timeout, bounded body, safe logs
+│   ├── news.py                    # RSS, tagging, deduplication and filtering
+│   ├── quotes.py                  # Parallel fetches and per-symbol fallback
+│   ├── events.py                  # Calendar parsers, snapshots and earnings
+│   └── summary.py                 # Optional cached Gemini digest
+├── data/calendar_snapshot.json    # Dated official-source fallback schedules
+├── templates/index.html
+├── static/css/app.css
+├── static/js/app.js
+├── static/favicon.svg
+├── tests/
+├── scripts/check_sources.py       # Optional live diagnostic
+├── serve.py                       # Cross-platform Waitress server
+├── requirements.txt
+├── requirements-lock.txt          # Exact versions used for verification
+├── .env.example
+├── .gitignore
+├── Dockerfile
+├── .dockerignore
+├── render.yaml
+├── DEPLOY.md
+├── VERIFICATION.md
+└── README.md
+```
+
+Package `__init__.py` files are also included. The ZIP excludes real `.env` files, credentials, virtual environments, runtime caches, browser QA fixtures and downloaded news content.
+
+## Environment configuration
+
+Copy `.env.example` to `.env`. Settings load beside `config.py`; existing host environment variables take precedence. Restart after changes. Invalid configuration fails at startup with a specific message. No credentials appear in client JavaScript or API responses.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| HOST | 127.0.0.1 | Bind address; use 0.0.0.0 on a host/container |
+| PORT | 5000 | HTTP port; host-provided PORT takes precedence |
+| LOG_LEVEL | INFO | DEBUG, INFO, WARNING, ERROR, CRITICAL |
+| CACHE_BACKEND | memory | Redis-ready interface; only memory implemented |
+| CACHE_MAX_ENTRIES | 256 | Bounded count of aggregate cache entries |
+| NEWS_CACHE_TTL | 300 | RSS cache lifetime in seconds |
+| QUOTES_CACHE_TTL | 60 | Quote cache lifetime in seconds |
+| EVENTS_CACHE_TTL | 3600 | Calendar/earnings cache lifetime in seconds |
+| EXTERNAL_TIMEOUT_SECONDS | 8 | Total timeout per HTTP request, maximum 8 |
+| QUOTE_PROVIDER | yfinance | `fyers` enables hybrid Indian quotes |
+| FYERS_CLIENT_ID | empty | Optional FYERS application ID |
+| FYERS_ACCESS_TOKEN | empty | Optional FYERS token; keep current |
+| REUTERS_RSS_URL | empty | Optional direct Reuters RSS override; otherwise labelled Google News delivery |
+| EARNINGS_SYMBOLS | AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA | Up to 20 US earnings tickers; empty disables |
+| GEMINI_ENABLED | false | Explicit opt-in for daily AI digest |
+| GEMINI_API_KEY | empty | Required only when Gemini is enabled |
+| GEMINI_MODEL | gemini-3.5-flash | Configurable supported Gemini model ID |
+
+FYERS mode requires both FYERS credentials. Gemini mode requires its key. Neither is called with the default settings.
+
+## APIs
+
+| Endpoint | Behaviour |
+| --- | --- |
+| `GET /api/quotes` | `quotes` array containing indices and assets, aggregate status, sources, update time and cache metadata |
+| `GET /api/news?region=India&q=nifty&limit=20` | Filtered `items`, total matches, limit, source status and freshness |
+| `GET /api/events` | Upcoming `events`, per-source status and freshness |
+| `GET /api/health` | Provider state and cache age without fetching external data or exposing secrets |
+| `GET /api/summary` | Disabled by default; daily digest when explicitly enabled |
+
+News regions: `All`, `US`, `Europe`, `Asia`, `India`, `Macro` (case-insensitive). Search requires every word to occur in the headline or summary. `q` is at most 120 characters; `limit` is 1–200 (default 60). Filtering reuses one aggregate news cache, avoiding cache entries for arbitrary searches.
+
+Successful or partial data returns HTTP 200; total unavailability returns HTTP 503 with a structured payload. Invalid filters return JSON 400. Unknown routes return JSON 404. Unexpected exceptions are logged and return a generic JSON 500. `/api/health` remains HTTP 200 for a running app, while its `status` reports degradation; hosting health checks therefore do not restart an otherwise healthy app for upstream outages. Before initial fetch, providers report `not_initialized`.
+
+`updated_at` means the last fetch with usable data. `last_attempt_at` is the last attempted refresh. Individual quotes also contain `observed_at` and `fetched_at`. Cache metadata describes the response envelope's lifetime; it does not replace data timestamps. No browser-side HTTP caching obscures these values.
+
+## News sources and failure handling
+
+The editable `get_feeds()` list in `feeds.py` has all eight requested publishers. Add or remove a `Feed` entry there. Feeds must be RSS/Atom over HTTP(S), not article pages.
+
+- **Reuters Business:** publisher-checked headlines via Google News RSS by default, explicitly labelled “Reuters Business (via Google News)”. Set `REUTERS_RSS_URL` to use your authorized direct RSS feed instead. This is aggregator delivery, not an official free Reuters newswire.
+- **CNBC Markets:** verified CNBC markets RSS endpoint on `search.cnbc.com`.
+- **Economic Times, Livemint, Nikkei Asia and Investing.com:** their RSS endpoints are configured.
+- **Yahoo Finance:** a working Yahoo ticker-headline RSS endpoint covering the default large-cap US tickers. It is a curated ticker feed, not an exhaustive world-news wire. Syndicated stories link to the URL supplied by Yahoo.
+- **Moneycontrol:** tries its direct RSS first. On failure, it uses publisher-checked Google News RSS, labelled “Moneycontrol (via Google News)”. If both fail, the existing stale-data/unavailable handling applies.
+
+Google News items must identify the expected publisher domain in their RSS source metadata. This is an attribution check, not cryptographic verification. Aggregator links go through Google News to the original article. Aggregator descriptions merely repeat headlines, so those cards omit the summary instead of inventing one. Coverage and timing can differ from a publisher feed.
+
+Feeds fetch concurrently with bounded response sizes. Each feed contributes up to 60 items; the aggregate is capped at 400. Items older than seven days or implausibly far in the future are ignored. Unknown publication times are labelled and sorted last, never replaced with a fabricated publication time. HTML is removed, entities decoded, and summaries limited to 35 words/220 characters. No full article bodies are fetched. Similar headlines are deduplicated; meaningful numerical differences are preserved. Tags are deterministic keyword heuristics with a source-region fallback and can misclassify ambiguous stories.
+
+If a previously working feed fails, its retained headlines can remain for up to 24 hours with a cached label; other feeds continue updating. The browser inserts all external content through text nodes/`textContent`, and links allow only HTTP(S). A Content Security Policy additionally blocks inline scripts.
+
+## Calendar provenance and maintenance
+
+Fed, ECB, BoJ and RBI schedules are fetched from official pages and parsed into decision days. Multi-day meetings use the final day, not the meeting's start. The date is displayed in the event's own timezone; exact announcement times are deliberately marked **TBA** when not represented in the schedule parser. No release time is invented. Earnings dates come from yfinance and are always labelled estimates, with company/Yahoo links.
+
+If an official source is unavailable or its page structure changes, the service first uses recent cached events, then the dated schedule in `data/calendar_snapshot.json`. Saved entries are visibly labelled with their verification date. Past entries are removed even during the hourly cache lifetime; expired schedules are never rolled forward into invented future dates.
+
+The included fallback was checked against official pages on **27 October 2026**. RBI initially timed out but succeeded during the final live test; its snapshot now also uses the official source. RBI publishes annual schedule URLs, so update the RBI URL in `BANKS` in `services/events.py` when the new annual notice is published. The other parsers discover years from their source pages. Keep snapshots current by reviewing dates against official announcements. Empty or changed sources are reported rather than treated as verified schedules.
+
+## Cache design / Redis migration
+
+`CacheBackend` defines `get`, `set`, `delete`, `clear`, and `inspect`. Values are JSON-serializable copies; top-level `None` is reserved for cache misses. Expiry uses a monotonic clock. Thread locks protect operations, and a per-service refresh lock coalesces concurrent cold-cache requests. Expired data is returned only through explicit stale access. Eviction prefers expired entries, then least-recently-used entries.
+
+The memory cache is per process and resets on restart. Use a **single application process** until adding shared storage; Waitress provides concurrent threads within that process. Quote fallback is limited to six hours since the last successful fetch; stale news to 24 hours; runtime calendar fallback to seven days, followed by labelled static schedules.
+
+For Redis, implement the same protocol, preserve payload/update/expiry metadata, retain an envelope for explicit stale fallback, and use shared timestamps rather than storing process-monotonic values. Add distributed refresh locks for multiple workers, select the adapter in `create_app`, and keep `REDIS_URL` in the environment. Redis is not claimed to be implemented: `CACHE_BACKEND=redis` currently fails clearly.
+
+## Optional FYERS
+
+1. Create/authorize your FYERS API app through FYERS and obtain its Market Data permission and current token.
+2. Set `QUOTE_PROVIDER=fyers`, `FYERS_CLIENT_ID`, and `FYERS_ACCESS_TOKEN` in `.env`.
+3. Restart. Nifty 50, Sensex and the extra Bank Nifty tile use FYERS. The other markets continue using yfinance.
+4. On token or symbol-access errors, the affected tiles show unavailable/cached data; they do not silently switch providers. Renew credentials through FYERS when needed.
+
+This adapter only reads `/data/quotes`; it never places orders. Account entitlement and valid credentials are required. Live account authentication was not tested because no credentials were supplied; response parsing and authorization-header construction are covered by mocked tests.
+
+Official reference: https://fyers.in/api-docs/v3/api/market-data/quotes/
+
+## Optional Gemini daily summary
+
+Set `GEMINI_ENABLED=true`, add `GEMINI_API_KEY`, and choose a supported `GEMINI_MODEL`. Restart to reveal the digest card. The service sends up to 24 recent, non-cached headline records (title, publisher, region and publication time), not full articles or account data. The system prompt treats feed text as untrusted data and asks for a neutral short digest using only those headlines.
+
+The successful digest is cached until the next midnight in Asia/Kolkata; failures retry no sooner than five minutes. With in-memory caching, a restart or another process can generate another digest that day. Provider charges/quotas may apply when you enable this option. No Gemini requests were made during this build; a mocked API verifies parsing and daily caching. For multi-instance hosting, add shared storage/budget controls before enabling it broadly.
+
+Official reference: https://ai.google.dev/api/generate-content
+
+## Tests and diagnostics
+
+```powershell
+# Windows
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe scripts\check_sources.py
+```
+
+```bash
+# macOS / Linux
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python scripts/check_sources.py
+```
+
+The unit suite is offline and uses controlled provider responses. The optional source check makes real, bounded network requests and prints counts/statuses. It does not enable Gemini. See **VERIFICATION.md** for tested versions, observed live-source availability and browser QA scope.
+
+## Phase completion
+
+1. Flask foundation, config, TTL cache and instructions.
+2. Pluggable quote providers and `/api/quotes`.
+3. RSS pipeline, region tagging, search and `/api/news`.
+4. Live-source calendar/earnings service and `/api/events`.
+5. Responsive vanilla frontend, tiles, feeds, filters and themes.
+6. Auto-refresh, loading states, error/stale/offline handling and polish.
+7. Optional FYERS, Gemini daily digest, production entry point and Render/Railway deployment guide.
+
+No production deployment or account creation has been performed. The default application is ready to run locally.

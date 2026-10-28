@@ -1,0 +1,361 @@
+/* Safe DOM rendering, independent refresh cycles, theme and responsive filters. */
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  region: "All", query: "", news: null, quotes: null, events: null,
+  kind: "all", newsLimit: 20, eventLimit: 6, requests: {}, sequences: {},
+  lastPoll: {}, failures: {}, searchTimer: null
+};
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+function link(url, label, className) {
+  let parsed;
+  try { parsed = new URL(url); } catch { return element("span", className, label); }
+  if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) {
+    return element("span", className, label);
+  }
+  const node = element("a", className, label);
+  node.href = parsed.href;
+  node.target = "_blank";
+  node.rel = "noopener noreferrer";
+  return node;
+}
+function formatTime(value, zone = "Asia/Kolkata", withDate = false) {
+  if (!value || !Number.isFinite(new Date(value).getTime())) return "Time unavailable";
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: zone, ...(withDate ? { day: "numeric", month: "short" } : {}),
+    hour: "2-digit", minute: "2-digit", timeZoneName: "short"
+  }).format(new Date(value));
+}
+function relativeTime(value) {
+  if (!value) return "Time not supplied";
+  const diff = Math.max(0, (Date.now() - new Date(value).getTime()) / 1000);
+  if (!Number.isFinite(diff)) return "Time not supplied";
+  if (diff < 60) return "Just now";
+  if (diff < 3600) return Math.floor(diff / 60) + "m ago";
+  if (diff < 86400) return Math.floor(diff / 3600) + "h ago";
+  return Math.floor(diff / 86400) + "d ago";
+}
+function priceText(quote) {
+  if (!Number.isFinite(quote.price)) return "—";
+  const options = { maximumFractionDigits: 2, minimumFractionDigits: 2 };
+  if (quote.unit !== "points" && quote.kind === "asset") {
+    options.style = "currency"; options.currency = quote.currency;
+  }
+  return new Intl.NumberFormat(quote.region === "India" ? "en-IN" : "en-US", options).format(quote.price);
+}
+function changeNode(quote) {
+  const value = quote.change_percent;
+  if (!Number.isFinite(value)) return element("div", "quote-change neutral", "Change unavailable");
+  const cls = value > 0 ? "positive" : value < 0 ? "negative" : "neutral";
+  return element("div", "quote-change " + cls,
+    (value > 0 ? "▲ +" : value < 0 ? "▼ " : "• ") + value.toFixed(2) + "%");
+}
+function loading(container, count, type) {
+  container.replaceChildren();
+  container.setAttribute("aria-busy", "true");
+  for (let i = 0; i < count; i++) {
+    const card = element("div", type === "quote" ? "quote-card skeleton-card" : "skeleton-story");
+    card.setAttribute("aria-hidden", "true");
+    card.append(element("div", "skeleton skeleton-line short"),
+      element("div", "skeleton skeleton-line " + (type === "quote" ? "price" : "")),
+      element("div", "skeleton skeleton-line short"));
+    container.append(card);
+  }
+}
+function empty(container, title, message, retry) {
+  const panel = element("div", "empty-state");
+  panel.append(element("strong", "", title), element("div", "", message));
+  if (retry) {
+    const button = element("button", "", "Try again");
+    button.type = "button"; button.addEventListener("click", retry); panel.append(button);
+  }
+  container.replaceChildren(panel);
+}
+
+async function requestData(name, path, render, timeout = 90000, replace = false) {
+  if (state.requests[name] && !replace) return state.requests[name].promise;
+  if (replace && state.requests[name]) state.requests[name].controller.abort();
+  const controller = new AbortController();
+  const sequence = (state.sequences[name] || 0) + 1;
+  state.sequences[name] = sequence;
+  const timer = setTimeout(() => controller.abort(), timeout);
+  const promise = (async () => {
+    try {
+      const response = await fetch(path, { signal: controller.signal, cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok && !(response.status === 503 && data.status === "unavailable")) {
+        throw new Error("Request failed");
+      }
+      if (sequence !== state.sequences[name]) return;
+      state.lastPoll[name] = Date.now();
+      state.failures[name] = false;
+      render(data);
+    } catch (error) {
+      if (sequence !== state.sequences[name]) return;
+      state.failures[name] = true;
+      showFailure(name);
+    } finally {
+      clearTimeout(timer);
+      if (sequence === state.sequences[name]) {
+        delete state.requests[name];
+        updateConnection();
+      }
+    }
+  })();
+  state.requests[name] = { controller, promise };
+  return promise;
+}
+function showFailure(name) {
+  const labels = { quotes: "Quotes", news: "News", events: "Calendar", summary: "Daily summary" };
+  const notice = $(name + "-notice");
+  if (notice) notice.textContent = labels[name] + " could not refresh. " +
+    (state[name] ? "Showing the previous response; it may be out of date." : "Check your connection and try again.");
+  if (name === "quotes") {
+    $("indices").setAttribute("aria-busy", "false"); $("assets").setAttribute("aria-busy", "false");
+    if (!state.quotes) {
+      empty($("indices"), "Quotes unavailable", "The market provider did not respond.", refreshQuotes);
+      empty($("assets"), "Prices unavailable", "Try refreshing again.");
+    } else {
+      $("indices").querySelectorAll(".quote-card").forEach(n => n.classList.add("is-stale"));
+    }
+  }
+  if (name === "news") {
+    $("news-list").setAttribute("aria-busy", "false");
+    if (!state.news) empty($("news-list"), "Headlines unavailable", "No fresh response from the news service.", refreshNews);
+  }
+  if (name === "events") {
+    $("events").setAttribute("aria-busy", "false");
+    if (!state.events) empty($("events"), "Calendar unavailable", "No schedule could be loaded.", refreshEvents);
+  }
+  if (name === "summary" && $("summary-text")) $("summary-text").textContent = "The daily summary is unavailable.";
+}
+
+function renderQuotes(data) {
+  state.quotes = data;
+  $("indices").replaceChildren(); $("assets").replaceChildren();
+  for (const quote of data.quotes || []) {
+    if (quote.kind === "index") {
+      const card = element("article", "quote-card" + (quote.stale ? " is-stale" : ""));
+      const top = element("div", "quote-top");
+      top.append(element("span", "market-code", quote.region));
+      if (quote.stale) top.append(element("span", "status-label", "Cached"));
+      else if (quote.status === "unavailable") top.append(element("span", "status-label", "Unavailable"));
+      else if (quote.market_state === "closed") top.append(element("span", "mini-badge", "Closed"));
+      card.append(top, element("h3", "quote-title", quote.name));
+      const price = element("div", "quote-price", priceText(quote));
+      price.append(element("span", "quote-unit", "pts"));
+      card.append(price, changeNode(quote));
+      const time = element("div", "quote-time",
+        quote.observed_at ? "As of " + formatTime(quote.observed_at, quote.timezone, true) : "Awaiting provider data");
+      time.title = (quote.delay_note || quote.error || "") +
+        (quote.session_close ? " · Session close: " + formatTime(quote.session_close, quote.timezone, true) : "");
+      card.append(time);
+      if (quote.session_close) card.append(element("div", "quote-time", "Close " + formatTime(quote.session_close, quote.timezone)));
+      $("indices").append(card);
+    } else {
+      const row = element("div", "asset-row");
+      const label = element("div");
+      label.append(element("div", "asset-name", quote.name), element("span", "asset-symbol", quote.unit));
+      const values = element("div", "asset-values");
+      values.append(element("div", "asset-price", priceText(quote)), changeNode(quote));
+      values.append(element("div", "quote-time", quote.stale ? "Cached · " + relativeTime(quote.fetched_at) :
+        quote.observed_at ? formatTime(quote.observed_at, quote.timezone, true) : "Unavailable"));
+      row.append(label, values); $("assets").append(row);
+    }
+  }
+  const failed = (data.quotes || []).filter(q => q.status !== "ok").length;
+  $("quotes-notice").textContent = failed ? failed + " instruments unavailable or cached. Available markets continue updating." : "";
+  $("indices").setAttribute("aria-busy", "false"); $("assets").setAttribute("aria-busy", "false");
+}
+
+function renderNews(data) {
+  state.news = data;
+  drawNews();
+  const bad = (data.sources || []).filter(s => s.status !== "ok");
+  $("news-notice").textContent = bad.length ? "Source unavailable: " + bad.map(s => s.name).join(", ") + "." : "";
+  $("news-footer").textContent = data.updated_at ? "News updated " + formatTime(data.updated_at) +
+    " · Brief excerpts only. Read the full story at its source." : "Waiting for available RSS sources.";
+  renderSources();
+}
+function drawNews() {
+  const data = state.news;
+  $("news-list").replaceChildren();
+  $("news-list").setAttribute("aria-busy", "false");
+  $("news-count").textContent = (data.total || 0) + " stories";
+  if (!data.items || !data.items.length) {
+    empty($("news-list"), data.status === "unavailable" ? "News sources unavailable" : "No matching headlines",
+      data.status === "unavailable" ? "The dashboard will retry automatically." : "Try another region or a broader search.");
+  }
+  for (const item of (data.items || []).slice(0, state.newsLimit)) {
+    const card = element("article", "news-card");
+    const meta = element("div", "news-meta");
+    const tagClass = ["US", "Europe", "Asia", "India", "Macro"].includes(item.region) ? item.region.toLowerCase() : "macro";
+    meta.append(element("span", "tag tag-" + tagClass, item.region), element("span", "", item.source));
+    if (item.stale) meta.append(element("span", "status-label", "Cached"));
+    const time = element("time", "story-time", relativeTime(item.published_at));
+    if (item.published_at) { time.dateTime = item.published_at; time.title = formatTime(item.published_at, "Asia/Kolkata", true); }
+    meta.append(time);
+    const title = element("h3");
+    title.append(link(item.url, item.headline));
+    card.append(meta, title, element("p", "", item.summary));
+    const arrow = element("span", "story-arrow", "↗"); arrow.setAttribute("aria-hidden", "true");
+    card.append(arrow); $("news-list").append(card);
+  }
+  $("load-more").hidden = state.newsLimit >= (data.items || []).length;
+  $("announcement").textContent = (data.total || 0) + " matching headlines.";
+}
+
+function renderEvents(data) {
+  state.events = data; drawEvents(); renderSources();
+  const bad = (data.sources || []).filter(s => s.status !== "ok");
+  $("events-notice").textContent = bad.length ? "Some sources are unavailable. Saved dates and estimates are labelled below." : "";
+}
+function drawEvents() {
+  const all = (state.events?.events || []).filter(e => state.kind === "all" || e.kind === state.kind);
+  $("events").replaceChildren(); $("events").setAttribute("aria-busy", "false");
+  if (!all.length) empty($("events"), "No upcoming events available", "Try another category or check back after the next refresh.");
+  for (const event of all.slice(0, state.eventLimit)) {
+    const row = element("div", "event-row");
+    const parts = event.date.split("-");
+    // Parse date-only values at noon UTC to avoid accidental local-day shifting.
+    const day = new Date(event.date + "T12:00:00Z");
+    const calendar = element("div", "event-date");
+    calendar.append(element("span", "", day.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })),
+      document.createTextNode(parts[2]));
+    const content = element("div");
+    content.append(element("span", "event-kind", event.kind === "central_bank" ? "Monetary policy" : "Company earnings"),
+      link(event.source_url, event.title, "event-title"));
+    const localZone = event.timezone.replaceAll("_", " ").split("/").pop();
+    content.append(element("div", "event-detail", localZone + " · Time TBA · " + parts[0]));
+    if (event.status !== "scheduled") {
+      content.append(element("div", "event-detail", event.status === "snapshot" ? "Saved schedule · checked " + (event.verified_at || "").slice(0, 10) :
+        event.status === "stale" ? "Cached estimate" : "Estimated date"));
+    }
+    content.title = (event.note || "") + " Source: " + event.source;
+    row.append(calendar, content); $("events").append(row);
+  }
+  $("more-events").hidden = state.eventLimit >= all.length;
+}
+function renderSources() {
+  $("source-list").replaceChildren();
+  const newsSources = state.news?.sources || [];
+  $("source-count").textContent = newsSources.length ? " · " + newsSources.filter(s => s.status === "ok").length + "/" + newsSources.length + " news feeds" : "";
+  const sources = [...newsSources, ...(state.events?.sources || [])];
+  for (const source of sources) {
+    const li = element("li", "", source.name);
+    li.append(element("span", source.status === "ok" ? "positive" : "neutral", source.status === "ok" ? "Available" : "Unavailable"));
+    if (source.note) li.append(element("small", "", source.note));
+    $("source-list").append(li);
+  }
+}
+function renderSummary(data) {
+  if (!$("summary-panel")) return;
+  $("summary-text").textContent = data.text || "The daily summary is unavailable.";
+  $("summary-note").textContent = data.note || "";
+  $("summary-sources").replaceChildren();
+  $("summary-sources").className = "summary-sources";
+  for (const source of data.sources || []) $("summary-sources").append(link(source.url, source.headline));
+}
+function updateConnection() {
+  const offline = !navigator.onLine;
+  $("offline").hidden = !offline;
+  const degraded = Object.values(state.failures).some(Boolean) ||
+    [state.quotes, state.news, state.events].some(d => d && d.status !== "ok");
+  const pending = Object.keys(state.requests).length > 0;
+  $("connection-dot").className = "status-dot " + (offline || degraded ? "warning" : pending ? "" : "live");
+  $("connection-text").textContent = offline ? "Offline · updates paused" : pending ? "Updating your market view" :
+    degraded ? "Updating · some sources unavailable" : "Automatic updates active";
+  const times = [["Quotes", state.quotes?.updated_at], ["News", state.news?.updated_at]].filter(x => x[1]);
+  $("last-updated").textContent = times.length ? times.map(([label, t]) => label + " " + formatTime(t)).join(" · ") : "Waiting for first update";
+}
+function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuotes); }
+function refreshNews(replace = false) {
+  const query = new URLSearchParams({ region: state.region, q: state.query, limit: "200" });
+  return requestData("news", "/api/news?" + query.toString(), renderNews, 30000, replace);
+}
+function refreshEvents() { return requestData("events", "/api/events", renderEvents); }
+async function refreshAll() {
+  if (!navigator.onLine) { updateConnection(); return; }
+  $("refresh").disabled = true;
+  await Promise.allSettled([refreshQuotes(), refreshNews(), refreshEvents()]);
+  $("refresh").disabled = false;
+  if ($("summary-panel")) requestData("summary", "/api/summary", renderSummary);
+}
+function applyFilters() {
+  state.newsLimit = 20; state.news = null;
+  $("load-more").hidden = true;
+  $("news-count").textContent = "Searching";
+  loading($("news-list"), 3, "news");
+  refreshNews(true);
+}
+function applyTheme(theme) {
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  $("theme").value = theme;
+}
+let savedTheme = "system";
+try { savedTheme = localStorage.getItem("market-atlas-theme") || "system"; } catch { /* Storage is optional. */ }
+applyTheme(["system", "light", "dark"].includes(savedTheme) ? savedTheme : "system");
+$("theme").addEventListener("change", (event) => {
+  applyTheme(event.target.value);
+  try { localStorage.setItem("market-atlas-theme", event.target.value); } catch { /* Keep theme in memory. */ }
+});
+$("refresh").title = "Fetch the latest backend snapshot. Provider TTLs still apply.";
+$("refresh").addEventListener("click", refreshAll);
+$("region-filters").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-region]");
+  if (!button) return;
+  state.region = button.dataset.region;
+  document.querySelectorAll(".chip").forEach(n => {
+    n.classList.toggle("active", n === button); n.setAttribute("aria-pressed", String(n === button));
+  });
+  applyFilters();
+});
+$("search").addEventListener("input", (event) => {
+  clearTimeout(state.searchTimer);
+  state.query = event.target.value.trim();
+  state.searchTimer = setTimeout(applyFilters, 300);
+});
+$("load-more").addEventListener("click", () => { state.newsLimit += 20; drawNews(); });
+document.querySelectorAll(".calendar-filter").forEach(button => button.addEventListener("click", () => {
+  state.kind = button.dataset.kind; state.eventLimit = 6;
+  document.querySelectorAll(".calendar-filter").forEach(n => {
+    n.classList.toggle("active", n === button); n.setAttribute("aria-pressed", String(n === button));
+  }); drawEvents();
+}));
+$("more-events").addEventListener("click", () => { state.eventLimit += 8; drawEvents(); });
+document.addEventListener("keydown", event => {
+  if (event.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
+    event.preventDefault(); $("search").focus();
+  }
+});
+window.addEventListener("online", refreshAll);
+window.addEventListener("offline", updateConnection);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+function poll() {
+  if (document.hidden || !navigator.onLine) return;
+  if (Date.now() - (state.lastPoll.quotes || 0) >= 60000) refreshQuotes();
+  if (Date.now() - (state.lastPoll.news || 0) >= 300000) refreshNews();
+  if (Date.now() - (state.lastPoll.events || 0) >= 3600000) refreshEvents();
+  if ($("summary-panel") && Date.now() - (state.lastPoll.summary || 0) >= 3600000) {
+    requestData("summary", "/api/summary", renderSummary);
+  }
+}
+function setToday() {
+  $("today").textContent = new Intl.DateTimeFormat("en-IN", {
+    weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata"
+  }).format(new Date());
+}
+setToday();
+loading($("indices"), 10, "quote"); loading($("assets"), 3, "news");
+loading($("news-list"), 5, "news"); loading($("events"), 3, "news");
+refreshAll();
+setInterval(poll, 10000);
+setInterval(() => { setToday(); if (state.news) drawNews(); }, 60000);
