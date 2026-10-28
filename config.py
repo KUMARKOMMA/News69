@@ -46,6 +46,14 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
         raise ValueError("GEMINI_MODEL must be a model identifier")
     if gemini_flag == "true" and not gemini_key:
         raise ValueError("GEMINI_API_KEY is required when Gemini is enabled")
+    article_ai = os.getenv("ARTICLE_AI_ENABLED", "false").strip().lower()
+    if article_ai not in {"true", "false"}:
+        raise ValueError("ARTICLE_AI_ENABLED must be true or false")
+    if article_ai == "true" and not gemini_key:
+        raise ValueError("GEMINI_API_KEY is required for article AI")
+    article_model = os.getenv("ARTICLE_AI_MODEL", "gemini-2.5-flash-lite").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", article_model):
+        raise ValueError("ARTICLE_AI_MODEL must be a model identifier")
     symbols = tuple(dict.fromkeys(s.strip().upper() for s in os.getenv(
         "EARNINGS_SYMBOLS", "AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA").split(",") if s.strip()))
     if len(symbols) > 20 or any(not re.fullmatch(r"[A-Z0-9.^=-]{1,20}", s) for s in symbols):
@@ -69,6 +77,9 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
         "QUOTE_PROVIDER": provider,
         "FYERS_CLIENT_ID": fyers_id,
         "FYERS_ACCESS_TOKEN": fyers_token,
+        "ARTICLE_AI_ENABLED": article_ai == "true",
+        "ARTICLE_AI_MODEL": article_model,
+        "ARTICLE_AI_DAILY_LIMIT": _integer("ARTICLE_AI_DAILY_LIMIT", 10, maximum=1000),
         "GEMINI_ENABLED": gemini_flag == "true",
         "GEMINI_API_KEY": gemini_key,
         "GEMINI_MODEL": model,

@@ -207,7 +207,7 @@ function paintArticleSummary(id, result) {
     paragraph.textContent = result.status === 'ok' ? result.summary : 'Summary unavailable. Read the original article for details.';
     paragraph.setAttribute('aria-busy', 'false');
     provenance.textContent = result.status === 'ok' ?
-      (result.summary_kind === 'article_extract' ? 'Automatic summary · extracted from the article' : 'Publisher summary · article description') :
+      (result.summary_kind === 'ai_summary' ? 'AI summary · verify with the source' : result.summary_kind === 'article_extract' ? 'Automatic summary · extracted from the article' : 'Publisher summary · article description') :
       'Article content could not be accessed or summarized';
     if (result.updated_at) provenance.title = 'Summary prepared ' + formatTime(result.updated_at, 'Asia/Kolkata', true);
     if (result.status === 'ok' && result.source_url && item) {
@@ -292,7 +292,7 @@ function storyCard(item, historical = false) {
     const text = genuineSummary(item) ? item.summary : "Preparing article summary…";
     card.append(meta, title, element("p", "story-summary", text));
     card.append(element("small", "summary-provenance", genuineSummary(item) ? "Publisher summary" : "Reading available article content"));
-    if (!genuineSummary(item)) card.dataset.needsSummary = "true";
+    if (!genuineSummary(item) || document.body.dataset.articleAi === "true") card.dataset.needsSummary = "true";
     const arrow = element("span", "story-arrow", "↗"); arrow.setAttribute("aria-hidden", "true");
     card.append(arrow); return card;
 }

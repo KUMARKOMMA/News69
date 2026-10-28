@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
   <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
 </head>
-<body>
+<body data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
   <a class="skip-link" href="#news-section">Skip to headlines</a>
   <header class="masthead">
     <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div>NEWS <strong>69</strong><span class="brand-caption">GLOBAL MARKET INTELLIGENCE</span></div></div>
@@ -106,7 +106,7 @@
     <section id="panel-contact" class="panel contact-panel" role="tabpanel" aria-labelledby="tab-contact" hidden>
       <div class="eyebrow">GET IN TOUCH</div><h2>Contact Us</h2>
       <p>Questions, feedback or suggestions for News 69?</p>
-      <dl><dt>Name</dt><dd>kumar</dd><dt>Email</dt><dd><a href="mailto:kommasvjc@gmail.com">kommasvjc@gmail.com</a></dd></dl>
+      <dl><dt>Name</dt><dd>kumar</dd><dt>Email</dt><dd><a href="mailto:kommasvjc@gmail.com">kommasvjc@gmail.com</a></dd><dt>Telegram bot</dt><dd><a href="https://t.me/pikinava" target="_blank" rel="noopener noreferrer">@pikinava ↗</a></dd></dl>
       <a class="contact-email" href="mailto:kommasvjc@gmail.com">Email kumar ↗</a>
     </section>
     <footer class="footer"><span>◈ NEWS 69 <span class="footer-dim">/ A global perspective</span></span><span>Headlines link to their publishers. For information only.</span><a href="/api/health" target="_blank" rel="noopener">System status ↗</a></footer>

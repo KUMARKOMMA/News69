@@ -16,6 +16,7 @@ from services.quotes import QuotesService
 from services.summary import SummaryService
 from services.weekly import WeeklyService
 from services.articles import ArticleSummaryService
+from services.article_ai import ArticleAI
 
 web = Blueprint('web', __name__)
 api = Blueprint('api', __name__, url_prefix='/api')
@@ -27,7 +28,7 @@ def service(name):
 
 @web.get('/')
 def index():
-    return render_template('index.html', summary_enabled=current_app.config['GEMINI_ENABLED'])
+    return render_template('index.html', summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'])
 
 
 @api.get('/quotes')
@@ -124,7 +125,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         'events': EventsService(cache, yahoo, app.config['EVENTS_CACHE_TTL'], timeout, app.config['EARNINGS_SYMBOLS']),
         'summary': SummaryService(cache, news_service, app.config),
         'weekly': WeeklyService(cache, yahoo, timeout),
-        'article_summaries': ArticleSummaryService(timeout),
+        'article_summaries': ArticleSummaryService(timeout, ai=ArticleAI(app.config)),
     }
     app.register_blueprint(web)
     app.register_blueprint(api)

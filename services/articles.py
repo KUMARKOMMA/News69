@@ -175,7 +175,8 @@ def summarize_page(raw, headline, url):
 
 class ArticleSummaryService:
     """A small queue and separate cache keep full-article reads off the news path."""
-    def __init__(self, timeout=8, max_workers=3, max_pending=32):
+    def __init__(self, timeout=8, max_workers=3, max_pending=32, ai=None):
+        self.ai = ai
         self.timeout, self.max_pending = timeout, max_pending
         self.cache = MemoryTTLCache(512)
         self.robots = MemoryTTLCache(128)
@@ -268,7 +269,7 @@ class ArticleSummaryService:
         return self._read(max(candidates)[1])
 
     def request(self, item):
-        if item.get('summary_kind') in ('publisher_excerpt', 'article_metadata', 'article_extract') and useful_excerpt(item.get('summary', ''), item['headline']):
+        if not (self.ai and self.ai.enabled) and item.get('summary_kind') in ('publisher_excerpt', 'article_metadata', 'article_extract') and useful_excerpt(item.get('summary', ''), item['headline']):
             return {'status': 'ok', 'summary': item['summary'], 'summary_kind': item['summary_kind'], 'source_url': item['url']}
         key = hashlib.sha256(json.dumps([item['url'], item['headline'], item.get('published_at')], ensure_ascii=False).encode()).hexdigest()
         with self.lock:
@@ -285,8 +286,15 @@ class ArticleSummaryService:
 
     def _build(self, key, item):
         try:
-            raw, url = self._resolve(item)
-            result = {'status': 'ok', **summarize_page(raw, item['headline'], url), 'updated_at': now_iso()}
+            if useful_excerpt(item.get('summary', ''), item['headline']):
+                result = {'status': 'ok', 'summary': plain_text(item['summary'], 220, 35),
+                          'summary_kind': 'publisher_excerpt', 'source_url': item['url']}
+            else:
+                raw, url = self._resolve(item)
+                result = {'status': 'ok', **summarize_page(raw, item['headline'], url)}
+            if self.ai:
+                result = self.ai.rewrite(item['headline'], result)
+            result['updated_at'] = now_iso()
             # Cache only the short summary, never article HTML or full text.
             self.cache.set(key, result, 86400)
         except Exception as error:

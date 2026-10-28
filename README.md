@@ -236,3 +236,11 @@ The browser requests summaries only as cards approach the viewport, with at most
 Fetching is limited to supported publisher hosts, with public-DNS checks, port restrictions, manual redirect validation, bounded response bodies and eight-second HTTP timeouts. Publisher robots policies are checked and cached. Paywalls, access-denied responses, browser challenges and unsupported/opaque aggregator links are not bypassed. Google News destinations are used only when exposed through an ordinary public URL, redirect or page link; no internal decoding RPCs are called. Some Google News links and publishers therefore remain unsummarizable. A public teaser/description can be used without accessing restricted article text.
 
 If article content cannot be accessed, does not match the headline, or does not produce a distinct summary, the card says **“Summary unavailable. Read the original article for details.”** It does not repeat the title or manufacture details. Article metadata and extracted summaries are labelled separately in the UI. Extraction quality can vary, so the source link remains the reference.
+
+### Free-tier AI summaries and Telegram
+
+Contact Us includes [@pikinava](https://t.me/pikinava). This is a link only; the app does not send Telegram messages.
+
+For optional AI rewrites of the two-line news briefs, create a key at https://aistudio.google.com/apikey using a project on the **free tier with billing disabled**. In Render → Environment, set `GEMINI_API_KEY` to that secret, `ARTICLE_AI_ENABLED=true`, `ARTICLE_AI_MODEL=gemini-2.5-flash-lite`, and `ARTICLE_AI_DAILY_LIMIT=10`, then redeploy. Never put the key in browser code or Git. `GEMINI_ENABLED` controls the separate daily digest and can stay false.
+
+Only a headline and short source excerpt are sent to Google. AI text is labelled and may contain errors. Missing article content is never invented. Provider quotas vary; errors and exhausted local budgets fall back to source excerpts. Results are cached for 24 hours. The local budget is per process, resets at UTC midnight or process restart, and is not a billing guarantee: keep the Google project unbilled to avoid charges. No paid fallback is configured. Without a key the existing no-cost extractive summaries still work. Free-tier terms: https://ai.google.dev/gemini-api/docs/pricing.
