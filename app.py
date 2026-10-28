@@ -13,6 +13,7 @@ from services.events import EventsService
 from services.news import NewsService, REGIONS
 from services.quotes import QuotesService
 from services.summary import SummaryService
+from services.weekly import WeeklyService
 
 web = Blueprint('web', __name__)
 api = Blueprint('api', __name__, url_prefix='/api')
@@ -65,10 +66,16 @@ def summary():
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
+@api.get('/weekly')
+def weekly():
+    result = service('weekly').snapshot()
+    return jsonify(result), 503 if result['status'] == 'unavailable' else 200
+
+
 @api.get('/health')
 def health():
     cache = current_app.extensions['market_cache']
-    states = {name: service(name).health() for name in ('quotes', 'news', 'events')}
+    states = {name: service(name).health() for name in ('quotes', 'news', 'events', 'weekly')}
     unhealthy = any(s['status'] in ('degraded', 'unavailable') for s in states.values())
     return jsonify(status='degraded' if unhealthy else 'ok', phase=7, timestamp=now_iso(),
                    display_timezone='Asia/Kolkata', providers=states,
@@ -96,6 +103,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         'news': news_service,
         'events': EventsService(cache, yahoo, app.config['EVENTS_CACHE_TTL'], timeout, app.config['EARNINGS_SYMBOLS']),
         'summary': SummaryService(cache, news_service, app.config),
+        'weekly': WeeklyService(cache, yahoo, timeout),
     }
     app.register_blueprint(web)
     app.register_blueprint(api)

@@ -3,7 +3,7 @@
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  region: "All", query: "", news: null, quotes: null, events: null,
+  region: "All", query: "", news: null, quotes: null, events: null, weekly: null,
   earningsRegion: "All", kind: "all", newsLimit: 20, eventLimit: 6, requests: {}, sequences: {},
   lastPoll: {}, failures: {}, searchTimer: null
 };
@@ -113,7 +113,7 @@ async function requestData(name, path, render, timeout = 90000, replace = false)
   return promise;
 }
 function showFailure(name) {
-  const labels = { quotes: "Quotes", news: "News", events: "Calendar", summary: "Daily summary" };
+  const labels = { quotes: "Quotes", news: "News", events: "Calendar", summary: "Daily summary", weekly: "Weekly report" };
   const notice = $(name + "-notice");
   if (notice) notice.textContent = labels[name] + " could not refresh. " +
     (state[name] ? "Showing the previous response; it may be out of date." : "Check your connection and try again.");
@@ -133,6 +133,13 @@ function showFailure(name) {
   if (name === "events") {
     $("events").setAttribute("aria-busy", "false");
     if (!state.events) empty($("events"), "Calendar unavailable", "No schedule could be loaded.", refreshEvents);
+  }
+  if (name === "weekly") {
+    $("weekly-markets").setAttribute("aria-busy", "false"); $("weekly-news").setAttribute("aria-busy", "false");
+    if (!state.weekly) {
+      empty($("weekly-markets"), "Weekly prices unavailable", "Please retry the report.", refreshWeekly);
+      empty($("weekly-news"), "Weekly headlines unavailable", "The report will retry when requested.");
+    }
   }
   if (name === "summary" && $("summary-text")) $("summary-text").textContent = "The daily summary is unavailable.";
 }
@@ -178,6 +185,25 @@ function renderQuotes(data) {
   $("indices").setAttribute("aria-busy", "false"); $("assets").setAttribute("aria-busy", "false");
 }
 
+function storyCard(item, historical = false) {
+    const card = element("article", "news-card");
+    const meta = element("div", "news-meta");
+    const tagClass = ["US", "Europe", "Asia", "India", "Macro"].includes(item.region) ? item.region.toLowerCase() : "macro";
+    meta.append(element("span", "tag tag-" + tagClass, item.region), element("span", "", item.source));
+    if (item.stale) meta.append(element("span", "status-label", "Cached"));
+    const time = element("time", "story-time", historical ? formatTime(item.published_at, "Asia/Kolkata", true) : relativeTime(item.published_at));
+    if (item.published_at) { time.dateTime = item.published_at; time.title = formatTime(item.published_at, "Asia/Kolkata", true); }
+    meta.append(time);
+    const title = element("h3");
+    title.append(link(item.url, item.headline));
+    card.append(meta, title, element("p", "story-summary", item.summary || item.headline));
+    if (item.summary_kind === "headline_only" || !item.summary) {
+      card.append(element("small", "summary-provenance", "Headline brief · publisher excerpt not supplied"));
+    }
+    const arrow = element("span", "story-arrow", "↗"); arrow.setAttribute("aria-hidden", "true");
+    card.append(arrow); return card;
+}
+
 function renderNews(data) {
   state.news = data;
   drawNews();
@@ -197,19 +223,7 @@ function drawNews() {
       data.status === "unavailable" ? "The dashboard will retry automatically." : "Try another region or a broader search.");
   }
   for (const item of (data.items || []).slice(0, state.newsLimit)) {
-    const card = element("article", "news-card");
-    const meta = element("div", "news-meta");
-    const tagClass = ["US", "Europe", "Asia", "India", "Macro"].includes(item.region) ? item.region.toLowerCase() : "macro";
-    meta.append(element("span", "tag tag-" + tagClass, item.region), element("span", "", item.source));
-    if (item.stale) meta.append(element("span", "status-label", "Cached"));
-    const time = element("time", "story-time", relativeTime(item.published_at));
-    if (item.published_at) { time.dateTime = item.published_at; time.title = formatTime(item.published_at, "Asia/Kolkata", true); }
-    meta.append(time);
-    const title = element("h3");
-    title.append(link(item.url, item.headline));
-    card.append(meta, title, element("p", "", item.summary));
-    const arrow = element("span", "story-arrow", "↗"); arrow.setAttribute("aria-hidden", "true");
-    card.append(arrow); $("news-list").append(card);
+    $("news-list").append(storyCard(item));
   }
   $("load-more").hidden = state.newsLimit >= (data.items || []).length;
   $("announcement").textContent = (data.total || 0) + " matching headlines.";
@@ -287,7 +301,7 @@ function refreshEvents() { return requestData("events", "/api/events", renderEve
 async function refreshAll() {
   if (!navigator.onLine) { updateConnection(); return; }
   $("refresh").disabled = true;
-  await Promise.allSettled([refreshQuotes(), refreshNews(), refreshEvents()]);
+  await Promise.allSettled([refreshQuotes(), refreshNews(), refreshEvents(), ...(state.weekly ? [refreshWeekly()] : [])]);
   $("refresh").disabled = false;
   if ($("summary-panel")) requestData("summary", "/api/summary", renderSummary);
 }
@@ -347,16 +361,25 @@ function poll() {
   if (Date.now() - (state.lastPoll.quotes || 0) >= 60000) refreshQuotes();
   if (Date.now() - (state.lastPoll.news || 0) >= 300000) refreshNews();
   if (Date.now() - (state.lastPoll.events || 0) >= 3600000) refreshEvents();
+  if (state.weekly && Date.now() - (state.lastPoll.weekly || 0) >= 3600000) refreshWeekly();
   if ($("summary-panel") && Date.now() - (state.lastPoll.summary || 0) >= 3600000) {
     requestData("summary", "/api/summary", renderSummary);
   }
+}
+function setClock() {
+  const now = new Date();
+  $("live-clock").dateTime = now.toISOString();
+  $("live-clock").textContent = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+  }).format(now) + " IST";
 }
 function setToday() {
   $("today").textContent = new Intl.DateTimeFormat("en-IN", {
     weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata"
   }).format(new Date());
 }
-setToday();
+setToday(); setClock();
+setInterval(setClock, 1000);
 loading($("indices"), 10, "quote"); loading($("assets"), 3, "news");
 loading($("news-list"), 5, "news"); loading($("events"), 3, "news");
 refreshAll();
@@ -372,6 +395,7 @@ function activateTab(button) {
     tab.tabIndex = selected ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   }
+  if (button.id === 'tab-weekly' && (!state.weekly || Date.now() - (state.lastPoll.weekly || 0) >= 3600000)) refreshWeekly();
 }
 for (const [index, button] of dashboardTabs.entries()) {
   button.addEventListener('click', () => activateTab(button));
@@ -398,4 +422,38 @@ $('earnings-region').addEventListener('change', event => {
     });
   }
   drawEvents();
+});
+
+function refreshWeekly() {
+  if (!state.weekly && !state.requests.weekly) {
+    loading($("weekly-markets"), 6, "quote"); loading($("weekly-news"), 3, "news");
+  }
+  return requestData("weekly", "/api/weekly", renderWeekly, 120000);
+}
+function renderWeekly(data) {
+  state.weekly = data;
+  $("weekly-period").textContent = data.period_start + " – " + data.period_end + " · Previous completed week · Updated " + formatTime(data.updated_at, "Asia/Kolkata", true);
+  $("weekly-notice").textContent = data.status !== "ok" ? "Some weekly sources are unavailable. Missing prices and retained data are labelled." : "";
+  $("weekly-markets").replaceChildren(); $("weekly-markets").setAttribute("aria-busy", "false");
+  for (const market of data.markets || []) {
+    const card = element("article", "weekly-market-card");
+    card.append(element("h4", "", market.name), changeNode(market));
+    if (Number.isFinite(market.end_close)) {
+      card.append(element("p", "weekly-close", priceText({...market, price:market.start_close}) + " → " + priceText({...market, price:market.end_close})),
+        element("p", "", market.baseline_date + " → " + market.end_date), element("p", "", market.timezone));
+      if (market.id === 'usdinr') card.append(element('p', '', 'Rise = more INR per USD'));
+      if (market.stale) card.append(element("p", "status-label", "Cached historical prices"));
+    } else card.append(element("p", "", "Historical prices unavailable"));
+    $("weekly-markets").append(card);
+  }
+  $("weekly-news").replaceChildren(); $("weekly-news").setAttribute("aria-busy", "false");
+  if (!data.items?.length) empty($("weekly-news"), "No verified weekly headlines available", "No dated stories were returned for this period. Try again later.");
+  for (const item of data.items || []) $("weekly-news").append(storyCard(item, true));
+  $("weekly-sources").replaceChildren();
+  for (const source of data.sources || []) $("weekly-sources").append(element("li", "", source.name + " · " + source.status));
+  $("weekly-sources").append(element("li", "", data.methodology));
+}
+$("refresh-weekly").addEventListener("click", async () => {
+  $("refresh-weekly").disabled = true;
+  try { await refreshWeekly(); } finally { $("refresh-weekly").disabled = false; }
 });

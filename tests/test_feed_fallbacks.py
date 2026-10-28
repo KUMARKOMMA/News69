@@ -19,7 +19,8 @@ class FeedFallbackTests(unittest.TestCase):
                 parse_feed(google_rss(domain), feed)
         item = parse_feed(google_rss('www.reuters.com'), feed)[0]
         self.assertEqual(item['delivery'], 'google_news')
-        self.assertEqual(item['summary'], '')
+        self.assertEqual(item['summary_kind'], 'headline_only')
+        self.assertTrue(item['summary'])
 
     def test_fallback_and_cache(self):
         feed = Feed('mc', 'Moneycontrol', 'https://www.moneycontrol.com/rss', 'India', publisher_domain='moneycontrol.com', fallback_url='https://news.google.com/rss')

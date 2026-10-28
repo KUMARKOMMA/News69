@@ -63,3 +63,9 @@ Repair verification: 45 tests passed. Live requests returned 60 recent Reuters i
 ## K69 update — 28 October 2026
 
 49 tests pass after adding section tabs, contact details, USD/INR, Indian results notices and the red/gold/cyan theme. Live checks returned USD/INR and nine upcoming NSE financial-results board notices. Session ranges use available intraday chart bars. Browser QA with captured API data verified the new branding, tab switching, contact content, and theme. News requests now allow 90 seconds on the browser while upstream calls remain capped at eight seconds.
+
+## Weekly report and section update — 28 October 2026
+
+57 tests pass, including week/year boundaries, pre-week closing-price baselines, holidays, missing prices, historical RSS date windows, balanced headline selection, cache rollover and the new API/template sections. JavaScript syntax and unique tab/panel IDs were checked. The live weekly API returned all 16 market comparisons and 14 dated headlines for 19–25 October 2026; three regional Google News searches timed out, so coverage was explicitly marked partial. No paid AI calls were made.
+
+Browser QA used the exact Flask template/assets with captured API responses. It verified the independent Assets/Horizon tabs, live top-right IST clock, two-line brief layout and the weekly report's 16 market cards/14 stories. The 390-pixel mobile frame had equal client and scroll widths (375 pixels after its scrollbar). Publisher excerpts remain source-grounded; headline-only feeds are labelled as headline briefs. Weekly results use Yahoo history even when live Indian quotes use FYERS. The report describes co-occurring news and price movements without attributing causation.

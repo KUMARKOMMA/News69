@@ -83,7 +83,7 @@ def deduplicate(items):
     return result
 
 
-def parse_feed(raw, feed, now=None):
+def parse_feed(raw, feed, now=None, *, published_after=None, published_before=None):
     now = now or datetime.now(timezone.utc)
     parsed = feedparser.parse(raw)
     if not parsed.get("version") and not parsed.get("entries"):
@@ -104,14 +104,23 @@ def parse_feed(raw, feed, now=None):
         if stamp:
             try:
                 date = datetime.fromtimestamp(calendar.timegm(stamp), timezone.utc)
-                if date > now + timedelta(minutes=10) or date < now - timedelta(days=7):
+                if published_after is not None or published_before is not None:
+                    if (published_after is not None and date < published_after) or (published_before is not None and date >= published_before):
+                        continue
+                elif date > now + timedelta(minutes=10) or date < now - timedelta(days=7):
                     continue
                 published = date.isoformat()
             except (ValueError, OverflowError, TypeError):
                 pass
+        if (published_after is not None or published_before is not None) and published is None:
+            continue
+        excerpt = "" if feed.via_google else plain_text(entry.get("summary", ""), 220, 35)
+        # Never invent article details when a publisher provides only a title.
+        summary = excerpt or plain_text(headline, 220, 35)
         items.append({
             "id": hashlib.sha256(url.encode()).hexdigest()[:20],
-            "headline": headline, "summary": "" if feed.via_google else plain_text(entry.get("summary", ""), 220, 35),
+            "headline": headline, "summary": summary,
+            "summary_kind": "publisher_excerpt" if excerpt else "headline_only",
             "url": url, "source": feed.name, "source_id": feed.id,
             "region": region_for(headline, "US" if "/us-stocks/" in url else feed.region), "published_at": published,
             "stale": False, "delivery": "google_news" if feed.via_google else "direct",

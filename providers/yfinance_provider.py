@@ -81,6 +81,18 @@ class YFinanceProvider:
             log.warning("Yahoo quote unavailable: %s (%s)", instrument.id, type(error).__name__)
             raise
 
+    def weekly(self, instrument, start, end):
+        """Historical close-to-close performance; never substitute a current quote."""
+        from datetime import timedelta
+        try:
+            frame = yf.Ticker(instrument.symbol, session=self.session).history(
+                start=(start - timedelta(days=14)).isoformat(), end=end.isoformat(),
+                interval="1d", auto_adjust=False, actions=False, timeout=self.timeout, raise_errors=True)
+            return weekly_change(frame, instrument, start, end)
+        except Exception as error:
+            log.warning("Yahoo weekly prices unavailable: %s (%s)", instrument.id, type(error).__name__)
+            raise
+
     def earnings(self, symbol):
         try:
             frame = yf.Ticker(symbol, session=self.session).get_earnings_dates(limit=8)
@@ -111,3 +123,29 @@ class YFinanceProvider:
         except Exception as error:
             log.warning("Earnings unavailable: %s (%s)", symbol, type(error).__name__)
             raise
+
+
+def weekly_change(frame, instrument, start, end):
+    """Expose the actual baseline/end dates so holidays and missing days are clear."""
+    from zoneinfo import ZoneInfo
+    closes = []
+    if "Close" not in frame:
+        raise ValueError("No closing prices")
+    for stamp, value in frame["Close"].items():
+        price = finite(value)
+        if price is None:
+            continue
+        day = stamp.to_pydatetime()
+        if day.tzinfo:
+            day = day.astimezone(ZoneInfo(instrument.timezone))
+        closes.append((day.date(), price))
+    baseline = sorted(x for x in closes if x[0] < start)
+    within = sorted(x for x in closes if start <= x[0] < end)
+    if not baseline or not within or baseline[-1][1] <= 0:
+        raise ValueError("Missing baseline or weekly closing prices")
+    base_day, base = baseline[-1]
+    end_day, latest = within[-1]
+    return {**instrument.metadata(), "start_close": base, "end_close": latest,
+            "baseline_date": base_day.isoformat(), "end_date": end_day.isoformat(),
+            "change": latest - base, "change_percent": (latest / base - 1) * 100,
+            "status": "ok", "stale": False, "provider": "yfinance", "fetched_at": datetime.now(timezone.utc).isoformat()}

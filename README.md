@@ -117,6 +117,7 @@ FYERS mode requires both FYERS credentials. Gemini mode requires its key. Neithe
 | `GET /api/news?region=India&q=nifty&limit=20` | Filtered `items`, total matches, limit, source status and freshness |
 | `GET /api/events` | Upcoming `events`, per-source status and freshness |
 | `GET /api/health` | Provider state and cache age without fetching external data or exposing secrets |
+| `GET /api/weekly` | Previous completed week: selected headlines and actual closing-price changes |
 | `GET /api/summary` | Disabled by default; daily digest when explicitly enabled |
 
 News regions: `All`, `US`, `Europe`, `Asia`, `India`, `Macro` (case-insensitive). Search requires every word to occur in the headline or summary. `q` is at most 120 characters; `limit` is 1–200 (default 60). Filtering reuses one aggregate news cache, avoiding cache entries for arbitrary searches.
@@ -135,7 +136,7 @@ The editable `get_feeds()` list in `feeds.py` has all eight requested publishers
 - **Yahoo Finance:** a working Yahoo ticker-headline RSS endpoint covering the default large-cap US tickers. It is a curated ticker feed, not an exhaustive world-news wire. Syndicated stories link to the URL supplied by Yahoo.
 - **Moneycontrol:** tries its direct RSS first. On failure, it uses publisher-checked Google News RSS, labelled “Moneycontrol (via Google News)”. If both fail, the existing stale-data/unavailable handling applies.
 
-Google News items must identify the expected publisher domain in their RSS source metadata. This is an attribution check, not cryptographic verification. Aggregator links go through Google News to the original article. Aggregator descriptions merely repeat headlines, so those cards omit the summary instead of inventing one. Coverage and timing can differ from a publisher feed.
+Google News items must identify the expected publisher domain in their RSS source metadata. This is an attribution check, not cryptographic verification. Aggregator links go through Google News to the original article. Aggregator descriptions often repeat headlines. Such cards now show a labelled headline brief, rather than inventing article details. Coverage and timing can differ from a publisher feed.
 
 Feeds fetch concurrently with bounded response sizes. Each feed contributes up to 60 items; the aggregate is capped at 400. Items older than seven days or implausibly far in the future are ignored. Unknown publication times are labelled and sorted last, never replaced with a fabricated publication time. HTML is removed, entities decoded, and summaries limited to 35 words/220 characters. No full article bodies are fetched. Similar headlines are deduplicated; meaningful numerical differences are preserved. Tags are deterministic keyword heuristics with a source-region fallback and can misclassify ambiguous stories.
 
@@ -211,3 +212,15 @@ The dashboard is now News 69, with red/gold armour styling and cyan status accen
 The calendar includes Indian financial-results board notices from NSE, filtered to notices whose purpose explicitly names financial results. Use Earnings region → India to see them. These are scheduled board meetings; exact publication times are not guaranteed. Provider failures retain recent notices and expose source status. US earnings estimates remain available.
 
 Contact: kumar — kommasvjc@gmail.com. The Latest news section has its own refresh button; refresh respects the shared news TTL. The browser news timeout is now 90 seconds to accommodate slower cloud refreshes; every individual upstream HTTP call still has an eight-second timeout.
+
+## Two-line briefs, independent sections and Last Week
+
+Every headline reserves two lines for a brief, capped at 35 words / 220 characters and clamped to two displayed lines at the current screen width. Publisher excerpts are used when supplied. If a feed supplies only a headline, the brief reuses that known text and is explicitly labelled “Headline brief · publisher excerpt not supplied”. No additional article claims or per-headline AI charges are introduced.
+
+Across asset classes and On the horizon now have independent tabs, alongside News, Markets, Last Week and Contact Us. A live top-right clock shows date/time in Asia/Kolkata with seconds. It is distinct from quote observation and last-fetch timestamps.
+
+`GET /api/weekly` loads the previous completed Monday–Sunday week. Week selection and headline publication boundaries use Asia/Kolkata. Historical performance uses Yahoo daily closes for all 16 default instruments, even when live Indian quotes use FYERS: the last available close before that Monday is compared with the last available close inside that week, using each market's local calendar. Both actual dates and closing prices are exposed. Missing baselines or weekly closes produce unavailable data, never a fabricated return. Unadjusted continuous futures can include contract-roll effects; a rise in USD/INR means more rupees per dollar.
+
+The weekly report fetches region-specific Google News RSS searches for the date range, filters source metadata to the existing publisher allowlist, deduplicates stories and selects up to four per region using explicit market-keyword ranking. This is a selected sample, not a complete archive or editorial guarantee of importance. Regional query failures are listed independently. Measured market moves provide context alongside headlines, not proof of causation.
+
+Weekly data loads only when its tab is opened and is cached for one hour. Returning on a new week invalidates the prior week's cached report. The UI refreshes an already-loaded report hourly; each external call remains bounded to eight seconds. A same-period historical quote/headline fallback is limited to 24 hours and labelled cached. The service has no persistent news archive or paid news subscription.
