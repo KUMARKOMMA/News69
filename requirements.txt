@@ -7,3 +7,4 @@ yfinance>=1.7,<2
 curl_cffi>=0.17,<1
 beautifulsoup4>=4.12,<5
 waitress>=3,<4
+trafilatura>=2.3,<3

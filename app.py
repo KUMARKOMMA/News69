@@ -1,6 +1,7 @@
 """Single Flask application with web/API blueprints and isolated service state."""
 
 import logging
+import re
 from collections.abc import Mapping
 from flask import Blueprint, Flask, current_app, jsonify, render_template, request
 from werkzeug.exceptions import BadRequest, HTTPException
@@ -14,6 +15,7 @@ from services.news import NewsService, REGIONS
 from services.quotes import QuotesService
 from services.summary import SummaryService
 from services.weekly import WeeklyService
+from services.articles import ArticleSummaryService
 
 web = Blueprint('web', __name__)
 api = Blueprint('api', __name__, url_prefix='/api')
@@ -52,6 +54,24 @@ def news():
         raise BadRequest('limit must be an integer from 1 to 200')
     result = service('news').filtered(region, query, limit)
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
+
+
+@api.get('/news/<article_id>/summary')
+def article_summary(article_id):
+    if not re.fullmatch(r'[0-9a-f]{20}', article_id):
+        return jsonify(error={'message': 'Article not found'}), 404
+    cache = current_app.extensions['market_cache']
+    item = None
+    for key in ('news', 'weekly'):
+        payload = cache.get(key, allow_stale=True) or {}
+        item = next((x for x in payload.get('items', []) if x['id'] == article_id), None)
+        if item:
+            break
+    if item is None:
+        return jsonify(error={'message': 'Article not found; refresh the headlines'}), 404
+    result = service('article_summaries').request(item)
+    code = 202 if result['status'] == 'pending' else 429 if result['status'] == 'busy' else 200
+    return jsonify(result), code
 
 
 @api.get('/events')
@@ -104,6 +124,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         'events': EventsService(cache, yahoo, app.config['EVENTS_CACHE_TTL'], timeout, app.config['EARNINGS_SYMBOLS']),
         'summary': SummaryService(cache, news_service, app.config),
         'weekly': WeeklyService(cache, yahoo, timeout),
+        'article_summaries': ArticleSummaryService(timeout),
     }
     app.register_blueprint(web)
     app.register_blueprint(api)

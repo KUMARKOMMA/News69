@@ -115,12 +115,15 @@ def parse_feed(raw, feed, now=None, *, published_after=None, published_before=No
         if (published_after is not None or published_before is not None) and published is None:
             continue
         excerpt = "" if feed.via_google else plain_text(entry.get("summary", ""), 220, 35)
-        # Never invent article details when a publisher provides only a title.
-        summary = excerpt or plain_text(headline, 220, 35)
+        from services.articles import useful_excerpt
+        if excerpt and not useful_excerpt(excerpt, headline):
+            excerpt = ""
+        summary = excerpt
         items.append({
             "id": hashlib.sha256(url.encode()).hexdigest()[:20],
             "headline": headline, "summary": summary,
-            "summary_kind": "publisher_excerpt" if excerpt else "headline_only",
+            "summary_kind": "publisher_excerpt" if excerpt else "unavailable",
+            "publisher_domain": feed.publisher_domain if feed.via_google else (urlsplit(url).hostname or ""),
             "url": url, "source": feed.name, "source_id": feed.id,
             "region": region_for(headline, "US" if "/us-stocks/" in url else feed.region), "published_at": published,
             "stale": False, "delivery": "google_news" if feed.via_google else "direct",

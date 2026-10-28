@@ -28,7 +28,7 @@ def rss(title="Nifty rallies", link="https://example.com/story"):
     return f"""<?xml version="1.0"?><rss version="2.0"><channel><title>Test</title>
     <link>https://example.com</link><description>Fixture</description>
     <item><title>{title}</title><link>{link}</link><pubDate>{stamp}</pubDate>
-    <description><![CDATA[<script>alert(1)</script><p>Short <b>market</b> update.</p>]]></description>
+    <description><![CDATA[<script>alert(1)</script><p>Short <b>market</b> update. Investors watched quarterly earnings closely.</p>]]></description>
     </item></channel></rss>""".encode()
 
 
@@ -56,7 +56,7 @@ class NewsTests(unittest.TestCase):
     def test_parse_rss(self):
         items = parse_feed(rss(), Feed("test", "Test", "https://example.com/rss", "US"))
         self.assertEqual(items[0]["region"], "India")
-        self.assertEqual(items[0]["summary"], "Short market update.")
+        self.assertEqual(items[0]["summary"], "Short market update. Investors watched quarterly earnings closely.")
         self.assertTrue(items[0]["published_at"].endswith("+00:00"))
 
     def test_invalid_feed_and_unsafe_item(self):

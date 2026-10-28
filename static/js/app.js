@@ -185,8 +185,101 @@ function renderQuotes(data) {
   $("indices").setAttribute("aria-busy", "false"); $("assets").setAttribute("aria-busy", "false");
 }
 
+// Three visible-card requests at a time; the backend also bounds its shared queue.
+function articleFingerprint(item) { return item ? JSON.stringify([item.url, item.headline, item.published_at]) : ''; }
+const articleItems = new Map();
+const articleResults = new Map();
+const articleQueued = new Set();
+const articleQueue = [];
+let activeArticleRequests = 0;
+const articleObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+  for (const entry of entries) if (entry.isIntersecting) {
+    articleObserver.unobserve(entry.target);
+    queueArticleSummary(entry.target.dataset.articleId);
+  }
+}, {rootMargin:"150px"}) : null;
+function paintArticleSummary(id, result) {
+  const item = articleItems.get(id);
+  for (const card of document.querySelectorAll('.news-card[data-needs-summary="true"]')) {
+    if (card.dataset.articleId !== id) continue;
+    const paragraph = card.querySelector('.story-summary');
+    const provenance = card.querySelector('.summary-provenance');
+    paragraph.textContent = result.status === 'ok' ? result.summary : 'Summary unavailable. Read the original article for details.';
+    paragraph.setAttribute('aria-busy', 'false');
+    provenance.textContent = result.status === 'ok' ?
+      (result.summary_kind === 'article_extract' ? 'Automatic summary · extracted from the article' : 'Publisher summary · article description') :
+      'Article content could not be accessed or summarized';
+    if (result.updated_at) provenance.title = 'Summary prepared ' + formatTime(result.updated_at, 'Asia/Kolkata', true);
+    if (result.status === 'ok' && result.source_url && item) {
+      card.querySelector('h3').replaceChildren(link(result.source_url, item.headline));
+    }
+  }
+}
+function queueArticleSummary(id) {
+  const cached = articleResults.get(id);
+  if (cached && cached.fingerprint === articleFingerprint(articleItems.get(id)) && Date.now() < cached.expires) { paintArticleSummary(id, cached.result); return; }
+  if (articleQueued.has(id) || !articleItems.has(id)) return;
+  articleQueued.add(id); articleQueue.push(id); runArticleQueue();
+}
+function runArticleQueue() {
+  while (activeArticleRequests < 3 && articleQueue.length) {
+    const id = articleQueue.shift();
+    // A filter change may have removed the card before it reached the queue.
+    const visible = Array.from(document.querySelectorAll('.news-card[data-needs-summary="true"]')).some(n => n.dataset.articleId === id && n.getClientRects().length);
+    if (!visible) { articleQueued.delete(id); continue; }
+    activeArticleRequests++;
+    readArticleSummary(id).finally(() => {
+      activeArticleRequests--; articleQueued.delete(id); watchArticleSummaries(); runArticleQueue();
+    });
+  }
+}
+async function readArticleSummary(id) {
+  const fingerprint = articleFingerprint(articleItems.get(id));
+  const deadline = Date.now() + 90000;
+  let result = {status:'unavailable'};
+  try {
+    do {
+      if (!navigator.onLine) break;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      let response;
+      try {
+        response = await fetch('/api/news/' + encodeURIComponent(id) + '/summary', {signal:controller.signal, cache:'no-store'});
+        result = await response.json();
+      } finally { clearTimeout(timer); }
+      if (response.status === 202 || response.status === 429) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        continue;
+      }
+      if (!response.ok || result.status !== 'ok' || !result.summary) result = {status:'unavailable'};
+      break;
+    } while (Date.now() < deadline);
+  } catch { result = {status:'unavailable'}; }
+  if (result.status !== 'ok') result = {status:'unavailable'};
+  articleResults.set(id, {result, fingerprint, expires:Date.now() + (result.status === 'ok' ? 86400000 : 300000)});
+  if (articleResults.size > 500) articleResults.delete(articleResults.keys().next().value);
+  if (fingerprint === articleFingerprint(articleItems.get(id))) paintArticleSummary(id, result);
+}
+function watchArticleSummaries() {
+  if (articleObserver) articleObserver.disconnect();
+  // Discard items removed by filtering; summary strings alone remain bounded.
+  const present = new Set(Array.from(document.querySelectorAll('.news-card[data-article-id]')).map(n => n.dataset.articleId));
+  for (const key of articleItems.keys()) if (!present.has(key)) articleItems.delete(key);
+  for (const card of document.querySelectorAll('.news-card[data-needs-summary="true"]')) {
+    const cached = articleResults.get(card.dataset.articleId);
+    if (cached && cached.fingerprint === articleFingerprint(articleItems.get(card.dataset.articleId)) && cached.expires > Date.now()) paintArticleSummary(card.dataset.articleId, cached.result);
+    else if (articleObserver) articleObserver.observe(card);
+    else if (card.getClientRects().length) queueArticleSummary(card.dataset.articleId);
+  }
+}
+
+function genuineSummary(item) {
+  return ["publisher_excerpt", "article_metadata", "article_extract"].includes(item.summary_kind) && !!item.summary;
+}
 function storyCard(item, historical = false) {
     const card = element("article", "news-card");
+    card.dataset.articleId = item.id;
+    articleItems.set(item.id, item);
     const meta = element("div", "news-meta");
     const tagClass = ["US", "Europe", "Asia", "India", "Macro"].includes(item.region) ? item.region.toLowerCase() : "macro";
     meta.append(element("span", "tag tag-" + tagClass, item.region), element("span", "", item.source));
@@ -196,10 +289,10 @@ function storyCard(item, historical = false) {
     meta.append(time);
     const title = element("h3");
     title.append(link(item.url, item.headline));
-    card.append(meta, title, element("p", "story-summary", item.summary || item.headline));
-    if (item.summary_kind === "headline_only" || !item.summary) {
-      card.append(element("small", "summary-provenance", "Headline brief · publisher excerpt not supplied"));
-    }
+    const text = genuineSummary(item) ? item.summary : "Preparing article summary…";
+    card.append(meta, title, element("p", "story-summary", text));
+    card.append(element("small", "summary-provenance", genuineSummary(item) ? "Publisher summary" : "Reading available article content"));
+    if (!genuineSummary(item)) card.dataset.needsSummary = "true";
     const arrow = element("span", "story-arrow", "↗"); arrow.setAttribute("aria-hidden", "true");
     card.append(arrow); return card;
 }
@@ -227,6 +320,7 @@ function drawNews() {
   }
   $("load-more").hidden = state.newsLimit >= (data.items || []).length;
   $("announcement").textContent = (data.total || 0) + " matching headlines.";
+  watchArticleSummaries();
 }
 
 function renderEvents(data) {
@@ -395,6 +489,7 @@ function activateTab(button) {
     tab.tabIndex = selected ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   }
+  watchArticleSummaries();
   if (button.id === 'tab-weekly' && (!state.weekly || Date.now() - (state.lastPoll.weekly || 0) >= 3600000)) refreshWeekly();
 }
 for (const [index, button] of dashboardTabs.entries()) {
@@ -452,6 +547,7 @@ function renderWeekly(data) {
   $("weekly-sources").replaceChildren();
   for (const source of data.sources || []) $("weekly-sources").append(element("li", "", source.name + " · " + source.status));
   $("weekly-sources").append(element("li", "", data.methodology));
+  watchArticleSummaries();
 }
 $("refresh-weekly").addEventListener("click", async () => {
   $("refresh-weekly").disabled = true;
