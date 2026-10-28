@@ -71,6 +71,8 @@ class YFinanceProvider:
                 "change": change, "change_percent": change / previous * 100 if previous else None,
                 "observed_at": observed, "fetched_at": datetime.now(timezone.utc).isoformat(),
                 "session_close": iso_epoch(end), "market_state": state,
+                "session_low": finite(history["Low"].min()) if "Low" in history else None,
+                "session_high": finite(history["High"].max()) if "High" in history else None,
                 "provider": self.name, "status": "ok", "stale": False,
                 "delay_note": "Yahoo Finance · may be delayed",
                 "change_basis": "previous session close" if instrument.id != "bitcoin" else "previous daily close (UTC)",
@@ -84,17 +86,21 @@ class YFinanceProvider:
             frame = yf.Ticker(symbol, session=self.session).get_earnings_dates(limit=8)
             if frame is None or frame.empty:
                 raise ValueError("No earnings dates returned")
+            india = symbol.endswith((".NS", ".BO"))
+            zone = "Asia/Kolkata" if india else "America/New_York"
+            from zoneinfo import ZoneInfo
             events = []
             for stamp in frame.index:
                 value = stamp.to_pydatetime()
                 # Do not invent a timezone if the provider has not supplied one.
                 if value.tzinfo is None:
                     continue
+                value = value.astimezone(ZoneInfo(zone))
                 events.append({
                     "id": f"earnings-{symbol}-{value.date()}",
-                    "title": f"{symbol} earnings", "kind": "earnings", "region": "US",
+                    "title": f"{symbol.removesuffix('.NS').removesuffix('.BO')} earnings", "kind": "earnings", "region": "India" if india else "US",
                     "date": value.date().isoformat(), "starts_at": None,
-                    "timezone": "America/New_York", "source": "Yahoo Finance",
+                    "timezone": zone, "source": "Yahoo Finance",
                     "source_url": f"https://finance.yahoo.com/quote/{symbol}/calendar/",
                     "status": "estimated", "note": "Provider estimate; confirm with company investor relations.",
                     "verified_at": datetime.now(timezone.utc).isoformat(),

@@ -89,6 +89,32 @@ def upcoming(events, today=None):
     return sorted({event["id"]: event for event in result}.values(), key=lambda e: (e["date"], e["title"]))
 
 
+def parse_india_earnings(payload):
+    """Only financial-results board notices count as scheduled Indian results."""
+    if not isinstance(payload, list):
+        raise ValueError("NSE board meetings response is not a list")
+    events = []
+    for row in payload[:5000]:
+        if "financial result" not in str(row.get("bm_purpose", "")).lower():
+            continue
+        try:
+            day = datetime.strptime(row["bm_date"], "%d-%b-%Y").date()
+            symbol = str(row["bm_symbol"])
+        except (KeyError, ValueError, TypeError):
+            continue
+        events.append({
+            "id": f"earnings-India-{symbol}-{day}", "title": f"{symbol} financial results",
+            "kind": "earnings", "region": "India", "date": day.isoformat(),
+            "starts_at": None, "timezone": "Asia/Kolkata", "source": "NSE India",
+            "source_url": "https://www.nseindia.com/companies-listing/corporate-filings-board-meetings",
+            "status": "scheduled", "verified_at": now_iso(),
+            "note": "Company board meeting to consider financial results; release time is not confirmed.",
+        })
+    if not events:
+        raise ValueError("No financial-results notices returned by NSE")
+    return events
+
+
 class EventsService(CachedService):
     def __init__(self, cache, provider, ttl=3600, timeout=8, symbols=()):
         super().__init__(cache, "events", ttl)
@@ -120,9 +146,22 @@ class EventsService(CachedService):
                 return [{**e, "status": "stale"} for e in saved], {
                     "name": symbol + " earnings", "status": "unavailable", "checked_at": now_iso()}
 
+        def india_load():
+            try:
+                raw = fetch("https://www.nseindia.com/api/corporate-board-meetings?index=equities", timeout=self.timeout)
+                items = parse_india_earnings(json.loads(raw))
+                return items, {"name": "India earnings (NSE)", "status": "ok", "checked_at": now_iso()}
+            except Exception as error:
+                log.warning("India earnings unavailable (%s)", type(error).__name__)
+                saved = [{**e, "status": "stale"} for e in (old or {}).get("events", [])
+                         if e.get("kind") == "earnings" and e.get("region") == "India"
+                         and recent(e.get("verified_at"), 86400)]
+                return saved, {"name": "India earnings (NSE)", "status": "unavailable", "checked_at": now_iso()}
+
         with ThreadPoolExecutor(max_workers=6) as pool:
             jobs = [pool.submit(bank_load, bank) for bank in BANKS]
             jobs += [pool.submit(earnings_load, symbol) for symbol in self.symbols]
+            jobs.append(pool.submit(india_load))
             results = [job.result() for job in jobs]
         events = upcoming([item for batch, _ in results for item in batch])
         sources = [source for _, source in results]

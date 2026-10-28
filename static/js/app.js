@@ -4,7 +4,7 @@
 const $ = (id) => document.getElementById(id);
 const state = {
   region: "All", query: "", news: null, quotes: null, events: null,
-  kind: "all", newsLimit: 20, eventLimit: 6, requests: {}, sequences: {},
+  earningsRegion: "All", kind: "all", newsLimit: 20, eventLimit: 6, requests: {}, sequences: {},
   lastPoll: {}, failures: {}, searchTimer: null
 };
 
@@ -158,6 +158,9 @@ function renderQuotes(data) {
         (quote.session_close ? " · Session close: " + formatTime(quote.session_close, quote.timezone, true) : "");
       card.append(time);
       if (quote.session_close) card.append(element("div", "quote-time", "Close " + formatTime(quote.session_close, quote.timezone)));
+      if (Number.isFinite(quote.session_low) && Number.isFinite(quote.session_high)) {
+        card.append(element("div", "quote-time", "Session range " + priceText({...quote, price:quote.session_low}) + " – " + priceText({...quote, price:quote.session_high})));
+      }
       $("indices").append(card);
     } else {
       const row = element("div", "asset-row");
@@ -218,7 +221,7 @@ function renderEvents(data) {
   $("events-notice").textContent = bad.length ? "Some sources are unavailable. Saved dates and estimates are labelled below." : "";
 }
 function drawEvents() {
-  const all = (state.events?.events || []).filter(e => state.kind === "all" || e.kind === state.kind);
+  const all = (state.events?.events || []).filter(e => (state.kind === "all" || e.kind === state.kind) && (e.kind !== "earnings" || state.earningsRegion === "All" || e.region === state.earningsRegion));
   $("events").replaceChildren(); $("events").setAttribute("aria-busy", "false");
   if (!all.length) empty($("events"), "No upcoming events available", "Try another category or check back after the next refresh.");
   for (const event of all.slice(0, state.eventLimit)) {
@@ -232,7 +235,7 @@ function drawEvents() {
     const content = element("div");
     content.append(element("span", "event-kind", event.kind === "central_bank" ? "Monetary policy" : "Company earnings"),
       link(event.source_url, event.title, "event-title"));
-    const localZone = event.timezone.replaceAll("_", " ").split("/").pop();
+    const localZone = event.region + " · " + event.timezone.replaceAll("_", " ").split("/").pop();
     content.append(element("div", "event-detail", localZone + " · Time TBA · " + parts[0]));
     if (event.status !== "scheduled") {
       content.append(element("div", "event-detail", event.status === "snapshot" ? "Saved schedule · checked " + (event.verified_at || "").slice(0, 10) :
@@ -278,7 +281,7 @@ function updateConnection() {
 function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuotes); }
 function refreshNews(replace = false) {
   const query = new URLSearchParams({ region: state.region, q: state.query, limit: "200" });
-  return requestData("news", "/api/news?" + query.toString(), renderNews, 30000, replace);
+  return requestData("news", "/api/news?" + query.toString(), renderNews, 90000, replace);
 }
 function refreshEvents() { return requestData("events", "/api/events", renderEvents); }
 async function refreshAll() {
@@ -300,12 +303,12 @@ function applyTheme(theme) {
   else document.documentElement.dataset.theme = theme;
   $("theme").value = theme;
 }
-let savedTheme = "system";
-try { savedTheme = localStorage.getItem("market-atlas-theme") || "system"; } catch { /* Storage is optional. */ }
+let savedTheme = "dark";
+try { savedTheme = localStorage.getItem("k69-news-theme") || "dark"; } catch { /* Storage is optional. */ }
 applyTheme(["system", "light", "dark"].includes(savedTheme) ? savedTheme : "system");
 $("theme").addEventListener("change", (event) => {
   applyTheme(event.target.value);
-  try { localStorage.setItem("market-atlas-theme", event.target.value); } catch { /* Keep theme in memory. */ }
+  try { localStorage.setItem("k69-news-theme", event.target.value); } catch { /* Keep theme in memory. */ }
 });
 $("refresh").title = "Fetch the latest backend snapshot. Provider TTLs still apply.";
 $("refresh").addEventListener("click", refreshAll);
@@ -359,3 +362,40 @@ loading($("news-list"), 5, "news"); loading($("events"), 3, "news");
 refreshAll();
 setInterval(poll, 10000);
 setInterval(() => { setToday(); if (state.news) drawNews(); }, 60000);
+
+// Accessible section tabs with arrow-key navigation.
+const dashboardTabs = Array.from(document.querySelectorAll('.dashboard-tabs [role="tab"]'));
+function activateTab(button) {
+  for (const tab of dashboardTabs) {
+    const selected = tab === button;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    $(tab.getAttribute('aria-controls')).hidden = !selected;
+  }
+}
+for (const [index, button] of dashboardTabs.entries()) {
+  button.addEventListener('click', () => activateTab(button));
+  button.addEventListener('keydown', event => {
+    const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
+    if (!keys.includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? dashboardTabs.length - 1 :
+      (index + (event.key === 'ArrowRight' ? 1 : -1) + dashboardTabs.length) % dashboardTabs.length;
+    activateTab(dashboardTabs[next]); dashboardTabs[next].focus();
+  });
+}
+$('refresh-news').addEventListener('click', async () => {
+  $('refresh-news').disabled = true;
+  try { await refreshNews(); } finally { $('refresh-news').disabled = false; }
+});
+$('earnings-region').addEventListener('change', event => {
+  state.earningsRegion = event.target.value; state.eventLimit = 6;
+  if (state.earningsRegion !== 'All') {
+    state.kind = 'earnings';
+    document.querySelectorAll('.calendar-filter').forEach(button => {
+      const active = button.dataset.kind === 'earnings';
+      button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));
+    });
+  }
+  drawEvents();
+});

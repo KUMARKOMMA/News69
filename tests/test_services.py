@@ -153,7 +153,7 @@ class QuoteTests(unittest.TestCase):
         service = QuotesService(cache, provider, ttl=1)
         first = service.snapshot()
         self.assertEqual(first["status"], "degraded")
-        self.assertEqual(len(first["quotes"]), 15)
+        self.assertEqual(len(first["quotes"]), 16)
         clock[0] = 2
         provider.quote.side_effect = OSError()
         second = service.snapshot()

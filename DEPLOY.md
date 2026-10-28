@@ -1,4 +1,4 @@
-# Deploy Market Atlas
+# Deploy K69 News Report
 
 The project requires a Python server. Static-only hosting cannot run the API. No deployment has been created for you; these steps deploy the exact Flask project. Check your chosen provider's current plan and billing before selecting resources.
 

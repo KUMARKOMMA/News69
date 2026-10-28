@@ -59,3 +59,7 @@ No application-origin JavaScript errors were observed. Browser-extension metadat
 Reuters and Moneycontrol now support explicitly labelled, publisher-checked Google News RSS delivery. Moneycontrol retains direct-first fetching; its direct endpoint still returned 403. Reuters defaults to aggregator delivery unless an authorized direct feed is configured. Three regression tests cover publisher-domain filtering, fallback caching, and the direct Reuters override. Earlier unavailable-source results above describe the original build.
 
 Repair verification: 45 tests passed. Live requests returned 60 recent Reuters items and 60 Moneycontrol items through their labelled Google News routes.
+
+## K69 update — 28 October 2026
+
+49 tests pass after adding section tabs, contact details, USD/INR, Indian results notices and the red/gold/cyan theme. Live checks returned USD/INR and nine upcoming NSE financial-results board notices. Session ranges use available intraday chart bars. Browser QA with captured API data verified the new branding, tab switching, contact content, and theme. News requests now allow 90 seconds on the browser while upstream calls remain capped at eight seconds.

@@ -1,4 +1,4 @@
-# Market Atlas — Global Market News Dashboard
+# K69 News Report — Global Market News Dashboard
 
 A complete single-page Flask dashboard with vanilla HTML/CSS/JavaScript. No frontend framework, build step, paid API key, or database is needed for the default setup. All seven implementation phases are included. FYERS and Gemini are optional and disabled by default.
 
@@ -203,3 +203,11 @@ The unit suite is offline and uses controlled provider responses. The optional s
 7. Optional FYERS, Gemini daily digest, production entry point and Render/Railway deployment guide.
 
 No production deployment or account creation has been performed. The default application is ready to run locally.
+
+## K69 dashboard update
+
+The dashboard is now K69 News Report, with red/gold armour styling and cyan status accents. Latest news, Markets & indices, and Contact Us are separate accessible tabs. Markets include session ranges from the available intraday chart bars, not 52-week ranges. USD/INR is INR per USD and uses Indian number/currency formatting.
+
+The calendar includes Indian financial-results board notices from NSE, filtered to notices whose purpose explicitly names financial results. Use Earnings region → India to see them. These are scheduled board meetings; exact publication times are not guaranteed. Provider failures retain recent notices and expose source status. US earnings estimates remain available.
+
+Contact: kumar — kommasvjc@gmail.com. The Latest news section has its own refresh button; refresh respects the shared news TTL. The browser news timeout is now 90 seconds to accommodate slower cloud refreshes; every individual upstream HTTP call still has an eight-second timeout.

@@ -30,6 +30,7 @@ INSTRUMENTS = [
     Instrument("dax", "DAX", "^GDAXI", "Europe", "Europe/Berlin", "EUR"),
     Instrument("sensex", "Sensex", "^BSESN", "India", "Asia/Kolkata", "INR"),
     Instrument("nifty", "Nifty 50", "^NSEI", "India", "Asia/Kolkata", "INR"),
+    Instrument("usdinr", "USD/INR", "INR=X", "India", "Asia/Kolkata", "INR", "asset", "INR/USD"),
     Instrument("wti", "WTI Crude", "CL=F", "Macro", "America/New_York", "USD", "asset", "USD/bbl"),
     Instrument("brent", "Brent Crude", "BZ=F", "Macro", "America/New_York", "USD", "asset", "USD/bbl"),
     Instrument("gold", "Gold", "GC=F", "Macro", "America/New_York", "USD", "asset", "USD/oz"),

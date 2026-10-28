@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="A global view of markets, cross-asset prices and financial headlines.">
   <meta name="color-scheme" content="light dark">
-  <title>Market Atlas — Global Market News</title>
+  <title>K69 News Report</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
   <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
@@ -13,7 +13,7 @@
 <body>
   <a class="skip-link" href="#news-section">Skip to headlines</a>
   <header class="masthead">
-    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div>MARKET <strong>ATLAS</strong><span class="brand-caption">THE WORLD, AT A GLANCE</span></div></div>
+    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div>K69 <strong>NEWS REPORT</strong><span class="brand-caption">GLOBAL MARKET INTELLIGENCE</span></div></div>
     <div class="header-tools">
       <span id="today" class="today"></span>
       <label class="theme-label"><span class="sr-only">Colour theme</span>
@@ -24,18 +24,23 @@
   </header>
   <main class="shell">
     <div class="page-heading">
-      <div><div class="eyebrow">GLOBAL MARKET MONITOR</div><h1>Your world of markets.</h1><p class="subtitle">The indices, headlines and events moving the global economy.</p></div>
+      <div><div class="eyebrow">K69 • MARKET INTELLIGENCE</div><h1>K69 News Report.</h1><p class="subtitle">The indices, headlines and events moving the global economy.</p></div>
       <div class="connection"><span id="connection-dot" class="status-dot"></span><span id="connection-text">Connecting to markets</span><small id="last-updated">Waiting for first update</small></div>
     </div>
+    <nav class="dashboard-tabs" role="tablist" aria-label="Dashboard sections">
+      <button id="tab-news" role="tab" aria-selected="true" aria-controls="panel-news" tabindex="0" type="button">Latest news</button>
+      <button id="tab-markets" role="tab" aria-selected="false" aria-controls="panel-markets" tabindex="-1" type="button">Markets & indices</button>
+      <button id="tab-contact" role="tab" aria-selected="false" aria-controls="panel-contact" tabindex="-1" type="button">Contact Us</button>
+    </nav>
     <div id="offline" class="notice" role="status" hidden>You’re offline. Previously loaded data may be out of date.</div>
-    <section aria-labelledby="indices-title" class="indices-section">
+    <section id="panel-markets" role="tabpanel" aria-labelledby="tab-markets" class="indices-section" hidden>
       <div class="section-heading"><h2 id="indices-title">Global indices</h2><span class="section-note">Auto-refresh · 60 sec <span class="info-separator">/</span> Quotes may be delayed</span></div>
       <p id="quotes-notice" class="inline-notice" role="status"></p>
       <div id="indices" class="index-grid" aria-busy="true"></div>
     </section>
-    <div class="content-grid">
+    <div id="panel-news" role="tabpanel" aria-labelledby="tab-news" class="content-grid">
       <section id="news-section" class="news-section" aria-labelledby="news-title">
-        <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">The latest</h2><span id="news-count" class="count-label">Connecting</span></div><span class="section-note">Headlines · 5 min</span></div>
+        <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">Latest news</h2><span id="news-count" class="count-label">Connecting</span></div><div class="news-actions"><span class="section-note">Headlines · 5 min</span><button id="refresh-news" class="refresh-button" type="button">↻ Refresh news</button></div></div>
         <div class="news-controls">
           <div id="region-filters" class="region-filters" role="group" aria-label="Filter news by region">
             {% for region in ['All', 'US', 'Europe', 'Asia', 'India', 'Macro'] %}
@@ -53,7 +58,7 @@
         <section class="panel" aria-labelledby="assets-title">
           <div class="panel-heading"><h2 id="assets-title">Across asset classes</h2><span aria-hidden="true">↗</span></div>
           <div id="assets" class="asset-list" aria-busy="true"></div>
-          <p class="panel-footnote">Oil & gold: futures · BTC: USD<br>Changes versus the previous session close.</p>
+          <p class="panel-footnote">Oil & gold: futures · BTC: USD · USD/INR: ₹ per US$<br>Changes versus the previous session close.</p>
         </section>
         <section class="panel calendar-panel" aria-labelledby="events-title">
           <div class="panel-heading"><h2 id="events-title">On the horizon</h2><span class="calendar-icon" aria-hidden="true">▦</span></div>
@@ -63,6 +68,9 @@
             <button type="button" class="calendar-filter" data-kind="central_bank" aria-pressed="false">Central banks</button>
             <button type="button" class="calendar-filter" data-kind="earnings" aria-pressed="false">Earnings</button>
           </div>
+          <label class="earnings-region-label">Earnings region
+            <select id="earnings-region"><option value="All">All regions</option><option value="India">India</option><option value="US">US</option></select>
+          </label>
           <p id="events-notice" class="inline-notice" role="status"></p>
           <div id="events" class="event-list" aria-busy="true"></div>
           <button id="more-events" class="more-events" type="button" hidden>Show more events</button>
@@ -78,7 +86,13 @@
         <details class="source-panel"><summary>Source availability <span id="source-count"></span></summary><ul id="source-list"></ul></details>
       </aside>
     </div>
-    <footer class="footer"><span>◈ MARKET ATLAS <span class="footer-dim">/ A global perspective</span></span><span>Headlines link to their publishers. For information only.</span><a href="/api/health" target="_blank" rel="noopener">System status ↗</a></footer>
+    <section id="panel-contact" class="panel contact-panel" role="tabpanel" aria-labelledby="tab-contact" hidden>
+      <div class="eyebrow">GET IN TOUCH</div><h2>Contact Us</h2>
+      <p>Questions, feedback or suggestions for K69 News Report?</p>
+      <dl><dt>Name</dt><dd>kumar</dd><dt>Email</dt><dd><a href="mailto:kommasvjc@gmail.com">kommasvjc@gmail.com</a></dd></dl>
+      <a class="contact-email" href="mailto:kommasvjc@gmail.com">Email kumar ↗</a>
+    </section>
+    <footer class="footer"><span>◈ K69 NEWS REPORT <span class="footer-dim">/ A global perspective</span></span><span>Headlines link to their publishers. For information only.</span><a href="/api/health" target="_blank" rel="noopener">System status ↗</a></footer>
   </main>
   <div id="announcement" class="sr-only" role="status" aria-live="polite"></div>
   <noscript><p class="notice">JavaScript is required to load quotes, headlines and the event calendar.</p></noscript>

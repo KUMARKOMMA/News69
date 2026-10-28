@@ -128,7 +128,7 @@ class AppTests(unittest.TestCase):
         self.client = self.app.test_client()
 
     def test_root_and_health(self):
-        self.assertIn(b"Market Atlas", self.client.get("/").data)
+        self.assertIn(b"K69 News Report", self.client.get("/").data)
         response = self.client.get("/api/health")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["providers"]["quotes"]["status"], "not_initialized")
