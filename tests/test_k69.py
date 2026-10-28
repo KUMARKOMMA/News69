@@ -32,6 +32,6 @@ class K69Tests(unittest.TestCase):
         with patch.dict(os.environ,{},clear=True):app=create_app({'TESTING':True})
         with app.test_client() as client:
             body=client.get('/').get_data(as_text=True)
-        for text in ('K69 News Report','role="tablist"','id="panel-markets"','id="refresh-news"','id="earnings-region"','mailto:kommasvjc@gmail.com'):
+        for text in ('News 69','role="tablist"','id="panel-markets"','id="refresh-news"','id="earnings-region"','mailto:kommasvjc@gmail.com'):
             self.assertIn(text,body)
         self.assertNotIn('MARKET ATLAS',body)
