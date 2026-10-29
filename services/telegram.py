@@ -1,10 +1,9 @@
 """Read the public channel feed captured by the existing bot; no Telegram credentials."""
 import logging
 import json
-from time import monotonic
 from datetime import datetime, timezone
 from bs4 import BeautifulSoup
-from services.common import CachedService, now_iso, recent
+from services.common import CachedService, now_iso
 from services.http import fetch
 
 log = logging.getLogger(__name__)
@@ -35,17 +34,10 @@ class TelegramService(CachedService):
     def __init__(self, cache, timeout=8):
         super().__init__(cache, 'telegram', 60)
         self.timeout = timeout
-        self.manual_at = None
 
     def refresh_now(self):
-        # Coalesce manual clicks, but bypass the normal 60-second feed TTL.
+        # Every explicit refresh must observe deletions made after the last request.
         with self.lock:
-            now = monotonic()
-            if self.manual_at is not None and now - self.manual_at < 5:
-                cached = self.cache.get(self.key, allow_stale=True)
-                if cached is not None:
-                    return self._envelope(cached)
-            self.manual_at = now
             value = self.load(self.cache.get(self.key, allow_stale=True))
             value['last_attempt_at'] = now_iso()
             self.cache.set(self.key, value, 30 if value['status'] == 'unavailable' else self.ttl)
@@ -81,8 +73,6 @@ class TelegramService(CachedService):
                     'note': 'Incoming Telegram posts are paused by the owner.' if payload.get('paused') else ('' if items else 'Waiting for new channel posts from the connected bot.')}
         except Exception as error:
             log.warning('Telegram bot feed unavailable (%s)', type(error).__name__)
-            if old and recent(old.get('updated_at'), 86400):
-                return {**old, 'status': 'degraded', 'note': 'Showing cached posts. Telegram is temporarily unavailable.'}
             return {'status': 'unavailable', 'items': [], 'channel': CHANNEL,
                     'channel_url': CHANNEL_URL, 'updated_at': None,
-                    'note': 'Posts are temporarily unavailable. Open the channel on Telegram.'}
+                    'note': 'Could not verify the current posts. Cached posts are hidden because they may have been deleted. Please retry.'}

@@ -22,7 +22,7 @@ class TelegramTests(unittest.TestCase):
             service.snapshot()
             self.assertEqual(fetch.call_count, 1)
         with patch('services.telegram.fetch', side_effect=TimeoutError):
-            self.assertEqual(service.load({'updated_at':now_iso(),'items':[]})['status'], 'degraded')
+            self.assertEqual(service.load({'updated_at':now_iso(),'items':[{'id':'deleted'}]})['items'], [])
             self.assertEqual(service.load(None)['status'], 'unavailable')
 
     def test_api(self):
@@ -40,14 +40,27 @@ class TelegramTests(unittest.TestCase):
         cache.set('telegram',{'status':'ok','items':[{'id':'1','expires_at':'2000-01-01T00:00:00+00:00'},{'id':'2','expires_at':None}]},60)
         self.assertEqual([p['id'] for p in service.snapshot()['items']],['2'])
 
-    def test_manual_refresh_bypasses_ttl_and_coalesces_clicks(self):
-        cache=MemoryTTLCache(10);service=TelegramService(cache)
-        cache.set('telegram',{'status':'ok','items':[{'id':'1'}]},60)
-        new={'status':'ok','items':[{'id':'2'}]}
-        with patch.object(service,'load',return_value=new) as load:
-            self.assertEqual(service.refresh_now()['items'][0]['id'],'2')
-            self.assertEqual(service.refresh_now()['items'][0]['id'],'2')
-            self.assertEqual(load.call_count,1)
+    def test_immediate_refresh_after_admin_delete_does_not_reuse_response(self):
+        cache = MemoryTTLCache(10)
+        service = TelegramService(cache)
+        before = b'{"channel":"news69k","status":"ok","items":[{"id":"122","text":"Test"}]}'
+        after = b'{"channel":"news69k","status":"ok","items":[]}'
+        with patch('services.telegram.fetch', side_effect=[before, after]) as fetch:
+            self.assertEqual(service.refresh_now()['items'][0]['id'], '122')
+            # Owner deletes immediately after a successful refresh, inside the old 5s window.
+            self.assertEqual(service.refresh_now()['items'], [])
+            self.assertEqual(service.snapshot()['items'], [])
+            self.assertEqual(fetch.call_count, 2)
+
+    def test_failed_refresh_does_not_resurrect_a_deleted_post(self):
+        cache = MemoryTTLCache(10)
+        service = TelegramService(cache)
+        cache.set('telegram', {'status':'ok', 'updated_at':now_iso(), 'items':[{'id':'122'}]}, 60)
+        with patch('services.telegram.fetch', side_effect=TimeoutError):
+            result = service.refresh_now()
+        self.assertEqual(result['status'], 'unavailable')
+        self.assertEqual(result['items'], [])
+        self.assertEqual(service.snapshot()['items'], [])
 
     def test_refresh_query_uses_manual_path(self):
         app=create_app({'TESTING':True})

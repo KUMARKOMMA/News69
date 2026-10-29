@@ -491,7 +491,7 @@ function activateTab(button) {
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   }
   watchArticleSummaries();
-  if (button.id === 'tab-telegram') refreshTelegram();
+  if (button.id === 'tab-telegram') refreshTelegram(true);
   if (button.id === 'tab-weekly' && (!state.weekly || Date.now() - (state.lastPoll.weekly || 0) >= 3600000)) refreshWeekly();
 }
 for (const [index, button] of dashboardTabs.entries()) {
@@ -567,6 +567,7 @@ async function refreshTelegram(force = false) {
   button.disabled = true;
   button.textContent = 'Refreshing posts…';
   $('telegram-posts').setAttribute('aria-busy', 'true');
+  $('telegram-notice').textContent = 'Checking the latest posts and admin deletions…';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
@@ -590,10 +591,13 @@ async function refreshTelegram(force = false) {
       return card;
     });
     $('telegram-posts').replaceChildren(...cards);
-    $('telegram-notice').textContent = data.note || (!cards.length ? 'No active posts. Posts automatically expire 30 minutes after posting.' : 'Posts refreshed.');
-    $('telegram-updated').textContent = data.updated_at ? 'Last updated: ' + formatTime(data.updated_at, 'Asia/Kolkata', true) + ' · refreshes every 60 sec' : 'Waiting for channel posts';
+    $('telegram-notice').textContent = data.note || (!cards.length ? 'No active posts. Posts automatically expire 30 minutes after posting.' : 'Refresh complete · ' + cards.length + ' active posts. Admin deletions are synchronized.');
+    $('telegram-updated').textContent = data.updated_at ? 'Last checked: ' + new Date(data.updated_at).toLocaleTimeString('en-IN', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', second:'2-digit'}) + ' IST' + ' · refreshes every 60 sec' : 'Waiting for channel posts';
   } catch {
-    $('telegram-notice').textContent = 'Could not refresh Telegram posts. Try again or open @news69k on Telegram.';
+    // Do not keep an unverified copy of a post the owner may have deleted.
+    $('telegram-posts').replaceChildren();
+    $('telegram-updated').textContent = 'Latest posts could not be verified';
+    $('telegram-notice').textContent = 'Refresh failed. Old posts are hidden because they may have been deleted. Please try Refresh posts again.';
   } finally {
     clearTimeout(timer); telegramPending = false; button.disabled = false;
     button.textContent = '↻ Refresh posts';
