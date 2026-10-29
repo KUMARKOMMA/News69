@@ -490,6 +490,7 @@ function activateTab(button) {
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   }
   watchArticleSummaries();
+  if (button.id === 'tab-telegram') refreshTelegram();
   if (button.id === 'tab-weekly' && (!state.weekly || Date.now() - (state.lastPoll.weekly || 0) >= 3600000)) refreshWeekly();
 }
 for (const [index, button] of dashboardTabs.entries()) {
@@ -553,3 +554,45 @@ $("refresh-weekly").addEventListener("click", async () => {
   $("refresh-weekly").disabled = true;
   try { await refreshWeekly(); } finally { $("refresh-weekly").disabled = false; }
 });
+
+// Telegram text is inserted as textContent; no remote HTML enters the DOM.
+let telegramPending = false;
+let telegramLastPoll = 0;
+async function refreshTelegram() {
+  if (telegramPending) return;
+  telegramPending = true;
+  const button = $('refresh-telegram');
+  button.disabled = true;
+  $('telegram-posts').setAttribute('aria-busy', 'true');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch('/api/telegram', {signal: controller.signal, cache:'no-store'});
+    const data = await response.json();
+    if (!Array.isArray(data.items)) throw new Error('Invalid response');
+    const cards = data.items.map(post => {
+      const card = element('article', 'news-card telegram-card');
+      const meta = element('div', 'news-meta');
+      meta.append(element('span', 'tag', '@news69k'));
+      const time = element('time', 'story-time', formatTime(post.published_at, 'Asia/Kolkata', true));
+      if (post.published_at) time.dateTime = post.published_at;
+      meta.append(time);
+      card.append(meta, element('p', 'telegram-text', post.text || 'Media post — view on Telegram.'));
+      card.append(link(post.url, post.has_media ? 'View post and media on Telegram ↗' : 'View on Telegram ↗'));
+      return card;
+    });
+    $('telegram-posts').replaceChildren(...cards);
+    $('telegram-notice').textContent = data.note || (!cards.length ? 'No public posts yet. New posts will appear here after they are published.' : '');
+    $('telegram-updated').textContent = data.updated_at ? 'Last updated: ' + formatTime(data.updated_at, 'Asia/Kolkata', true) + ' · refreshes every 60 sec' : 'Waiting for channel posts';
+    telegramLastPoll = Date.now();
+  } catch {
+    $('telegram-notice').textContent = 'Could not refresh Telegram posts. Try again or open @news69k on Telegram.';
+  } finally {
+    clearTimeout(timer); telegramPending = false; button.disabled = false;
+    $('telegram-posts').setAttribute('aria-busy', 'false');
+  }
+}
+$('refresh-telegram').addEventListener('click', refreshTelegram);
+setInterval(() => {
+  if (!document.hidden && !$('panel-telegram').hidden && Date.now() - telegramLastPoll >= 60000) refreshTelegram();
+}, 10000);

@@ -36,3 +36,8 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 .weekly-performance{margin:22px 0 28px}.weekly-market-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.weekly-market-card{padding:17px;border:1px solid var(--border);border-radius:7px;background:var(--bg)}.weekly-market-card h4{margin:0 0 8px;font-size:12px}.weekly-market-card .quote-change{font-size:22px}.weekly-market-card p{font-size:10px;color:var(--muted);margin:6px 0;overflow-wrap:anywhere}.weekly-market-card .weekly-close{color:var(--text);font-size:14px;font-variant-numeric:tabular-nums}#weekly-period{margin-bottom:12px}.weekly-performance h3{margin:0 0 8px;font-size:16px}
 @media(max-width:600px){.header-tools{width:100%;flex-wrap:wrap}.header-clock{margin-left:auto;min-width:145px}.news-card p.story-summary{font-size:12px}.weekly-market-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.weekly-market-card{padding:12px}.weekly-market-card .quote-change{font-size:19px}.weekly-market-card .weekly-close{font-size:12px}}
 .news-card p.story-summary{max-width:100ch}
+
+/* Public Telegram posts keep line breaks and wrap on narrow screens. */
+.telegram-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+.telegram-card { display: block; }
+.telegram-card > a { display: inline-block; margin-top: 1rem; }

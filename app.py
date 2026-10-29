@@ -17,6 +17,7 @@ from services.summary import SummaryService
 from services.weekly import WeeklyService
 from services.articles import ArticleSummaryService
 from services.article_ai import ArticleAI
+from services.telegram import TelegramService
 
 web = Blueprint('web', __name__)
 api = Blueprint('api', __name__, url_prefix='/api')
@@ -93,6 +94,12 @@ def weekly():
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
+@api.get('/telegram')
+def telegram():
+    result = service('telegram').snapshot()
+    return jsonify(result), 503 if result['status'] == 'unavailable' else 200
+
+
 @api.get('/health')
 def health():
     cache = current_app.extensions['market_cache']
@@ -125,6 +132,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         'events': EventsService(cache, yahoo, app.config['EVENTS_CACHE_TTL'], timeout, app.config['EARNINGS_SYMBOLS']),
         'summary': SummaryService(cache, news_service, app.config),
         'weekly': WeeklyService(cache, yahoo, timeout),
+        'telegram': TelegramService(cache, timeout),
         'article_summaries': ArticleSummaryService(timeout, ai=ArticleAI(app.config)),
     }
     app.register_blueprint(web)

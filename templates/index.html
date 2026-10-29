@@ -33,6 +33,7 @@
       <button id="tab-assets" role="tab" aria-selected="false" aria-controls="panel-assets" tabindex="-1" type="button">Across asset classes</button>
       <button id="tab-horizon" role="tab" aria-selected="false" aria-controls="panel-horizon" tabindex="-1" type="button">On the horizon</button>
       <button id="tab-weekly" role="tab" aria-selected="false" aria-controls="panel-weekly" tabindex="-1" type="button">Last Week</button>
+      <button id="tab-telegram" role="tab" aria-selected="false" aria-controls="panel-telegram" tabindex="-1" type="button">Telegram</button>
       <button id="tab-contact" role="tab" aria-selected="false" aria-controls="panel-contact" tabindex="-1" type="button">Contact Us</button>
     </nav>
     <div id="offline" class="notice" role="status" hidden>You’re offline. Previously loaded data may be out of date.</div>
@@ -102,6 +103,13 @@
       <div id="weekly-news" class="news-list"></div>
       <p class="section-footnote">Headlines provide context alongside observed market moves. They do not establish what caused a price change. News coverage is a selected sample, not a complete archive.</p>
       <details class="source-panel"><summary>Weekly report sources</summary><ul id="weekly-sources"></ul></details>
+    </section>
+    <section id="panel-telegram" role="tabpanel" aria-labelledby="tab-telegram" hidden>
+      <div class="section-heading"><div><div class="eyebrow">NEWS 69 ON TELEGRAM</div><h2>@news69k</h2></div><a class="refresh-button" href="https://t.me/news69k" target="_blank" rel="noopener noreferrer">Join Channel ↗</a></div>
+      <p class="subtitle">Recent public channel posts. Photos, videos and full posts open in Telegram.</p>
+      <div class="section-heading"><span id="telegram-updated" class="section-note">Updates every 60 seconds while this tab is open</span><button id="refresh-telegram" class="refresh-button" type="button">↻ Refresh posts</button></div>
+      <p id="telegram-notice" class="inline-notice" role="status"></p>
+      <div id="telegram-posts" class="news-list" aria-live="polite"></div>
     </section>
     <section id="panel-contact" class="panel contact-panel" role="tabpanel" aria-labelledby="tab-contact" hidden>
       <div class="eyebrow">GET IN TOUCH</div><h2>Contact Us</h2>
