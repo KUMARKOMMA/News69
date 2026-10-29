@@ -99,6 +99,7 @@ async function requestData(name, path, render, timeout = 90000, replace = false)
       render(data);
     } catch (error) {
       if (sequence !== state.sequences[name]) return;
+      state.lastPoll[name] = Date.now();
       state.failures[name] = true;
       showFailure(name);
     } finally {
@@ -561,6 +562,7 @@ let telegramLastPoll = 0;
 async function refreshTelegram() {
   if (telegramPending) return;
   telegramPending = true;
+  updateTelegramCountdown();
   const button = $('refresh-telegram');
   button.disabled = true;
   $('telegram-posts').setAttribute('aria-busy', 'true');
@@ -584,15 +586,43 @@ async function refreshTelegram() {
     $('telegram-posts').replaceChildren(...cards);
     $('telegram-notice').textContent = data.note || (!cards.length ? 'No public posts yet. New posts will appear here after they are published.' : '');
     $('telegram-updated').textContent = data.updated_at ? 'Last updated: ' + formatTime(data.updated_at, 'Asia/Kolkata', true) + ' · refreshes every 60 sec' : 'Waiting for channel posts';
-    telegramLastPoll = Date.now();
   } catch {
     $('telegram-notice').textContent = 'Could not refresh Telegram posts. Try again or open @news69k on Telegram.';
   } finally {
     clearTimeout(timer); telegramPending = false; button.disabled = false;
+    telegramLastPoll = Date.now();
+    updateTelegramCountdown();
     $('telegram-posts').setAttribute('aria-busy', 'false');
   }
 }
 $('refresh-telegram').addEventListener('click', refreshTelegram);
-setInterval(() => {
-  if (!document.hidden && !$('panel-telegram').hidden && Date.now() - telegramLastPoll >= 60000) refreshTelegram();
-}, 10000);
+function updateTelegramCountdown() { updateRefreshCountdown(); }
+function updateRefreshCountdown() {
+  const label = $('refresh-countdown');
+  const selected = document.querySelector('.dashboard-tabs [aria-selected="true"]');
+  const schedules = {
+    'tab-news': ['news', 300000, refreshNews],
+    'tab-markets': ['quotes', 60000, refreshQuotes],
+    'tab-assets': ['quotes', 60000, refreshQuotes],
+    'tab-horizon': ['events', 3600000, refreshEvents],
+    'tab-weekly': ['weekly', 3600000, refreshWeekly],
+    'tab-telegram': ['telegram', 60000, refreshTelegram]
+  };
+  const schedule = schedules[selected?.id];
+  if (!schedule) { label.textContent = 'Contact Us · no live data to refresh'; return; }
+  if (!navigator.onLine) { label.textContent = 'Auto-refresh paused · offline'; return; }
+  if (document.hidden) { label.textContent = 'Auto-refresh paused · page inactive'; return; }
+  const [name, interval, refresh] = schedule;
+  const pending = name === 'telegram' ? telegramPending : !!state.requests[name];
+  if (pending) { label.textContent = selected.textContent + ' · refreshing…'; return; }
+  const last = name === 'telegram' ? telegramLastPoll : (state.lastPoll[name] || 0);
+  const seconds = Math.max(0, Math.ceil((interval - (Date.now() - last)) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  const formatted = minutes ? minutes + 'm ' + String(seconds % 60).padStart(2, '0') + 's' : seconds + 's';
+  label.textContent = selected.textContent + ' · next refresh in ' + formatted;
+  if (seconds === 0) refresh();
+}
+setInterval(updateRefreshCountdown, 1000);
+document.addEventListener('visibilitychange', updateRefreshCountdown);
+window.addEventListener('online', updateRefreshCountdown);
+window.addEventListener('offline', updateRefreshCountdown);
