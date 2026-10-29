@@ -6,7 +6,8 @@ import hashlib
 from html import unescape
 import logging
 import re
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from threading import Thread
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
@@ -138,7 +139,37 @@ class NewsService(CachedService):
         super().__init__(cache, "news", ttl)
         self.timeout, self.feeds = timeout, feeds if feeds is not None else get_feeds()
 
-    def load(self, old):
+    def fast_snapshot(self):
+        """Serve immediately; a single background refresh publishes early feeds."""
+        value = self.cache.get(self.key)
+        if value is not None:
+            return self._envelope(value)
+        if self.lock.acquire(blocking=False):
+            old = self.cache.get(self.key, allow_stale=True)
+            if old and not recent(old.get('updated_at'), 86400):
+                old = None
+            pending = {**(old or {'items': [], 'sources': [], 'updated_at': None}),
+                       'status': 'degraded' if old else 'loading', 'refreshing': True}
+            self.cache.set(self.key, pending, self.ttl)
+            def refresh():
+                try:
+                    def publish(partial):
+                        self.cache.set(self.key, {**partial, 'refreshing': True}, self.ttl)
+                    result = self.load(old, publish=publish)
+                    result.update(refreshing=False, last_attempt_at=now_iso())
+                    self.cache.set(self.key, result, 30 if result['status'] == 'unavailable' else self.ttl)
+                except Exception:
+                    log.exception('Background news refresh failed')
+                    self.cache.set(self.key, {**pending, 'refreshing': False,
+                        'status': 'degraded' if old else 'unavailable'}, 30)
+                finally:
+                    self.lock.release()
+            Thread(target=refresh, name='news-refresh', daemon=True).start()
+        return self._envelope(self.cache.get(self.key, allow_stale=True) or
+                              {'items': [], 'sources': [], 'updated_at': None,
+                               'status': 'loading', 'refreshing': True})
+
+    def load(self, old, publish=None):
         def one(feed):
             checked = now_iso()
             if not feed.enabled:
@@ -173,18 +204,29 @@ class NewsService(CachedService):
                                   "note": "Source unavailable" + (" · showing cached headlines" if retained else ""),
                                   "checked_at": checked, "last_success_at": last_success}
 
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            results = list(pool.map(one, self.feeds))
-        items = [item for batch, _ in results for item in batch]
-        items.sort(key=lambda item: item["published_at"] or "", reverse=True)
-        sources = [status for _, status in results]
-        good = sum(s["status"] == "ok" for s in sources)
-        return {"items": deduplicate(items)[:400], "sources": sources,
-                "updated_at": now_iso() if good else (old or {}).get("updated_at"),
-                "status": "ok" if good == len(sources) else "degraded" if items else "unavailable"}
+        def combine(results, partial=False):
+            items = [item for batch, _ in results for item in batch]
+            sources = [status for _, status in results]
+            if partial and old:
+                completed = {status['id'] for status in sources}
+                items.extend({**item, 'stale': True} for item in old.get('items', [])
+                             if item['source_id'] not in completed)
+            items.sort(key=lambda item: item['published_at'] or '', reverse=True)
+            good = sum(status['status'] == 'ok' for status in sources)
+            return {'items': deduplicate(items)[:400], 'sources': sources,
+                    'updated_at': now_iso() if good else (old or {}).get('updated_at'),
+                    'status': 'ok' if good == len(self.feeds) else 'degraded' if items else 'loading' if partial else 'unavailable'}
 
-    def filtered(self, region="", query="", limit=60):
-        result = self.snapshot()
+        results = []
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for future in as_completed([pool.submit(one, feed) for feed in self.feeds]):
+                results.append(future.result())
+                if publish:
+                    publish(combine(results, partial=True))
+        return combine(results)
+
+    def filtered(self, region="", query="", limit=60, *, progressive=False):
+        result = self.fast_snapshot() if progressive else self.snapshot()
         items = result["items"]
         if region and region != "All":
             items = [x for x in items if x["region"] == region]

@@ -298,11 +298,14 @@ function storyCard(item, historical = false) {
     card.append(arrow); return card;
 }
 
+let newsProgressTimer;
 function renderNews(data) {
+  clearTimeout(newsProgressTimer);
+  if (data.refreshing) newsProgressTimer = setTimeout(() => refreshNews(), 1500);
   state.news = data;
   drawNews();
   const bad = (data.sources || []).filter(s => s.status !== "ok");
-  $("news-notice").textContent = bad.length ? "Source unavailable: " + bad.map(s => s.name).join(", ") + "." : "";
+  $("news-notice").textContent = data.refreshing ? "Updating headlines as sources respond…" : bad.length ? "Source unavailable: " + bad.map(s => s.name).join(", ") + "." : "";
   $("news-footer").textContent = data.updated_at ? "News updated " + formatTime(data.updated_at) +
     " · Brief excerpts only. Read the full story at its source." : "Waiting for available RSS sources.";
   renderSources();
@@ -313,7 +316,9 @@ function drawNews() {
   $("news-list").setAttribute("aria-busy", "false");
   $("news-count").textContent = (data.total || 0) + " stories";
   if (!data.items || !data.items.length) {
-    empty($("news-list"), data.status === "unavailable" ? "News sources unavailable" : "No matching headlines",
+    if (data.refreshing) {
+      loading($("news-list"), 3, "news");
+    } else empty($("news-list"), data.status === "unavailable" ? "News sources unavailable" : "No matching headlines",
       data.status === "unavailable" ? "The dashboard will retry automatically." : "Try another region or a broader search.");
   }
   for (const item of (data.items || []).slice(0, state.newsLimit)) {
