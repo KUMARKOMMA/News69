@@ -587,7 +587,6 @@ async function refreshTelegram(force = false) {
         meta.append(element('span', 'status-label', 'Auto-delete: ' + formatTime(post.expires_at, 'Asia/Kolkata', true)));
       }
       card.append(meta, element('p', 'telegram-text', post.text || 'Media post — view on Telegram.'));
-      card.append(link(post.url, post.has_media ? 'View post and media on Telegram ↗' : 'View on Telegram ↗'));
       return card;
     });
     $('telegram-posts').replaceChildren(...cards);
