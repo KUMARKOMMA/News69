@@ -1,5 +1,6 @@
-"""Read recent posts from the configured public Telegram channel; no bot access."""
+"""Read the public channel feed captured by the existing bot; no Telegram credentials."""
 import logging
+import json
 from bs4 import BeautifulSoup
 from services.common import CachedService, now_iso, recent
 from services.http import fetch
@@ -35,14 +36,21 @@ class TelegramService(CachedService):
 
     def load(self, old):
         try:
-            raw = fetch('https://t.me/s/' + CHANNEL, timeout=self.timeout)
-            soup = BeautifulSoup(raw, 'html.parser')
-            if not soup.select_one('.tgme_channel_info') and not soup.select_one('.tgme_widget_message'):
-                raise ValueError('Public channel preview unavailable')
-            return {'status': 'ok', 'items': parse_posts(raw), 'channel': CHANNEL,
-                    'channel_url': CHANNEL_URL, 'updated_at': now_iso(), 'note': ''}
+            payload = json.loads(fetch('https://telegram-bot-multi-user.onrender.com/public/news69-channel', timeout=self.timeout))
+            if payload.get('channel') != CHANNEL or payload.get('status') != 'ok' or not isinstance(payload.get('items'), list):
+                raise ValueError('Bot channel feed unavailable')
+            items = []
+            for post in payload['items'][:50]:
+                ident = str(post.get('id', ''))
+                if not ident.isdigit():
+                    continue
+                items.append({'id': ident, 'text': str(post.get('text') or '')[:6000],
+                              'url': CHANNEL_URL + '/' + ident, 'published_at': post.get('published_at'),
+                              'edited_at': post.get('edited_at'), 'has_media': bool(post.get('has_media'))})
+            return {'status': 'ok', 'items': items, 'channel': CHANNEL,
+                    'channel_url': CHANNEL_URL, 'updated_at': now_iso(), 'note': '' if items else 'Waiting for new channel posts from the connected bot.'}
         except Exception as error:
-            log.warning('Telegram public preview unavailable (%s)', type(error).__name__)
+            log.warning('Telegram bot feed unavailable (%s)', type(error).__name__)
             if old and recent(old.get('updated_at'), 86400):
                 return {**old, 'status': 'degraded', 'note': 'Showing cached posts. Telegram is temporarily unavailable.'}
             return {'status': 'unavailable', 'items': [], 'channel': CHANNEL,

@@ -17,7 +17,7 @@ class TelegramTests(unittest.TestCase):
 
     def test_cache_and_stale(self):
         service = TelegramService(MemoryTTLCache(10))
-        with patch('services.telegram.fetch', return_value=b'<div class="tgme_channel_info"></div>') as fetch:
+        with patch('services.telegram.fetch', return_value=b'{"channel":"news69k","status":"ok","items":[]}') as fetch:
             self.assertEqual(service.snapshot()['status'], 'ok')
             service.snapshot()
             self.assertEqual(fetch.call_count, 1)
