@@ -247,4 +247,4 @@ Only a headline and short source excerpt are sent to Google. AI text is labelled
 
 ### Telegram channel
 
-The Telegram tab reads the latest 20 posts from the public preview of https://t.me/news69k through `GET /api/telegram`. Results are cached for 60 seconds and refresh while the tab is visible. Text and timestamps appear on the site; media and complete posts open on Telegram. If Telegram is unavailable, cached posts are labelled for up to 24 hours. No bot token is required. This reads public posts only; it does not publish messages. Telegram preview markup may change.
+The Telegram tab loads Telegram's official post widget for https://t.me/news69k/122 when opened. Reload post refreshes that specific post; View latest posts opens the full channel. This embeds the supplied post, not an automatic timeline. The legacy `/api/telegram` public-preview endpoint is no longer used by the tab because the server could not access Telegram's preview. No bot token is needed. Content loads directly from Telegram in a separate iframe; networks blocking Telegram may also block the widget, so a direct post link is always available.

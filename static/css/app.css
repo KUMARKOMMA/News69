@@ -41,3 +41,6 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 .telegram-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
 .telegram-card { display: block; }
 .telegram-card > a { display: inline-block; margin-top: 1rem; }
+
+.telegram-embed { width: 100%; max-width: 760px; margin: 1.25rem auto; min-height: 220px; }
+.telegram-embed iframe { width: 100%; max-width: 100%; border: 0; }

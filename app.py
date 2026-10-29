@@ -143,7 +143,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
         response.headers['Content-Security-Policy'] = (
-            "default-src 'self'; script-src 'self'; style-src 'self'; "
+            "default-src 'self'; script-src 'self' https://telegram.org; frame-src https://t.me; style-src 'self'; "
             "img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         if response.is_json:
             response.headers['Cache-Control'] = 'no-store'
