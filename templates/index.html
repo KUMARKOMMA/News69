@@ -8,7 +8,7 @@
   <title>News 69</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
-  <script src="{{ url_for('static', filename='js/app.js', v='telegram-delete-sync-2') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='telegram-refresh-10s') }}" defer></script>
 </head>
 <body data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
   <a class="skip-link" href="#news-section">Skip to headlines</a>
@@ -109,7 +109,7 @@
       <div class="section-heading"><div><div class="eyebrow">NEWS 69 ON TELEGRAM</div><h2>@news69k</h2></div><a class="refresh-button" href="https://t.me/news69k" target="_blank" rel="noopener noreferrer">Join Channel ↗</a></div>
       <p class="subtitle">New posts from @news69k automatically disappear from the website 30 minutes after posting. Media opens in Telegram.</p>
       <p class="section-note"><a href="https://telegram-bot-multi-user.onrender.com/owner" target="_blank" rel="noopener noreferrer">Manage posts · owner only ↗</a> · Sign in using /admin_dashboard in your private chat with @Pikinavbot, then select News 69 posts.</p>
-      <div class="section-heading"><span id="telegram-updated" class="section-note">Updates every 60 seconds while this tab is open</span><button id="refresh-telegram" class="refresh-button" type="button">↻ Refresh posts</button></div>
+      <div class="section-heading"><span id="telegram-updated" class="section-note">Updates every 10 seconds while this tab is open</span><button id="refresh-telegram" class="refresh-button" type="button">↻ Refresh posts</button></div>
       <p id="telegram-notice" class="inline-notice" role="status"></p>
       <div id="telegram-posts" class="news-list" aria-live="polite"></div>
       <p class="panel-footnote">Posts appear after the bot receives them. Older channel history is not imported. Channel deletions are not automatically synchronized.</p>

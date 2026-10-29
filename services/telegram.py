@@ -32,7 +32,7 @@ def parse_posts(raw):
 
 class TelegramService(CachedService):
     def __init__(self, cache, timeout=8):
-        super().__init__(cache, 'telegram', 60)
+        super().__init__(cache, 'telegram', 10)
         self.timeout = timeout
 
     def refresh_now(self):
@@ -40,7 +40,7 @@ class TelegramService(CachedService):
         with self.lock:
             value = self.load(self.cache.get(self.key, allow_stale=True))
             value['last_attempt_at'] = now_iso()
-            self.cache.set(self.key, value, 30 if value['status'] == 'unavailable' else self.ttl)
+            self.cache.set(self.key, value, self.ttl)
             return self._envelope(value)
 
     def _envelope(self, value):

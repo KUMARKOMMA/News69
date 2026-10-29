@@ -592,7 +592,7 @@ async function refreshTelegram(force = false) {
     });
     $('telegram-posts').replaceChildren(...cards);
     $('telegram-notice').textContent = data.note || (!cards.length ? 'No active posts. Posts automatically expire 30 minutes after posting.' : 'Refresh complete · ' + cards.length + ' active posts. Admin deletions are synchronized.');
-    $('telegram-updated').textContent = data.updated_at ? 'Last checked: ' + new Date(data.updated_at).toLocaleTimeString('en-IN', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', second:'2-digit'}) + ' IST' + ' · refreshes every 60 sec' : 'Waiting for channel posts';
+    $('telegram-updated').textContent = data.updated_at ? 'Last checked: ' + new Date(data.updated_at).toLocaleTimeString('en-IN', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', second:'2-digit'}) + ' IST' + ' · refreshes every 10 sec' : 'Waiting for channel posts';
   } catch {
     // Do not keep an unverified copy of a post the owner may have deleted.
     $('telegram-posts').replaceChildren();
@@ -617,7 +617,7 @@ function updateRefreshCountdown() {
     'tab-assets': ['quotes', 60000, refreshQuotes],
     'tab-horizon': ['events', 3600000, refreshEvents],
     'tab-weekly': ['weekly', 3600000, refreshWeekly],
-    'tab-telegram': ['telegram', 60000, refreshTelegram]
+    'tab-telegram': ['telegram', 10000, refreshTelegram]
   };
   const schedule = schedules[selected?.id];
   if (!schedule) { label.textContent = 'Contact Us · no live data to refresh'; return; }
