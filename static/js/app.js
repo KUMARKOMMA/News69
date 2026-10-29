@@ -396,7 +396,7 @@ function refreshEvents() { return requestData("events", "/api/events", renderEve
 async function refreshAll() {
   if (!navigator.onLine) { updateConnection(); return; }
   $("refresh").disabled = true;
-  await Promise.allSettled([refreshQuotes(), refreshNews(), refreshEvents(), ...(state.weekly ? [refreshWeekly()] : [])]);
+  await Promise.allSettled([refreshQuotes(), refreshNews(), refreshEvents(), ...(state.weekly ? [refreshWeekly()] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
   $("refresh").disabled = false;
   if ($("summary-panel")) requestData("summary", "/api/summary", renderSummary);
 }
@@ -559,18 +559,20 @@ $("refresh-weekly").addEventListener("click", async () => {
 // Telegram text is inserted as textContent; no remote HTML enters the DOM.
 let telegramPending = false;
 let telegramLastPoll = 0;
-async function refreshTelegram() {
+async function refreshTelegram(force = false) {
   if (telegramPending) return;
   telegramPending = true;
   updateTelegramCountdown();
   const button = $('refresh-telegram');
   button.disabled = true;
+  button.textContent = 'Refreshing posts…';
   $('telegram-posts').setAttribute('aria-busy', 'true');
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  const timer = setTimeout(() => controller.abort(), 30000);
   try {
-    const response = await fetch('/api/telegram', {signal: controller.signal, cache:'no-store'});
+    const response = await fetch('/api/telegram' + (force ? '?refresh=1' : ''), {signal: controller.signal, cache:'no-store'});
     const data = await response.json();
+    if (!response.ok) throw new Error(data.note || 'Telegram feed unavailable');
     if (!Array.isArray(data.items)) throw new Error('Invalid response');
     const cards = data.items.filter(post => !post.expires_at || Date.parse(post.expires_at) > Date.now()).map(post => {
       const card = element('article', 'news-card telegram-card');
@@ -588,18 +590,19 @@ async function refreshTelegram() {
       return card;
     });
     $('telegram-posts').replaceChildren(...cards);
-    $('telegram-notice').textContent = data.note || (!cards.length ? 'No public posts yet. New posts will appear here after they are published.' : '');
+    $('telegram-notice').textContent = data.note || (!cards.length ? 'No active posts. Posts automatically expire 30 minutes after posting.' : 'Posts refreshed.');
     $('telegram-updated').textContent = data.updated_at ? 'Last updated: ' + formatTime(data.updated_at, 'Asia/Kolkata', true) + ' · refreshes every 60 sec' : 'Waiting for channel posts';
   } catch {
     $('telegram-notice').textContent = 'Could not refresh Telegram posts. Try again or open @news69k on Telegram.';
   } finally {
     clearTimeout(timer); telegramPending = false; button.disabled = false;
+    button.textContent = '↻ Refresh posts';
     telegramLastPoll = Date.now();
     updateTelegramCountdown();
     $('telegram-posts').setAttribute('aria-busy', 'false');
   }
 }
-$('refresh-telegram').addEventListener('click', refreshTelegram);
+$('refresh-telegram').addEventListener('click', () => refreshTelegram(true));
 function updateTelegramCountdown() { updateRefreshCountdown(); }
 function updateRefreshCountdown() {
   const label = $('refresh-countdown');

@@ -39,3 +39,19 @@ class TelegramTests(unittest.TestCase):
         service=TelegramService(cache)
         cache.set('telegram',{'status':'ok','items':[{'id':'1','expires_at':'2000-01-01T00:00:00+00:00'},{'id':'2','expires_at':None}]},60)
         self.assertEqual([p['id'] for p in service.snapshot()['items']],['2'])
+
+    def test_manual_refresh_bypasses_ttl_and_coalesces_clicks(self):
+        cache=MemoryTTLCache(10);service=TelegramService(cache)
+        cache.set('telegram',{'status':'ok','items':[{'id':'1'}]},60)
+        new={'status':'ok','items':[{'id':'2'}]}
+        with patch.object(service,'load',return_value=new) as load:
+            self.assertEqual(service.refresh_now()['items'][0]['id'],'2')
+            self.assertEqual(service.refresh_now()['items'][0]['id'],'2')
+            self.assertEqual(load.call_count,1)
+
+    def test_refresh_query_uses_manual_path(self):
+        app=create_app({'TESTING':True})
+        service=app.extensions['market_services']['telegram']
+        with patch.object(service,'refresh_now',return_value={'status':'ok','items':[]}) as refresh:
+            self.assertEqual(app.test_client().get('/api/telegram?refresh=1').status_code,200)
+            refresh.assert_called_once()

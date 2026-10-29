@@ -96,7 +96,7 @@ def weekly():
 
 @api.get('/telegram')
 def telegram():
-    result = service('telegram').snapshot()
+    result = service('telegram').refresh_now() if request.args.get('refresh') == '1' else service('telegram').snapshot()
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 

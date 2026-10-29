@@ -1,6 +1,7 @@
 """Read the public channel feed captured by the existing bot; no Telegram credentials."""
 import logging
 import json
+from time import monotonic
 from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 from services.common import CachedService, now_iso, recent
@@ -34,6 +35,21 @@ class TelegramService(CachedService):
     def __init__(self, cache, timeout=8):
         super().__init__(cache, 'telegram', 60)
         self.timeout = timeout
+        self.manual_at = None
+
+    def refresh_now(self):
+        # Coalesce manual clicks, but bypass the normal 60-second feed TTL.
+        with self.lock:
+            now = monotonic()
+            if self.manual_at is not None and now - self.manual_at < 5:
+                cached = self.cache.get(self.key, allow_stale=True)
+                if cached is not None:
+                    return self._envelope(cached)
+            self.manual_at = now
+            value = self.load(self.cache.get(self.key, allow_stale=True))
+            value['last_attempt_at'] = now_iso()
+            self.cache.set(self.key, value, 30 if value['status'] == 'unavailable' else self.ttl)
+            return self._envelope(value)
 
     def _envelope(self, value):
         result = super()._envelope(value)
