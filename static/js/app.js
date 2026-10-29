@@ -572,13 +572,17 @@ async function refreshTelegram() {
     const response = await fetch('/api/telegram', {signal: controller.signal, cache:'no-store'});
     const data = await response.json();
     if (!Array.isArray(data.items)) throw new Error('Invalid response');
-    const cards = data.items.map(post => {
+    const cards = data.items.filter(post => !post.expires_at || Date.parse(post.expires_at) > Date.now()).map(post => {
       const card = element('article', 'news-card telegram-card');
       const meta = element('div', 'news-meta');
       meta.append(element('span', 'tag', '@news69k'));
       const time = element('time', 'story-time', formatTime(post.published_at, 'Asia/Kolkata', true));
       if (post.published_at) time.dateTime = post.published_at;
       meta.append(time);
+      if (post.expires_at) {
+        card.dataset.expiresAt = post.expires_at;
+        meta.append(element('span', 'status-label', 'Auto-delete: ' + formatTime(post.expires_at, 'Asia/Kolkata', true)));
+      }
       card.append(meta, element('p', 'telegram-text', post.text || 'Media post — view on Telegram.'));
       card.append(link(post.url, post.has_media ? 'View post and media on Telegram ↗' : 'View on Telegram ↗'));
       return card;
@@ -626,3 +630,10 @@ setInterval(updateRefreshCountdown, 1000);
 document.addEventListener('visibilitychange', updateRefreshCountdown);
 window.addEventListener('online', updateRefreshCountdown);
 window.addEventListener('offline', updateRefreshCountdown);
+
+// Expired website copies disappear even while the feed response is cached.
+setInterval(() => {
+  for (const card of document.querySelectorAll('.telegram-card[data-expires-at]')) {
+    if (Date.parse(card.dataset.expiresAt) <= Date.now()) card.remove();
+  }
+}, 1000);

@@ -33,3 +33,9 @@ class TelegramTests(unittest.TestCase):
         page = app.test_client().get('/').get_data(as_text=True)
         self.assertIn('id="tab-telegram"', page)
         self.assertIn('https://t.me/news69k', page)
+
+    def test_cached_expired_posts_are_excluded(self):
+        cache=MemoryTTLCache(10)
+        service=TelegramService(cache)
+        cache.set('telegram',{'status':'ok','items':[{'id':'1','expires_at':'2000-01-01T00:00:00+00:00'},{'id':'2','expires_at':None}]},60)
+        self.assertEqual([p['id'] for p in service.snapshot()['items']],['2'])

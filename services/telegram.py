@@ -1,6 +1,7 @@
 """Read the public channel feed captured by the existing bot; no Telegram credentials."""
 import logging
 import json
+from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 from services.common import CachedService, now_iso, recent
 from services.http import fetch
@@ -34,6 +35,18 @@ class TelegramService(CachedService):
         super().__init__(cache, 'telegram', 60)
         self.timeout = timeout
 
+    def _envelope(self, value):
+        result = super()._envelope(value)
+        now = datetime.now(timezone.utc)
+        def active(post):
+            if not post.get('expires_at'):
+                return True
+            try:
+                return datetime.fromisoformat(post['expires_at']) > now
+            except (TypeError, ValueError):
+                return False
+        return {**result, 'items': [post for post in result.get('items', []) if active(post)]}
+
     def load(self, old):
         try:
             payload = json.loads(fetch('https://telegram-bot-multi-user.onrender.com/public/news69-channel', timeout=self.timeout))
@@ -46,9 +59,10 @@ class TelegramService(CachedService):
                     continue
                 items.append({'id': ident, 'text': str(post.get('text') or '')[:6000],
                               'url': CHANNEL_URL + '/' + ident, 'published_at': post.get('published_at'),
-                              'edited_at': post.get('edited_at'), 'has_media': bool(post.get('has_media'))})
+                              'edited_at': post.get('edited_at'), 'expires_at': post.get('expires_at'), 'has_media': bool(post.get('has_media'))})
             return {'status': 'ok', 'items': items, 'channel': CHANNEL,
-                    'channel_url': CHANNEL_URL, 'updated_at': now_iso(), 'note': '' if items else 'Waiting for new channel posts from the connected bot.'}
+                    'channel_url': CHANNEL_URL, 'updated_at': now_iso(), 'paused': bool(payload.get('paused')),
+                    'note': 'Incoming Telegram posts are paused by the owner.' if payload.get('paused') else ('' if items else 'Waiting for new channel posts from the connected bot.')}
         except Exception as error:
             log.warning('Telegram bot feed unavailable (%s)', type(error).__name__)
             if old and recent(old.get('updated_at'), 86400):
