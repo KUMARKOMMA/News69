@@ -65,6 +65,12 @@ def canonical_url(value):
     return urlunsplit((parsed.scheme, parsed.netloc.lower(), parsed.path.rstrip("/"), urlencode(query), ""))
 
 
+def similar_title(left, right):
+    # Both quick bounds preserve the 0.90 match rule, avoiding costly comparisons.
+    matcher = SequenceMatcher(None, left, right)
+    return matcher.real_quick_ratio() >= 0.90 and matcher.quick_ratio() >= 0.90 and matcher.ratio() >= 0.90
+
+
 def deduplicate(items):
     result, urls, normalized = [], set(), []
     for item in items:
@@ -74,7 +80,7 @@ def deduplicate(items):
         if url in urls:
             continue
         duplicate = any(title == previous or (
-            numbers == nums and SequenceMatcher(None, title, previous).ratio() >= 0.90
+            numbers == nums and similar_title(title, previous)
         ) for previous, nums in normalized)
         if duplicate:
             continue
