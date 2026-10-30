@@ -213,7 +213,10 @@ class NewsService(CachedService):
                              if item['source_id'] not in completed)
             items.sort(key=lambda item: item['published_at'] or '', reverse=True)
             good = sum(status['status'] == 'ok' for status in sources)
-            return {'items': deduplicate(items)[:400], 'sources': sources,
+            # Keep each publisher's copy so source tabs do not lose syndicated stories.
+            unique = [item for feed in self.feeds for item in deduplicate([p for p in items if p['source_id'] == feed.id])]
+            unique.sort(key=lambda item: item['published_at'] or '', reverse=True)
+            return {'items': unique[:480], 'sources': sources,
                     'updated_at': now_iso() if good else (old or {}).get('updated_at'),
                     'status': 'ok' if good == len(self.feeds) else 'degraded' if items else 'loading' if partial else 'unavailable'}
 
@@ -225,7 +228,7 @@ class NewsService(CachedService):
                     publish(combine(results, partial=True))
         return combine(results)
 
-    def filtered(self, region="", query="", limit=60, *, progressive=False):
+    def filtered(self, region="", query="", limit=60, *, progressive=False, source="all"):
         result = self.fast_snapshot() if progressive else self.snapshot()
         items = result["items"]
         if region and region != "All":
@@ -233,4 +236,9 @@ class NewsService(CachedService):
         if query:
             terms = query.casefold().split()
             items = [x for x in items if all(term in (x["headline"] + " " + x["summary"]).casefold() for term in terms)]
-        return {**result, "items": items[:limit], "total": len(items), "limit": limit}
+        counts = {feed.id: sum(x['source_id'] == feed.id for x in items) for feed in self.feeds}
+        combined = deduplicate(items)
+        counts['all'] = len(combined)
+        items = [x for x in items if x['source_id'] == source] if source != 'all' else combined
+        return {**result, "items": items[:limit], "total": len(items), "limit": limit,
+                "source": source, "source_counts": counts}

@@ -10,7 +10,7 @@ from feeds import Feed
 
 class ProgressiveNewsTests(unittest.TestCase):
     def test_fast_source_visible_while_slow_source_still_running(self):
-        release, published = Event(), Event()
+        release, published, slow_started = Event(), Event(), Event()
         class ObservedCache(MemoryTTLCache):
             def set(self, key, value, ttl_seconds):
                 super().set(key, value, ttl_seconds)
@@ -21,6 +21,7 @@ class ProgressiveNewsTests(unittest.TestCase):
             Feed('slow', 'Slow', 'https://slow.test/rss', 'US')])
         def fetch(url, **kwargs):
             if 'slow.test' in url:
+                slow_started.set()
                 release.wait(3)
                 raise TimeoutError()
             return b'<rss version="2.0"><channel><title>News</title><item><title>Market update</title><link>https://fast.test/story</link></item></channel></rss>'
@@ -32,6 +33,7 @@ class ProgressiveNewsTests(unittest.TestCase):
                 self.assertTrue(result['refreshing'])
                 self.assertEqual(result['items'][0]['headline'], 'Market update')
                 service.fast_snapshot()
+                self.assertTrue(slow_started.wait(2))
                 self.assertEqual(external.call_count, 2)
             finally:
                 release.set()

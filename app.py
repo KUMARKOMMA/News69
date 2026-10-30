@@ -29,7 +29,7 @@ def service(name):
 
 @web.get('/')
 def index():
-    return render_template('index.html', summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'])
+    return render_template('index.html', summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'], news_feeds=service('news').feeds)
 
 
 @api.get('/quotes')
@@ -54,7 +54,10 @@ def news():
         raise BadRequest('limit must be an integer from 1 to 200') from None
     if not 1 <= limit <= 200:
         raise BadRequest('limit must be an integer from 1 to 200')
-    result = service('news').filtered(region, query, limit, progressive=True)
+    source = request.args.get('source', 'all').strip().lower() or 'all'
+    if source != 'all' and source not in {feed.id for feed in service('news').feeds}:
+        raise BadRequest('Unknown news source')
+    result = service('news').filtered(region, query, limit, progressive=True, source=source)
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
