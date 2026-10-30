@@ -145,7 +145,8 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         response.headers['Content-Security-Policy'] = (
             "default-src 'self'; script-src 'self'; style-src 'self'; "
             "img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-        if response.is_json:
+        # Reopening the dashboard must fetch the current deployed HTML.
+        if response.is_json or request.endpoint == 'web.index':
             response.headers['Cache-Control'] = 'no-store'
         return response
 
