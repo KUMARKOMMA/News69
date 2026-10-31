@@ -16,7 +16,7 @@ PAGES = {
             ]),
             ('Browser storage', [
                 'The website uses localStorage to remember your theme and a recent news snapshot. The news snapshot contains public headlines and short summaries, not an account profile. The app displays a saved snapshot only if it is no more than 24 hours old; stored bytes may remain until replaced or cleared in your browser. Theme preferences remain until replaced or cleared.',
-                'You can remove this data using your browser’s site-data controls. The dashboard works if browser storage is blocked, although preferences and saved headlines will not persist. The current public dashboard has no advertising or third-party analytics scripts and does not set a public visitor login cookie. Owner administration uses secure session cookies on News69 and the connected bot service. These are needed only when the owner signs in.'
+                'You can remove this data using your browser’s site-data controls. The dashboard works if browser storage is blocked, although preferences and saved headlines will not persist. The public dashboard does not set a visitor login cookie. If configured, optional Google Analytics runs only after you allow analytics; the separate analytics section below explains it. Owner administration uses secure session cookies on News69 and the connected bot service. These are needed only when the owner signs in.'
             ]),
             ('Feeds, market data and AI summaries', [
                 'Our server fetches public RSS headlines, market quotes and calendar information from third-party sources. We cache these responses to reduce requests. Collected headlines, short publisher briefs, original links, regions and publication/collection timestamps are also saved in a rolling seven-day news history. Records older than seven days are excluded from results and cleaned from the database; infrastructure backups may retain data for longer. Full articles are not archived. News is normally cached for five minutes and quotes for 60 seconds; manual news refresh can start a new check sooner.',
@@ -101,3 +101,4 @@ PAGES = {
         ]
     }
 }
+

@@ -1,0 +1,5 @@
+{# Public-page analytics assets; no Google requests before visitor permission. #}
+{% if analytics_id %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/analytics.css', v='1') }}">
+<script src="{{ url_for('static', filename='js/analytics.js', v='1') }}" defer></script>
+{% endif %}

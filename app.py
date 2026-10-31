@@ -184,7 +184,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
 
     @app.context_processor
     def settings_context():
-        return {'site': site_values()}
+        return {'site': site_values(), 'analytics_id': app.config['GOOGLE_ANALYTICS_ID'] if request.endpoint in ('web.index', 'web.legal_page') else ''}
 
     @app.after_request
     def response_headers(response):
@@ -193,6 +193,12 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         response.headers['Content-Security-Policy'] = (
             "default-src 'self'; script-src 'self'; style-src 'self'; "
             "img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+        # Google access is scoped to public pages and the required tracking hosts.
+        if app.config['GOOGLE_ANALYTICS_ID'] and request.endpoint in ('web.index', 'web.legal_page'):
+            policy = response.headers['Content-Security-Policy']
+            policy = policy.replace("script-src 'self'", "script-src 'self' https://www.googletagmanager.com")
+            policy = policy.replace("connect-src 'self'", "connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com")
+            response.headers['Content-Security-Policy'] = policy
         # Reopening the dashboard must fetch the current deployed HTML.
         if response.is_json or request.path.startswith('/admin') or request.endpoint in ('web.index', 'web.legal_page'):
             response.headers['Cache-Control'] = 'no-store'
@@ -218,3 +224,4 @@ def create_app(test_config: Mapping | None = None) -> Flask:
 if __name__ == '__main__':
     application = create_app()
     application.run(host=application.config['HOST'], port=application.config['PORT'], debug=False)
+

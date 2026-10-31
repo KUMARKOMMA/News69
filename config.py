@@ -54,6 +54,9 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
     article_model = os.getenv("ARTICLE_AI_MODEL", "gemini-2.5-flash-lite").strip()
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", article_model):
         raise ValueError("ARTICLE_AI_MODEL must be a model identifier")
+    measurement_id = os.getenv("GOOGLE_ANALYTICS_ID", "").strip().upper()
+    if measurement_id and not re.fullmatch(r"G-[A-Z0-9]{6,20}", measurement_id):
+        raise ValueError("GOOGLE_ANALYTICS_ID must be a GA4 Measurement ID")
     symbols = tuple(dict.fromkeys(s.strip().upper() for s in os.getenv(
         "EARNINGS_SYMBOLS", "AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA").split(",") if s.strip()))
     if len(symbols) > 20 or any(not re.fullmatch(r"[A-Z0-9.^=-]{1,20}", s) for s in symbols):
@@ -66,6 +69,7 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
     return {
         "NEWS69_ADMIN_BRIDGE_SECRET": os.getenv("NEWS69_ADMIN_BRIDGE_SECRET", ""),
         "ADMIN_ORIGIN": os.getenv("ADMIN_ORIGIN", "https://news69.onrender.com").rstrip("/"),
+        "GOOGLE_ANALYTICS_ID": measurement_id,
         "HOST": host,
         "PORT": _integer("PORT", 5000, maximum=65535),
         "LOG_LEVEL": logging.getLevelName(log_level),
@@ -89,3 +93,4 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
         "INDIA_TIMEZONE": "Asia/Kolkata",
         "MAX_CONTENT_LENGTH": 16 * 1024,
     }
+

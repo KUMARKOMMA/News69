@@ -307,3 +307,10 @@ but this is not a complete historical backfill. The retry queue is bounded at 6,
 and lives in memory; uncommitted entries can be lost on restart or extended outages. Saved
 records survive restarts. No paid service or new credential is required: the existing scoped
 admin bridge carries archive writes and queries. Visitor requests cannot write the archive.
+
+
+
+### Visitor analytics
+Set `GOOGLE_ANALYTICS_ID` to your GA4 `G-…` Measurement ID in Render's service environment, then deploy. Leave it blank to disable tracking. Public dashboard and policy pages load Analytics only after visitors choose **Allow analytics**. **Analytics preferences** lets them reject later. Owner administration and APIs have no tracking integration; advertising signals and ad personalization are disabled. Search query strings and URL fragments are excluded from the explicitly configured page location and referrer. The integration counts page loads, not news refresh polls or each dashboard tab switch. The seven-story pagination remains unchanged.
+
+Open Google Analytics → Reports → Realtime, allow analytics on your site in a normal browser without an analytics blocker, and confirm your visit. Standard reports can take 24–48 hours. Counts cover measured visits after installation, not historical traffic or people who decline/block analytics. GA users are an estimate, not a count of identified people. To remove tracking, clear the environment value and redeploy.

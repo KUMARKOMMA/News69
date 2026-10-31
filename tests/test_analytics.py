@@ -1,0 +1,40 @@
+"""Public-only, opt-in analytics config and security policy coverage."""
+import os
+import unittest
+from unittest.mock import patch
+from app import create_app
+from config import load_config
+
+class AnalyticsTests(unittest.TestCase):
+    def test_disabled_by_default(self):
+        app=create_app({'TESTING':True,'GOOGLE_ANALYTICS_ID':''})
+        response=app.test_client().get('/')
+        self.assertNotIn('analytics-consent',response.get_data(as_text=True))
+        self.assertNotIn('googletagmanager.com',response.headers['Content-Security-Policy'])
+
+    def test_public_pages_only_and_no_inline_script(self):
+        client=create_app({'TESTING':True,'GOOGLE_ANALYTICS_ID':'G-X67QQ3T58D'}).test_client()
+        for path in ['/','/privacy','/terms','/disclaimer']:
+            response=client.get(path);html=response.get_data(as_text=True)
+            self.assertIn('data-measurement-id="G-X67QQ3T58D"',html)
+            self.assertIn('analytics-reject',html)
+            self.assertIn('js/analytics.js',html)
+            self.assertIn("https://www.googletagmanager.com",response.headers['Content-Security-Policy'])
+            self.assertNotIn("unsafe-inline",response.headers['Content-Security-Policy'])
+        response=client.get('/admin')
+        self.assertNotIn('js/analytics.js',response.get_data(as_text=True))
+        self.assertNotIn('googletagmanager.com',response.headers['Content-Security-Policy'])
+
+    def test_privacy_disclosure_survives_custom_policy(self):
+        app=create_app({'TESTING':True,'GOOGLE_ANALYTICS_ID':'G-X67QQ3T58D'})
+        app.extensions['site_settings'].value['policies']={'privacy':'Owner custom text'}
+        html=app.test_client().get('/privacy').get_data(as_text=True)
+        self.assertIn('Owner custom text',html)
+        self.assertIn('Optional Google Analytics',html)
+        self.assertIn('Rejecting stops future measurements',html)
+
+    def test_measurement_id_validation(self):
+        with patch.dict(os.environ,{'GOOGLE_ANALYTICS_ID':' g-x67qq3t58d '}):
+            self.assertEqual(load_config(read_dotenv=False)['GOOGLE_ANALYTICS_ID'],'G-X67QQ3T58D')
+        with patch.dict(os.environ,{'GOOGLE_ANALYTICS_ID':'<script>'}):
+            with self.assertRaises(ValueError):load_config(read_dotenv=False)

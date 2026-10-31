@@ -1,0 +1,5 @@
+/* Compact, keyboard-accessible analytics choice using the dashboard palette. */
+.analytics-consent{position:fixed;z-index:50;bottom:18px;left:18px;right:18px;max-width:620px;padding:18px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 36px #0006}
+.analytics-consent p{font-size:13px;line-height:1.6;margin:0 0 12px}.analytics-consent a{color:var(--accent);text-decoration:underline}
+.analytics-actions{display:flex;gap:10px;flex-wrap:wrap}.analytics-actions button{min-height:44px;flex:1;padding:9px 14px;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:6px;cursor:pointer}.analytics-actions button:first-child{border-color:var(--accent);color:var(--accent)}
+.analytics-preferences{max-width:1280px;margin:0 auto;padding:0 24px 20px;color:var(--muted);font-size:11px}.analytics-preferences button{min-height:44px;color:var(--accent);background:none;border:0;text-decoration:underline;cursor:pointer}.analytics-preferences span{margin-left:10px}.analytics-disclosure{margin-top:24px}
