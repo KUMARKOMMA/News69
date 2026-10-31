@@ -176,10 +176,10 @@ class NewsService(CachedService):
         super().__init__(cache, "news", ttl)
         self.timeout, self.feeds = timeout, feeds if feeds is not None else get_feeds()
 
-    def fast_snapshot(self):
+    def fast_snapshot(self, force=False):
         """Serve immediately; a single background refresh publishes early feeds."""
         value = self.cache.get(self.key)
-        if value is not None:
+        if value is not None and not force:
             return self._envelope(value)
         if self.lock.acquire(blocking=False):
             old = self.cache.get(self.key, allow_stale=True)
@@ -265,8 +265,8 @@ class NewsService(CachedService):
                     publish(combine(results, partial=True))
         return combine(results)
 
-    def filtered(self, region="", query="", limit=60, *, progressive=False, source="all"):
-        result = self.fast_snapshot() if progressive else self.snapshot()
+    def filtered(self, region="", query="", limit=60, *, progressive=False, source="all", force=False):
+        result = self.fast_snapshot(force=True) if force else self.fast_snapshot() if progressive else self.snapshot()
         items = result["items"]
         if region and region != "All":
             items = [x for x in items if x["region"] == region]

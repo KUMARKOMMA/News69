@@ -128,6 +128,8 @@ function showFailure(name) {
     }
   }
   if (name === "news") {
+    $("refresh-news").disabled = false;
+    $("refresh-news").textContent = "↻ Refresh news";
     $("news-list").setAttribute("aria-busy", "false");
     if (!state.news) empty($("news-list"), "Headlines unavailable", "No fresh response from the news service.", refreshNews);
   }
@@ -320,12 +322,14 @@ function renderNews(data) {
   clearTimeout(newsProgressTimer);
   if (data.refreshing) newsProgressTimer = setTimeout(() => refreshNews(), 1500);
   state.news = data;
+  $('refresh-news').disabled = Boolean(data.refreshing);
+  $('refresh-news').textContent = data.refreshing ? 'Refreshing feeds…' : '↻ Refresh news';
   saveNewsPreview(data);
   renderSourceTabs(data);
   drawNews();
   const bad = (data.sources || []).filter(s => s.status !== "ok" && (state.source === "all" || s.id === state.source));
   $("news-notice").textContent = data.browser_cached ? "Showing saved headlines while the latest news loads…" : data.refreshing ? "Updating headlines as sources respond…" : bad.length ? "Source unavailable: " + bad.map(s => s.name).join(", ") + "." : "";
-  $("news-footer").textContent = data.updated_at ? "News updated " + formatTime(data.updated_at) +
+  $("news-footer").textContent = data.updated_at ? "Feeds checked " + new Date(data.updated_at).toLocaleTimeString("en-IN", {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",second:"2-digit"}) + " IST" +
     " · Brief excerpts only. Read the full story at its source." : "Waiting for available RSS sources.";
   renderSources();
 }
@@ -460,15 +464,16 @@ function updateConnection() {
   $("last-updated").textContent = times.length ? times.map(([label, t]) => label + " " + formatTime(t)).join(" · ") : "Waiting for first update";
 }
 function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuotes); }
-function refreshNews(replace = false) {
+function refreshNews(replace = false, force = false) {
   const query = new URLSearchParams({ region: state.region, source: state.source, q: state.query, limit: "200" });
+  if (force) query.set("refresh", "1");
   return requestData("news", "/api/news?" + query.toString(), renderNews, 90000, replace);
 }
 function refreshEvents() { return requestData("events", "/api/events", renderEvents); }
-async function refreshAll() {
+async function refreshAll(forceNews = false) {
   if (!navigator.onLine) { updateConnection(); return; }
   $("refresh").disabled = true;
-  await Promise.allSettled([refreshNews(), refreshQuotes(), refreshEvents(), ...(state.weekly ? [refreshWeekly()] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
+  await Promise.allSettled([refreshNews(forceNews === true, forceNews === true), refreshQuotes(), refreshEvents(), ...(state.weekly ? [refreshWeekly()] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
   $("refresh").disabled = false;
   if ($("summary-panel")) requestData("summary", "/api/summary", renderSummary);
 }
@@ -493,8 +498,8 @@ $("theme").addEventListener("change", (event) => {
   applyTheme(event.target.value);
   try { localStorage.setItem("k69-news-theme", event.target.value); } catch { /* Keep theme in memory. */ }
 });
-$("refresh").title = "Fetch the latest backend snapshot. Provider TTLs still apply.";
-$("refresh").addEventListener("click", refreshAll);
+$("refresh").title = "Fetch news feeds again and update market snapshots.";
+$("refresh").addEventListener("click", () => refreshAll(true));
 $("region-filters").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-region]");
   if (!button) return;
@@ -582,7 +587,9 @@ for (const [index, button] of dashboardTabs.entries()) {
 }
 $('refresh-news').addEventListener('click', async () => {
   $('refresh-news').disabled = true;
-  try { await refreshNews(); } finally { $('refresh-news').disabled = false; }
+  $('refresh-news').textContent = 'Refreshing feeds…';
+  clearTimeout(newsProgressTimer);
+  await refreshNews(true, true);
 });
 $('earnings-region').addEventListener('change', event => {
   state.earningsRegion = event.target.value; state.eventLimit = 6;

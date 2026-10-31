@@ -267,3 +267,5 @@ last 200 combined headlines for up to 24 hours, labelled as saved while fresh ne
 Browser storage failures do not prevent the dashboard from loading. Feed updates still
 use the backend five-minute TTL and progressive loading. Render's free web service may
 sleep after inactivity; an idle-service wake-up is outside application cache control.
+
+Manual **Refresh news** (and the header Refresh button) sends `refresh=1` to bypass the five-minute news TTL. A single background refresh checks feeds, existing cards remain visible, and the button indicates progress until completion. Source filters and automatic polling reuse the cache. Publishers may update their RSS later than their website; a fresh check cannot force a publisher to publish a story.
