@@ -269,3 +269,19 @@ use the backend five-minute TTL and progressive loading. Render's free web servi
 sleep after inactivity; an idle-service wake-up is outside application cache control.
 
 Manual **Refresh news** (and the header Refresh button) sends `refresh=1` to bypass the five-minute news TTL. A single background refresh checks feeds, existing cards remain visible, and the button indicates progress until completion. Source filters and automatic polling reuse the cache. Publishers may update their RSS later than their website; a fresh check cannot force a publisher to publish a story.
+
+## Owner control room
+
+Open `/admin` on News69. Sign in using the existing Telegram owner:
+
+1. In your private chat with **@Pikinavbot**, send `/admin_dashboard` and open its single-use owner link.
+2. In that owner dashboard, select **News69 control room**. Alternatively return to `/admin` and choose **Continue with Telegram owner login** while the bot owner session is active.
+3. The bot issues a one-use, 60-second handoff ticket. News69 exchanges it server-to-server, then creates a secure, HTTP-only, same-site owner session lasting 30 minutes. Signing out or restarting News69 invalidates that session.
+
+The control room supports source create/edit/remove, source and sub-tab toggles, public-feed tests, refresh timers, branding/contact settings, AI-summary and saved-headline switches, plain-text policy publication, Telegram moderation/review/post deletion/timers, service status and configuration history. Settings are stored in the bot service's existing database and sync to the public dashboard within about 30 seconds. Source changes wait for an in-progress feed refresh to finish. Reload the public page to see new tabs and site settings. Changing the default theme does not override a visitor's saved choice.
+
+**Backups:** Activity & status → Download settings backup exports sources, settings and policy text. Restore validates the complete document and revision before saving. The file excludes API keys, login credentials, private bot data and Telegram moderation settings. The latter remain separately persisted by the existing bot service. Keep a current backup before replacing settings.
+
+**Deployment configuration:** Set the same random `NEWS69_ADMIN_BRIDGE_SECRET` (at least 32 characters) on the News69 web service and the existing Telegram bot web service. Keep it in environment variables only. Set `ADMIN_ORIGIN` to your canonical News69 HTTPS origin. The existing bot owner ID, webhook and database configuration remain required. The bridge is narrowly scoped to News69 configuration and moderation; no private bot profiles, portfolios or credentials are exposed. Do not expose the bridge secret in frontend code or backups. Changing it invalidates existing News69 sessions.
+
+Owner-added feeds must be public HTTPS RSS/Atom endpoints without credentials. URL checks reject private/reserved addresses, and actual custom-feed requests pin a validated public address, verify TLS, revalidate redirects, bound response sizes to 3 MB and use an eight-second request budget. Built-in feeds remain trusted defaults. Adding a URL does not grant redistribution rights; follow publisher terms and display short excerpts with attribution. Concurrent saves use revision checks to avoid silently overwriting another session.

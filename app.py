@@ -2,6 +2,8 @@
 
 import logging
 import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from collections.abc import Mapping
 from flask import Blueprint, Flask, current_app, jsonify, render_template, request
 from werkzeug.exceptions import BadRequest, HTTPException
@@ -19,6 +21,8 @@ from services.articles import ArticleSummaryService
 from services.article_ai import ArticleAI
 from services.telegram import TelegramService
 from legal import PAGES, UPDATED, CONTACT
+from services.admin_settings import SettingsService, DEFAULT_SETTINGS
+from admin import init_admin
 
 web = Blueprint('web', __name__)
 api = Blueprint('api', __name__, url_prefix='/api')
@@ -26,6 +30,10 @@ api = Blueprint('api', __name__, url_prefix='/api')
 
 def service(name):
     return current_app.extensions['market_services'][name]
+
+
+def site_values():
+    return {**DEFAULT_SETTINGS, **current_app.extensions['site_settings'].value.get('settings', {})}
 
 
 @web.get('/')
@@ -37,8 +45,11 @@ def index():
 @web.get('/terms', defaults={'page': 'terms'})
 @web.get('/disclaimer', defaults={'page': 'disclaimer'})
 def legal_page(page):
+    saved = current_app.extensions['site_settings'].value
+    custom = saved.get('policies', {}).get(page)
+    updated = datetime.fromisoformat(saved['audit'][0]['at']).astimezone(ZoneInfo('Asia/Kolkata')).strftime('%d %B %Y') if custom and saved.get('audit') else UPDATED
     return render_template('legal.html', page=page, document=PAGES[page], pages=PAGES,
-                           updated=UPDATED, contact=CONTACT)
+                           updated=updated, contact=site_values()['email'], custom_text=custom)
 
 
 @api.get('/quotes')
@@ -149,6 +160,19 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     }
     app.register_blueprint(web)
     app.register_blueprint(api)
+    app.extensions['site_settings'] = SettingsService(app)
+    init_admin(app)
+
+    @app.before_request
+    def settings_sync():
+        if request.path.startswith('/admin'):
+            request.max_content_length = 150000
+        elif request.endpoint not in ('static',):
+            app.extensions['site_settings'].current()
+
+    @app.context_processor
+    def settings_context():
+        return {'site': site_values()}
 
     @app.after_request
     def response_headers(response):
@@ -158,7 +182,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
             "default-src 'self'; script-src 'self'; style-src 'self'; "
             "img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         # Reopening the dashboard must fetch the current deployed HTML.
-        if response.is_json or request.endpoint in ('web.index', 'web.legal_page'):
+        if response.is_json or request.path.startswith('/admin') or request.endpoint in ('web.index', 'web.legal_page'):
             response.headers['Cache-Control'] = 'no-store'
         return response
 

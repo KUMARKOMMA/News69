@@ -64,6 +64,8 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
     # Validate the IANA database at startup, including on Windows via tzdata.
     ZoneInfo("Asia/Kolkata")
     return {
+        "NEWS69_ADMIN_BRIDGE_SECRET": os.getenv("NEWS69_ADMIN_BRIDGE_SECRET", ""),
+        "ADMIN_ORIGIN": os.getenv("ADMIN_ORIGIN", "https://news69.onrender.com").rstrip("/"),
         "HOST": host,
         "PORT": _integer("PORT", 5000, maximum=65535),
         "LOG_LEVEL": logging.getLevelName(log_level),

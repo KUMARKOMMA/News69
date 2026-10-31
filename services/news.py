@@ -18,6 +18,7 @@ from bs4 import BeautifulSoup
 from feeds import get_feeds
 from services.common import CachedService, now_iso, recent
 from services.http import fetch
+from services.feed_security import fetch_managed_feed
 
 log = logging.getLogger(__name__)
 REGIONS = ("US", "Europe", "Asia", "India", "Macro")
@@ -210,21 +211,21 @@ class NewsService(CachedService):
         def one(feed):
             checked = now_iso()
             if not feed.enabled:
-                return [], {"id": feed.id, "name": feed.name, "status": "unavailable",
-                            "note": feed.note, "checked_at": checked}
+                return [], {"id": feed.id, "name": feed.name, "status": "disabled",
+                            "note": "Disabled by owner", "checked_at": checked}
             try:
                 if not safe_url(feed.url):
                     raise ValueError("Invalid configured feed URL")
                 selected = feed
                 try:
-                    items = parse_feed(fetch(feed.url, timeout=self.timeout), feed)
+                    items = parse_feed((fetch_managed_feed if feed.managed else fetch)(feed.url, timeout=self.timeout), feed)
                 except Exception as direct_error:
                     if not feed.fallback_url:
                         raise
                     log.warning("Direct RSS unavailable: %s (%s); using labelled aggregator", feed.id, type(direct_error).__name__)
                     selected = replace(feed, url=feed.fallback_url, via_google=True,
                                        name=feed.name + " (via Google News)")
-                    items = parse_feed(fetch(selected.url, timeout=self.timeout), selected)
+                    items = parse_feed((fetch_managed_feed if selected.managed else fetch)(selected.url, timeout=self.timeout), selected)
                 return deduplicate(items), {"id": feed.id, "name": selected.name, "status": "ok",
                                "delivery": "google_news" if selected.via_google else "direct",
                                "note": "Publisher-checked headlines; Google News links to original articles" if selected.via_google else "",
@@ -255,7 +256,7 @@ class NewsService(CachedService):
             unique.sort(key=lambda item: item['published_at'] or '', reverse=True)
             return {'items': prepare_groups(unique[:60 * len(self.feeds)]), 'sources': sources,
                     'updated_at': now_iso() if good else (old or {}).get('updated_at'),
-                    'status': 'ok' if good == len(self.feeds) else 'degraded' if items else 'loading' if partial else 'unavailable'}
+                    'status': 'ok' if good == sum(f.enabled for f in self.feeds) else 'degraded' if items else 'loading' if partial else 'unavailable'}
 
         results = []
         with ThreadPoolExecutor(max_workers=8) as pool:

@@ -16,7 +16,7 @@ PAGES = {
             ]),
             ('Browser storage', [
                 'The website uses localStorage to remember your theme and a recent news snapshot. The news snapshot contains public headlines and short summaries, not an account profile. The app displays a saved snapshot only if it is no more than 24 hours old; stored bytes may remain until replaced or cleared in your browser. Theme preferences remain until replaced or cleared.',
-                'You can remove this data using your browser’s site-data controls. The dashboard works if browser storage is blocked, although preferences and saved headlines will not persist. The current public dashboard has no advertising or third-party analytics scripts and does not set a public visitor login cookie. The separate owner administration service uses a secure session cookie.'
+                'You can remove this data using your browser’s site-data controls. The dashboard works if browser storage is blocked, although preferences and saved headlines will not persist. The current public dashboard has no advertising or third-party analytics scripts and does not set a public visitor login cookie. Owner administration uses secure session cookies on News69 and the connected bot service. These are needed only when the owner signs in.'
             ]),
             ('Feeds, market data and AI summaries', [
                 'Our server fetches public RSS headlines, market quotes and calendar information from third-party sources. We cache these responses to reduce requests. News is normally cached for five minutes and quotes for 60 seconds; manual news refresh can start a new check sooner.',
@@ -27,7 +27,7 @@ PAGES = {
                 'Website posts normally disappear 30 minutes after Telegram posting, but an owner may change or cancel a timer. Moderation queues, decision records, deletion identifiers, backups and original Telegram messages may have different retention periods. Hiding a post on News69 does not delete it from Telegram; deleting it in Telegram does not automatically remove the website copy. Contact us to request removal of a website copy.'
             ]),
             ('Contact messages and service providers', [
-                'If you email us, your email address and message are used to respond and handle your request. Email services may retain those messages. Do not send account passwords, bot tokens, trading credentials or sensitive financial documents.',
+                'Owner settings, custom feed URLs, policy text and a bounded history of configuration changes are stored in the connected database. API keys and login credentials are not included in downloadable settings backups. Only the configured owner can access these controls. If you email us, your email address and message are used to respond and handle your request. Email services may retain those messages. Do not send account passwords, bot tokens, trading credentials or sensitive financial documents.',
                 'The site uses Render for hosting and connected services for data and summaries. Information may be processed in countries other than your own. Clicking a publisher, email or Telegram link connects you to an independent service, which may receive technical information about your visit. We do not sell personal information collected through this dashboard.'
             ]),
             ('Retention, requests and security', [

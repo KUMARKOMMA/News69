@@ -68,3 +68,12 @@ Copy `.env.example` to `.env` first. The explicit HOST/PORT overrides ensure the
 ## Rollback
 
 Use the host's previous successful deployment or redeploy the previous Git commit. Restore configuration independently when necessary. Restarting loses only transient cache data; there is no application database to migrate.
+
+### Existing Telegram owner integration
+
+The owner control room at `/admin` uses the existing @Pikinavbot owner login and database.
+Set matching `NEWS69_ADMIN_BRIDGE_SECRET` values on both web services (minimum 32 random
+characters), plus `ADMIN_ORIGIN=https://news69.onrender.com` on the dashboard. These are
+service environment variables, not repository files. Preserve all existing database,
+webhook and bot credentials. Deploy the bot bridge and dashboard code together. No new
+paid infrastructure or separate database is required.

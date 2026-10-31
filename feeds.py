@@ -16,6 +16,8 @@ class Feed:
     publisher_domain: str = ""
     via_google: bool = False
     fallback_url: str = ""
+    tab: bool = True
+    managed: bool = False
 
 
 def get_feeds():

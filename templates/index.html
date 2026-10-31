@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="A global view of markets, cross-asset prices and financial headlines.">
   <meta name="color-scheme" content="light dark">
-  <title>News 69</title>
+  <title>{{ site.name }}</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='legal-1') }}">
-  <script src="{{ url_for('static', filename='js/app.js', v='legal-1') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='admin-1') }}">
+  <script src="{{ url_for('static', filename='js/app.js', v='admin-1') }}" defer></script>
 </head>
-<body data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
+<body data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
   <a class="skip-link" href="#news-section">Skip to headlines</a>
   <header class="masthead">
-    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div>NEWS <strong>69</strong><span class="brand-caption">GLOBAL MARKET INTELLIGENCE</span></div></div>
+    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div>{{ site.name }}<span class="brand-caption">GLOBAL MARKET INTELLIGENCE</span></div></div>
     <div class="header-tools">
       <label class="theme-label"><span class="sr-only">Colour theme</span>
         <select id="theme" aria-label="Colour theme"><option value="system">◐ System</option><option value="light">☀ Light</option><option value="dark">☾ Dark</option></select>
@@ -24,7 +24,7 @@
   </header>
   <main class="shell">
     <div class="page-heading">
-      <div><div class="eyebrow">NEWS 69 • MARKET INTELLIGENCE</div><h1>News 69.</h1><p class="subtitle">The indices, headlines and events moving the global economy.</p></div>
+      <div><div class="eyebrow">NEWS 69 • MARKET INTELLIGENCE</div><h1>{{ site.name }}.</h1><p class="subtitle">The indices, headlines and events moving the global economy.</p></div>
       <div class="connection"><span id="connection-dot" class="status-dot"></span><span id="connection-text">Connecting to markets</span><small id="last-updated">Waiting for first update</small></div>
     </div>
         <nav class="dashboard-tabs" role="tablist" aria-label="Dashboard sections">
@@ -45,11 +45,11 @@
     </section>
     <div id="panel-news" role="tabpanel" aria-labelledby="tab-news" class="content-grid">
       <section id="news-section" class="news-section" aria-labelledby="news-title">
-        <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">Latest news</h2><span id="news-count" class="count-label">Connecting</span></div><div class="news-actions"><span class="section-note">Headlines · 5 min</span><button id="refresh-news" class="refresh-button" type="button">↻ Refresh news</button></div></div>
+        <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">Latest news</h2><span id="news-count" class="count-label">Connecting</span></div><div class="news-actions"><span class="section-note">Headlines · {{ site.news_seconds }} sec</span><button id="refresh-news" class="refresh-button" type="button">↻ Refresh news</button></div></div>
         <div id="news-source-tabs" class="news-source-tabs" role="tablist" aria-label="News sources">
           <button id="source-all" type="button" role="tab" aria-selected="true" aria-controls="source-news-panel" tabindex="0" data-source="all" data-name="All sources">All sources <span class="source-tab-count">—</span></button>
           {% set names = {'reuters':'Reuters', 'cnbc':'CNBC', 'et':'Economic Times', 'moneycontrol':'Moneycontrol', 'mint':'Livemint', 'yahoo':'Yahoo Finance', 'nikkei':'Nikkei Asia', 'investing':'Investing.com', 'axios':'Axios', 'guardian':'The Guardian', 'bbc':'BBC Business', 'fed':'Federal Reserve'} %}
-          {% for feed in news_feeds %}
+          {% for feed in news_feeds if feed.tab and feed.enabled %}
           <button id="source-{{ feed.id }}" type="button" role="tab" aria-selected="false" aria-controls="source-news-panel" tabindex="-1" data-source="{{ feed.id }}" data-name="{{ names.get(feed.id, feed.name) }}">{{ names.get(feed.id, feed.name) }} <span class="source-tab-count">—</span></button>
           {% endfor %}
         </div>
@@ -127,8 +127,8 @@
     <section id="panel-contact" class="panel contact-panel" role="tabpanel" aria-labelledby="tab-contact" hidden>
       <div class="eyebrow">GET IN TOUCH</div><h2>Contact Us</h2>
       <p>Questions, feedback or suggestions for News 69?</p>
-      <dl><dt>Name</dt><dd>kumar</dd><dt>Email</dt><dd><a href="mailto:kommasvjc@gmail.com">kommasvjc@gmail.com</a></dd><dt>Telegram bot</dt><dd><a href="https://t.me/pikinava" target="_blank" rel="noopener noreferrer">@pikinava ↗</a></dd></dl>
-      <a class="contact-email" href="mailto:kommasvjc@gmail.com">Email kumar ↗</a>
+      <dl><dt>Name</dt><dd>{{ site.contact }}</dd><dt>Email</dt><dd><a href="mailto:{{ site.email }}">{{ site.email }}</a></dd><dt>Telegram bot</dt><dd><a href="https://t.me/pikinava" target="_blank" rel="noopener noreferrer">@pikinava ↗</a></dd></dl>
+      <a class="contact-email" href="mailto:{{ site.email }}">Email {{ site.contact }} ↗</a>
     </section>
     {% include 'partials/footer.html' %}
   </main>
