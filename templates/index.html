@@ -7,8 +7,8 @@
   <meta name="color-scheme" content="light dark">
   <title>{{ site.name }}</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='admin-1') }}">
-  <script src="{{ url_for('static', filename='js/app.js', v='admin-1') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='history-1') }}">
+  <script src="{{ url_for('static', filename='js/app.js', v='history-1') }}" defer></script>
 </head>
 <body data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
   <a class="skip-link" href="#news-section">Skip to headlines</a>
@@ -52,8 +52,9 @@
           {% for feed in news_feeds if feed.tab and feed.enabled %}
           <button id="source-{{ feed.id }}" type="button" role="tab" aria-selected="false" aria-controls="source-news-panel" tabindex="-1" data-source="{{ feed.id }}" data-name="{{ names.get(feed.id, feed.name) }}">{{ names.get(feed.id, feed.name) }} <span class="source-tab-count">—</span></button>
           {% endfor %}
+          <button id="source-history" type="button" role="tab" aria-selected="false" aria-controls="history-news-panel" tabindex="-1" data-history="true">◷ News History <span class="source-tab-count">7 days</span></button>
         </div>
-        <div class="news-controls">
+        <div id="current-news-controls" class="news-controls">
           <div id="region-filters" class="region-filters" role="group" aria-label="Filter news by region">
             {% for region in ['All', 'US', 'Europe', 'Asia', 'India', 'Macro'] %}
             <button type="button" class="chip{% if region == 'All' %} active{% endif %}" data-region="{{ region }}" aria-pressed="{{ 'true' if region == 'All' else 'false' }}">{{ region }}</button>
@@ -68,6 +69,16 @@
         <button id="load-more" class="load-more" type="button" hidden>Show more headlines</button>
         <div id="news-footer" class="section-footnote"></div>
         </div>
+        <section id="history-news-panel" role="tabpanel" aria-labelledby="source-history" hidden>
+          <div class="section-heading"><div><div class="eyebrow">LATEST NEWS / HISTORY</div><h2>News History</h2></div><button id="refresh-history" class="refresh-button" type="button">↻ Refresh history</button></div>
+          <p class="section-footnote">Collected headlines and short briefs from the past seven days. Dates use publication time in IST, or collection time when the publisher supplies no timestamp.</p>
+          <div class="history-presets" role="group" aria-label="History date range"><button class="chip active" type="button" data-history-range="week" aria-pressed="true">Past 7 days</button><button class="chip" type="button" data-history-range="today" aria-pressed="false">Today</button><button class="chip" type="button" data-history-range="yesterday" aria-pressed="false">Yesterday</button></div>
+          <div class="history-filters"><label>From<input id="history-from" type="date"></label><label>Through<input id="history-to" type="date"></label><label>Publisher<select id="history-source"><option value="all">All publishers</option></select></label><label>Region<select id="history-region">{% for region in ['All', 'US', 'Europe', 'Asia', 'India', 'Macro'] %}<option>{{ region }}</option>{% endfor %}</select></label></div>
+          <div class="history-search"><input id="history-search" type="search" maxlength="120" placeholder="Search archived headlines and summaries…" aria-label="Search history"><button id="history-reset" class="refresh-button" type="button">Reset filters</button></div>
+          <p id="history-notice" class="inline-notice" role="status">History begins collecting when feeds are checked. Earlier stories appear only if the feeds still provide them.</p>
+          <p id="history-count" class="section-note" role="status" aria-live="polite"></p><div id="history-list" class="news-list"></div><button id="history-more" class="load-more" type="button" hidden>Show more archived headlines</button>
+          <p class="section-footnote">Full articles are not stored. Records older than seven days are excluded automatically. Original publisher links remain available.</p>
+        </section>
       </section>
       <div class="news-extras">
         <section class="panel source-directory-panel"><div class="eyebrow">SOURCE DIRECTORY</div><h2>Your news channels</h2><div id="source-directory"></div><p class="section-footnote">Counts match your region and search. All sources removes duplicate headlines.</p></section>

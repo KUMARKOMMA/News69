@@ -22,6 +22,7 @@ from services.article_ai import ArticleAI
 from services.telegram import TelegramService
 from legal import PAGES, UPDATED, CONTACT
 from services.admin_settings import SettingsService, DEFAULT_SETTINGS
+from services.history import NewsHistoryService
 from admin import init_admin
 
 web = Blueprint('web', __name__)
@@ -79,6 +80,14 @@ def news():
         raise BadRequest('Unknown news source')
     result = service('news').filtered(region, query, limit, progressive=True, source=source, force=request.args.get('refresh') == '1')
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
+
+
+@api.get('/news/history')
+def news_history():
+    allowed=('source','region','q','from','to','limit','offset','as_of')
+    params={key:request.args[key] for key in allowed if key in request.args}
+    if any(len(value)>150 for value in params.values()):raise BadRequest('Archive filter is too long')
+    return jsonify(current_app.extensions['news_history'].query(params))
 
 
 @api.get('/news/<article_id>/summary')
@@ -149,6 +158,9 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     yahoo = YFinanceProvider(timeout)
     fyers = FyersProvider(app.config['FYERS_CLIENT_ID'], app.config['FYERS_ACCESS_TOKEN'], timeout) if app.config['QUOTE_PROVIDER'] == 'fyers' else None
     news_service = NewsService(cache, app.config['NEWS_CACHE_TTL'], timeout)
+    history_service = NewsHistoryService(app.config)
+    news_service.archive = history_service
+    app.extensions['news_history'] = history_service
     app.extensions['market_services'] = {
         'quotes': QuotesService(cache, yahoo, app.config['QUOTES_CACHE_TTL'], fyers),
         'news': news_service,

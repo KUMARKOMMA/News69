@@ -175,6 +175,7 @@ def parse_feed(raw, feed, now=None, *, published_after=None, published_before=No
 class NewsService(CachedService):
     def __init__(self, cache, ttl=300, timeout=8, feeds=None):
         super().__init__(cache, "news", ttl)
+        self.archive = None
         self.timeout, self.feeds = timeout, feeds if feeds is not None else get_feeds()
 
     def fast_snapshot(self, force=False):
@@ -226,7 +227,11 @@ class NewsService(CachedService):
                     selected = replace(feed, url=feed.fallback_url, via_google=True,
                                        name=feed.name + " (via Google News)")
                     items = parse_feed((fetch_managed_feed if selected.managed else fetch)(selected.url, timeout=self.timeout), selected)
-                return deduplicate(items), {"id": feed.id, "name": selected.name, "status": "ok",
+                items = deduplicate(items)
+                if self.archive is not None:
+                    try:self.archive.submit(items)
+                    except Exception:log.warning('Archive queue unavailable; live feed continues')
+                return items, {"id": feed.id, "name": selected.name, "status": "ok",
                                "delivery": "google_news" if selected.via_google else "direct",
                                "note": "Publisher-checked headlines; Google News links to original articles" if selected.via_google else "",
                                "count": len(items), "checked_at": checked, "last_success_at": checked}

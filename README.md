@@ -285,3 +285,25 @@ The control room supports source create/edit/remove, source and sub-tab toggles,
 **Deployment configuration:** Set the same random `NEWS69_ADMIN_BRIDGE_SECRET` (at least 32 characters) on the News69 web service and the existing Telegram bot web service. Keep it in environment variables only. Set `ADMIN_ORIGIN` to your canonical News69 HTTPS origin. The existing bot owner ID, webhook and database configuration remain required. The bridge is narrowly scoped to News69 configuration and moderation; no private bot profiles, portfolios or credentials are exposed. Do not expose the bridge secret in frontend code or backups. Changing it invalidates existing News69 sessions.
 
 Owner-added feeds must be public HTTPS RSS/Atom endpoints without credentials. URL checks reject private/reserved addresses, and actual custom-feed requests pin a validated public address, verify TLS, revalidate redirects, bound response sizes to 3 MB and use an eight-second request budget. Built-in feeds remain trusted defaults. Adding a URL does not grant redistribution rights; follow publisher terms and display short excerpts with attribution. Concurrent saves use revision checks to avoid silently overwriting another session.
+
+## Seven-day News History
+
+Inside **Latest News**, select **News History** beside the publisher sub-tabs. Filter by
+publication date in Asia/Kolkata, publisher, region or keywords. When a feed supplies no
+publication timestamp, collection time is used for date filtering. Pagination uses a
+collection snapshot so later imports do not shift already requested pages.
+
+Successfully fetched feed headlines and short publisher briefs are queued independently
+of live-news rendering and saved to the bot's existing PostgreSQL/SQLite database. Repeated
+imports of the same publisher/article URL do not create new records or reset the original
+collection time. Each publisher keeps its own copy. Summaries are limited to 220 characters;
+full articles and Telegram posts are not archived here. Records older than seven days by
+publication time (or collection time when missing) are excluded on every query, removed
+on ingestion/search, and periodically cleaned hourly while the bot service runs. Provider
+backups can retain data longer.
+
+Collection begins at deployment; available recent feed entries can populate earlier days,
+but this is not a complete historical backfill. The retry queue is bounded at 6,000 records
+and lives in memory; uncommitted entries can be lost on restart or extended outages. Saved
+records survive restarts. No paid service or new credential is required: the existing scoped
+admin bridge carries archive writes and queries. Visitor requests cannot write the archive.
