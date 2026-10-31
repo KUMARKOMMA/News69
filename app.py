@@ -18,6 +18,7 @@ from services.weekly import WeeklyService
 from services.articles import ArticleSummaryService
 from services.article_ai import ArticleAI
 from services.telegram import TelegramService
+from legal import PAGES, UPDATED, CONTACT
 
 web = Blueprint('web', __name__)
 api = Blueprint('api', __name__, url_prefix='/api')
@@ -30,6 +31,14 @@ def service(name):
 @web.get('/')
 def index():
     return render_template('index.html', summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'], news_feeds=service('news').feeds)
+
+
+@web.get('/privacy', defaults={'page': 'privacy'})
+@web.get('/terms', defaults={'page': 'terms'})
+@web.get('/disclaimer', defaults={'page': 'disclaimer'})
+def legal_page(page):
+    return render_template('legal.html', page=page, document=PAGES[page], pages=PAGES,
+                           updated=UPDATED, contact=CONTACT)
 
 
 @api.get('/quotes')
@@ -149,7 +158,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
             "default-src 'self'; script-src 'self'; style-src 'self'; "
             "img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         # Reopening the dashboard must fetch the current deployed HTML.
-        if response.is_json or request.endpoint == 'web.index':
+        if response.is_json or request.endpoint in ('web.index', 'web.legal_page'):
             response.headers['Cache-Control'] = 'no-store'
         return response
 
