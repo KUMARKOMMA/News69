@@ -7,8 +7,8 @@
   <meta name="color-scheme" content="light dark">
   <title>{{ site.name }}</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='history-region-1') }}">
-  <script src="{{ url_for('static', filename='js/app.js', v='history-region-1') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='news-pagination-1') }}">
+  <script src="{{ url_for('static', filename='js/app.js', v='news-pagination-1') }}" defer></script>
 </head>
 <body data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
   <a class="skip-link" href="#news-section">Skip to headlines</a>
@@ -66,7 +66,7 @@
         <div class="news-source-heading"><span id="selected-news-source">All sources · All regions</span><button id="clear-news-filters" type="button" hidden>Clear filters</button></div>
         <p id="news-notice" class="inline-notice" role="status"></p>
         <div id="news-list" class="news-list" aria-busy="true"></div>
-        <button id="load-more" class="load-more" type="button" hidden>Show more headlines</button>
+        <nav id="news-pagination" class="news-pagination" aria-label="News pages" hidden><button id="news-previous" class="refresh-button" type="button">← Previous</button><span id="news-page-label" role="status" aria-live="polite"></span><button id="news-next" class="refresh-button" type="button">Next page →</button></nav>
         <div id="news-footer" class="section-footnote"></div>
         </div>
         <section id="history-news-panel" role="region" aria-labelledby="source-history" hidden>
@@ -76,7 +76,7 @@
           <div class="history-filters"><label>From<input id="history-from" type="date"></label><label>Through<input id="history-to" type="date"></label><label>Publisher<select id="history-source"><option value="all">All publishers</option></select></label><label>Region<select id="history-region">{% for region in ['All', 'US', 'Europe', 'Asia', 'India', 'Macro'] %}<option>{{ region }}</option>{% endfor %}</select></label></div>
           <div class="history-search"><input id="history-search" type="search" maxlength="120" placeholder="Search archived headlines and summaries…" aria-label="Search history"><button id="history-reset" class="refresh-button" type="button">Reset filters</button></div>
           <p id="history-notice" class="inline-notice" role="status">History begins collecting when feeds are checked. Earlier stories appear only if the feeds still provide them.</p>
-          <p id="history-count" class="section-note" role="status" aria-live="polite"></p><div id="history-list" class="news-list"></div><button id="history-more" class="load-more" type="button" hidden>Show more archived headlines</button>
+          <p id="history-count" class="section-note" role="status" aria-live="polite"></p><div id="history-list" class="news-list"></div><nav id="history-pagination" class="news-pagination" aria-label="News history pages" hidden><button id="history-previous" class="refresh-button" type="button">← Previous</button><span id="history-page-label" role="status" aria-live="polite"></span><button id="history-next" class="refresh-button" type="button">Next page →</button></nav>
           <p class="section-footnote">Full articles are not stored. Records older than seven days are excluded automatically. Original publisher links remain available.</p>
         </section>
       </section>
@@ -123,7 +123,7 @@
       <p id="weekly-notice" class="inline-notice" role="status"></p>
       <section class="panel weekly-performance" aria-labelledby="weekly-markets-title"><h3 id="weekly-markets-title">How markets moved</h3><p class="panel-intro">Closing-price moves over the week; each market uses its own local session dates.</p><div id="weekly-markets" class="weekly-market-grid"></div></section>
       <div class="section-heading"><h2>Major market headlines</h2><span class="section-note">Selected by market keywords and regional balance</span></div>
-      <div id="weekly-news" class="news-list"></div>
+      <div id="weekly-news" class="news-list"></div><nav id="weekly-pagination" class="news-pagination" aria-label="Weekly news pages" hidden><button id="weekly-previous" class="refresh-button" type="button">← Previous</button><span id="weekly-page-label" role="status" aria-live="polite"></span><button id="weekly-next" class="refresh-button" type="button">Next page →</button></nav>
       <p class="section-footnote">Headlines provide context alongside observed market moves. They do not establish what caused a price change. News coverage is a selected sample, not a complete archive.</p>
       <details class="source-panel"><summary>Weekly report sources</summary><ul id="weekly-sources"></ul></details>
     </section>

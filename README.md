@@ -33,7 +33,7 @@ For production serving locally, use `python serve.py` with the same virtual envi
 - Ten indices: S&P 500, Nasdaq, Dow, PHLX Semiconductor (SOX), Nikkei 225, Hang Seng, FTSE 100, DAX, Sensex, Nifty 50.
 - WTI and Brent futures (USD/barrel), gold futures (USD/troy ounce), Bitcoin (USD), Dollar Index (points).
 - Price and change versus the previous close, directional symbols and red/green colours, provider observation timestamps and local session-close times where supplied.
-- RSS headlines, short plain-text excerpts, publisher links, region chips, multi-word search, pagination, and source status.
+- RSS headlines, short plain-text excerpts, publisher links, region chips, multi-word search, seven-story pages with Previous/Next navigation, and source status. Publisher, region, search, weekly headline and seven-day history views use the same page size; changing filters returns to page one.
 - Upcoming Fed, ECB, BoJ and RBI decision dates; major US company earnings estimates. Central-bank and earnings filters and additional-event pagination.
 - Responsive desktop/mobile layout, system/light/dark theme, keyboard search shortcut `/`, focus styles, reduced-motion support, loading skeletons, empty/error/offline states.
 - Quotes refresh every 60 seconds, news every five minutes, calendar every hour while the page is visible. Returning to the page catches up due updates. Background tabs pause requests.

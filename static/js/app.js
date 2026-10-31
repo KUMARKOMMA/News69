@@ -7,9 +7,10 @@ try { siteConfig = JSON.parse(document.body.dataset.site || '{}'); } catch { /* 
 const NEWS_INTERVAL = Number(siteConfig.news_seconds || 300) * 1000;
 const QUOTE_INTERVAL = Number(siteConfig.quotes_seconds || 60) * 1000;
 const TELEGRAM_INTERVAL = Number(siteConfig.telegram_seconds || 10) * 1000;
+const NEWS_PAGE_SIZE = 7;
 const state = {
   region: "All", source: "all", query: "", news: null, quotes: null, events: null, weekly: null,
-  earningsRegion: "All", kind: "all", newsLimit: 20, eventLimit: 6, requests: {}, sequences: {},
+  earningsRegion: "All", kind: "all", newsPage: 1, weeklyPage: 1, eventLimit: 6, requests: {}, sequences: {},
   lastPoll: {}, failures: {}, searchTimer: null
 };
 
@@ -401,10 +402,17 @@ function drawNews() {
     } else empty($("news-list"), data.status === "unavailable" ? "News sources unavailable" : "No matching headlines",
       data.status === "unavailable" ? "The dashboard will retry automatically." : "Try another region or a broader search.");
   }
-  for (const item of (data.items || []).slice(0, state.newsLimit)) {
+  const items = data.items || [];
+  const pages = Math.max(1, Math.ceil(items.length / NEWS_PAGE_SIZE));
+  state.newsPage = Math.min(state.newsPage, pages);
+  for (const item of items.slice((state.newsPage - 1) * NEWS_PAGE_SIZE, state.newsPage * NEWS_PAGE_SIZE)) {
     $("news-list").append(storyCard(item));
   }
-  $("load-more").hidden = state.newsLimit >= (data.items || []).length;
+  $('news-pagination').hidden = !items.length;
+  $('news-previous').disabled = state.newsPage === 1;
+  $('news-next').disabled = state.newsPage === pages;
+  $('news-page-label').textContent = 'Page ' + state.newsPage + ' of ' + pages + ' · 7 stories per page';
+  $('news-count').textContent = items.length ? 'Showing ' + ((state.newsPage - 1) * NEWS_PAGE_SIZE + 1) + '–' + Math.min(state.newsPage * NEWS_PAGE_SIZE, items.length) + ' of ' + items.length + ' stories' : '0 stories';
   $("announcement").textContent = (data.total || 0) + " matching headlines.";
   if (!data.browser_cached) watchArticleSummaries();
 }
@@ -475,7 +483,7 @@ function updateConnection() {
 function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuotes); }
 function refreshNews(replace = false, force = false) {
   const query = new URLSearchParams({ region: state.region, source: state.source, q: state.query, limit: "200" });
-  if (force) query.set("refresh", "1");
+  if (force) { query.set("refresh", "1"); state.newsPage = 1; }
   return requestData("news", "/api/news?" + query.toString(), renderNews, 90000, replace);
 }
 function refreshEvents() { return requestData("events", "/api/events", renderEvents); }
@@ -490,8 +498,8 @@ function applyFilters() {
   if (historyView) leaveNewsHistory();
   clearTimeout(newsProgressTimer);
   updateSourceSelection();
-  state.newsLimit = 20; state.news = null;
-  $("load-more").hidden = true;
+  state.newsPage = 1; state.news = null;
+  $('news-pagination').hidden = true;
   $("news-count").textContent = "Searching";
   loading($("news-list"), 3, "news");
   refreshNews(true);
@@ -524,7 +532,12 @@ $("search").addEventListener("input", (event) => {
   state.query = event.target.value.trim();
   state.searchTimer = setTimeout(applyFilters, 300);
 });
-$("load-more").addEventListener("click", () => { state.newsLimit += 20; drawNews(); });
+for (const [id, step] of [['news-previous', -1], ['news-next', 1]]) $(id).addEventListener('click', () => {
+  if (!state.news) return;
+  const pages = Math.max(1, Math.ceil((state.news.items || []).length / NEWS_PAGE_SIZE));
+  state.newsPage = Math.max(1, Math.min(pages, state.newsPage + step));
+  drawNews(); $('news-count').scrollIntoView({block:'start'});
+});
 document.querySelectorAll(".calendar-filter").forEach(button => button.addEventListener("click", () => {
   state.kind = button.dataset.kind; state.eventLimit = 6;
   document.querySelectorAll(".calendar-filter").forEach(n => {
@@ -619,6 +632,22 @@ function refreshWeekly() {
   }
   return requestData("weekly", "/api/weekly", renderWeekly, 120000);
 }
+function drawWeeklyNews() {
+  const items = state.weekly?.items || [];
+  const pages = Math.max(1, Math.ceil(items.length / NEWS_PAGE_SIZE));
+  state.weeklyPage = Math.min(state.weeklyPage, pages);
+  $('weekly-news').replaceChildren(); $('weekly-news').setAttribute('aria-busy','false');
+  if (!items.length) empty($('weekly-news'), 'No verified weekly headlines available', 'No dated stories were returned for this period. Try again later.');
+  for (const item of items.slice((state.weeklyPage-1)*NEWS_PAGE_SIZE,state.weeklyPage*NEWS_PAGE_SIZE)) $('weekly-news').append(storyCard(item,true));
+  $('weekly-pagination').hidden = !items.length;
+  $('weekly-previous').disabled = state.weeklyPage===1;
+  $('weekly-next').disabled = state.weeklyPage===pages;
+  $('weekly-page-label').textContent = 'Page '+state.weeklyPage+' of '+pages+' · 7 stories per page';
+  watchArticleSummaries();
+}
+for (const [id,step] of [['weekly-previous',-1],['weekly-next',1]]) $(id).addEventListener('click',()=>{
+  state.weeklyPage=Math.max(1,state.weeklyPage+step);drawWeeklyNews();$('weekly-news').scrollIntoView({block:'start'});
+});
 function renderWeekly(data) {
   state.weekly = data;
   $("weekly-period").textContent = data.period_start + " – " + data.period_end + " · Previous completed week · Updated " + formatTime(data.updated_at, "Asia/Kolkata", true);
@@ -635,9 +664,7 @@ function renderWeekly(data) {
     } else card.append(element("p", "", "Historical prices unavailable"));
     $("weekly-markets").append(card);
   }
-  $("weekly-news").replaceChildren(); $("weekly-news").setAttribute("aria-busy", "false");
-  if (!data.items?.length) empty($("weekly-news"), "No verified weekly headlines available", "No dated stories were returned for this period. Try again later.");
-  for (const item of data.items || []) $("weekly-news").append(storyCard(item, true));
+  drawWeeklyNews();
   $("weekly-sources").replaceChildren();
   for (const source of data.sources || []) $("weekly-sources").append(element("li", "", source.name + " · " + source.status));
   $("weekly-sources").append(element("li", "", data.methodology));
@@ -703,7 +730,7 @@ function updateRefreshCountdown() {
   const label = $('refresh-countdown');
   const selected = document.querySelector('.dashboard-tabs [aria-selected="true"]');
   const schedules = {
-    'tab-news': historyView ? ['history', 60000, loadHistory] : ['news', NEWS_INTERVAL, refreshNews],
+    'tab-news': historyView ? ['history', 60000, () => loadHistory(historyPage, historyPage > 1)] : ['news', NEWS_INTERVAL, refreshNews],
     'tab-markets': ['quotes', QUOTE_INTERVAL, refreshQuotes],
     'tab-assets': ['quotes', QUOTE_INTERVAL, refreshQuotes],
     'tab-horizon': ['events', 3600000, refreshEvents],
@@ -737,7 +764,7 @@ setInterval(() => {
 }, 1000);
 
 // Archive filters are independent from the live publisher/region selection.
-let historySnapshot = '', historyOffset = 0, historyBusy = false, historySerial = 0, historyController, historySearchTimer;
+let historySnapshot = '', historyPage = 1, historyTotal = 0, historyBusy = false, historySerial = 0, historyController, historySearchTimer;
 function istDay(offset=0) {
   const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const value=new Date(day+'T12:00:00Z');value.setUTCDate(value.getUTCDate()+offset);return value.toISOString().slice(0,10);
@@ -764,20 +791,22 @@ function historyRange(range) {
   $('history-to').value=range==='week'?'':istDay(range==='today'?0:-1);
   for(const button of document.querySelectorAll('[data-history-range]')) {const active=button.dataset.historyRange===range;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}
 }
-async function loadHistory(more=false) {
-  if(more&&historyBusy)return;
-  if(!more){historySnapshot='';historyOffset=0;historyController?.abort();}
+async function loadHistory(targetPage=1, keepSnapshot=false) {
+  if(targetPage!==1&&historyBusy)return;
+  const page=Math.max(1,Number(targetPage)||1);
+  if(!keepSnapshot)historySnapshot='';
+  historyController?.abort();
   const serial=++historySerial;historyBusy=true;historyController=new AbortController();const controller=historyController;
   const timer=setTimeout(()=>controller.abort(),30000);
-  $('refresh-history').disabled=true;$('history-more').disabled=true;$('history-list').setAttribute('aria-busy','true');
-  if(!more)loading($('history-list'),3,'news');
-  const params=new URLSearchParams({source:$('history-source').value,region:$('history-region').value,q:$('history-search').value.trim(),limit:'30',offset:String(historyOffset)});
+  $('refresh-history').disabled=true;$('history-previous').disabled=true;$('history-next').disabled=true;$('history-list').setAttribute('aria-busy','true');
+  if(page===1){$('history-pagination').hidden=true;loading($('history-list'),3,'news');}
+  const params=new URLSearchParams({source:$('history-source').value,region:$('history-region').value,q:$('history-search').value.trim(),limit:String(NEWS_PAGE_SIZE),offset:String((page-1)*NEWS_PAGE_SIZE)});
   if($('history-from').value)params.set('from',$('history-from').value);if($('history-to').value)params.set('to',$('history-to').value);if(historySnapshot)params.set('as_of',historySnapshot);
   try {
     const response=await fetch('/api/news/history?'+params,{signal:controller.signal,cache:'no-store'});const data=await response.json();
     if(!response.ok)throw Error(data.error?.message||'Archive unavailable');if(serial!==historySerial)return;
-    historySnapshot=data.as_of;historyOffset+=data.items.length;
-    if(!more)$('history-list').replaceChildren();
+    historySnapshot=data.as_of;historyPage=page;historyTotal=data.total;
+    $('history-list').replaceChildren();
     const selected=$('history-source').value;const options=[element('option','','All publishers')];options[0].value='all';
     for(const source of data.publishers){const option=element('option','',source.name);option.value=source.id;options.push(option);}
     $('history-source').replaceChildren(...options);if(options.some(option=>option.value===selected))$('history-source').value=selected;
@@ -786,20 +815,20 @@ async function loadHistory(more=false) {
       const heading=element('h3');heading.append(link(item.url,item.headline));card.append(meta,heading,element('p','story-summary',item.summary||'No brief was supplied when this headline was collected. Read the original article for details.'));
       const details=element('details','history-record');details.append(element('summary','','Record details'),element('p','','Published: '+(item.published_at?formatTime(item.published_at,'Asia/Kolkata',true):'Not supplied by publisher')),element('p','','First collected: '+formatTime(item.collected_at,'Asia/Kolkata',true)));card.append(details);$('history-list').append(card);
     }
-    if(!historyOffset)empty($('history-list'),'No matching archived headlines','Try another date, publisher or keyword. The archive fills as feeds are checked.');
-    $('history-count').textContent=historyOffset+' of '+data.total+' archived headlines · newest first · IST';
-    $('history-more').hidden=!data.has_more;$('history-notice').textContent='Seven-day archive · collected publisher briefs · full articles are not stored.';
+    if(!data.items.length)empty($('history-list'),'No matching archived headlines','Try another date, publisher or keyword. The archive fills as feeds are checked.');
+    $('history-count').textContent=(data.items.length?'Showing '+((page-1)*NEWS_PAGE_SIZE+1)+'–'+((page-1)*NEWS_PAGE_SIZE+data.items.length)+' of '+data.total:'0')+' archived headlines · newest first · IST';
+    $('history-pagination').hidden=!data.total;$('history-page-label').textContent='Page '+page+' of '+Math.max(1,Math.ceil(data.total/NEWS_PAGE_SIZE))+' · 7 stories per page';$('history-notice').textContent='Seven-day archive · collected publisher briefs · full articles are not stored.';
   } catch(error) {
     if(serial!==historySerial)return;
     $('history-notice').textContent=error.name==='AbortError'?'History check timed out. Please retry.':'Could not load history. Please retry or adjust your filters.';
-    if(!more)empty($('history-list'),'History temporarily unavailable','Latest News remains available.',()=>loadHistory());
-  } finally {clearTimeout(timer);if(serial===historySerial){historyBusy=false;state.lastPoll.history=Date.now();$('refresh-history').disabled=false;$('history-more').disabled=false;$('history-list').setAttribute('aria-busy','false');}}
+    if(page===1)empty($('history-list'),'History temporarily unavailable','Latest News remains available.',()=>loadHistory());
+  } finally {clearTimeout(timer);if(serial===historySerial){historyBusy=false;state.lastPoll.history=Date.now();$('refresh-history').disabled=false;$('history-previous').disabled=historyPage<=1;$('history-next').disabled=historyPage*NEWS_PAGE_SIZE>=historyTotal;$('history-list').setAttribute('aria-busy','false');}}
 }
 for(const id of ['history-from','history-to']) {$(id).min=istDay(-7);$(id).max=istDay();$(id).addEventListener('change',()=>{historyRangeHighlight();loadHistory();});}
 function historyRangeHighlight(){for(const button of document.querySelectorAll('[data-history-range]')){button.classList.remove('active');button.setAttribute('aria-pressed','false');}}
 for(const button of document.querySelectorAll('[data-history-range]'))button.addEventListener('click',()=>{historyRange(button.dataset.historyRange);loadHistory();});
 for(const id of ['history-source','history-region'])$(id).addEventListener('change',()=>loadHistory());
 $('history-search').addEventListener('input',()=>{clearTimeout(historySearchTimer);historySearchTimer=setTimeout(()=>loadHistory(),300);});
-$('refresh-history').addEventListener('click',()=>loadHistory());$('history-more').addEventListener('click',()=>loadHistory(true));
+$('refresh-history').addEventListener('click',()=>loadHistory());for(const [id,step] of [['history-previous',-1],['history-next',1]])$(id).addEventListener('click',async()=>{await loadHistory(historyPage+step,true);$('history-count').scrollIntoView({block:'start'});});
 $('source-history').addEventListener('click',showNewsHistory);
 $('history-reset').addEventListener('click',()=>{clearTimeout(historySearchTimer);historyRange('week');$('history-source').value='all';$('history-region').value='All';$('history-search').value='';loadHistory();});
