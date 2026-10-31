@@ -189,7 +189,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     @app.errorhandler(HTTPException)
     def http_error(error):
         response = error.get_response()
-        message = error.description if isinstance(error, BadRequest) else error.name
+        message = error.description if isinstance(error, BadRequest) or request.path.startswith('/admin') else error.name
         response.data = app.json.dumps({'error': {'code': error.code, 'message': message}})
         response.content_type = 'application/json'
         return response
