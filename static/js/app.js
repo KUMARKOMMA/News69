@@ -487,6 +487,7 @@ async function refreshAll(forceNews = false) {
   if ($("summary-panel")) requestData("summary", "/api/summary", renderSummary);
 }
 function applyFilters() {
+  if (historyView) leaveNewsHistory();
   clearTimeout(newsProgressTimer);
   updateSourceSelection();
   state.newsLimit = 20; state.news = null;
@@ -744,12 +745,17 @@ function istDay(offset=0) {
 function showNewsHistory() {
   historyView=true;
   for(const tab of $('news-source-tabs').querySelectorAll('[role=tab]')) {const active=tab.id==='source-history';tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;}
-  $('current-news-controls').hidden=true;$('source-news-panel').hidden=true;$('history-news-panel').hidden=false;
+  $('current-news-controls').hidden=false;$('current-news-controls').querySelector('.search-box').hidden=true;
+  for(const button of $('region-filters').querySelectorAll('[data-region]')){button.classList.remove('active');button.setAttribute('aria-pressed','false');}
+  $('source-history').classList.add('active');$('source-history').setAttribute('aria-pressed','true');
+  $('source-news-panel').hidden=true;$('history-news-panel').hidden=false;
   $('source-history').focus();$('source-history').scrollIntoView({block:'nearest',inline:'nearest'});
   loadHistory();
 }
 function leaveNewsHistory() {
-  historyView=false;$('source-history').setAttribute('aria-selected','false');$('source-history').tabIndex=-1;
+  historyView=false;$('source-history').setAttribute('aria-pressed','false');$('source-history').classList.remove('active');
+  $('current-news-controls').querySelector('.search-box').hidden=false;
+  for(const button of $('region-filters').querySelectorAll('[data-region]')){const active=button.dataset.region===state.region;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}
   $('current-news-controls').hidden=false;$('source-news-panel').hidden=false;$('history-news-panel').hidden=true;
   updateSourceSelection();
 }
@@ -795,4 +801,5 @@ for(const button of document.querySelectorAll('[data-history-range]'))button.add
 for(const id of ['history-source','history-region'])$(id).addEventListener('change',()=>loadHistory());
 $('history-search').addEventListener('input',()=>{clearTimeout(historySearchTimer);historySearchTimer=setTimeout(()=>loadHistory(),300);});
 $('refresh-history').addEventListener('click',()=>loadHistory());$('history-more').addEventListener('click',()=>loadHistory(true));
+$('source-history').addEventListener('click',showNewsHistory);
 $('history-reset').addEventListener('click',()=>{clearTimeout(historySearchTimer);historyRange('week');$('history-source').value='all';$('history-region').value='All';$('history-search').value='';loadHistory();});
