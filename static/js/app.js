@@ -298,15 +298,33 @@ function storyCard(item, historical = false) {
     card.append(arrow); return card;
 }
 
+const NEWS_BROWSER_CACHE = 'news69:last-news:v1';
+function saveNewsPreview(data) {
+  if (state.source !== 'all' || state.region !== 'All' || state.query || !data.items?.length || data.browser_cached) return;
+  try { localStorage.setItem(NEWS_BROWSER_CACHE, JSON.stringify({saved_at:Date.now(), data:{...data, refreshing:false}})); } catch { /* Optional bounded browser cache. */ }
+}
+function restoreNewsPreview() {
+  try {
+    const raw = localStorage.getItem(NEWS_BROWSER_CACHE);
+    if (!raw || raw.length > 1000000) return;
+    const cached = JSON.parse(raw);
+    const age = Date.now() - cached.saved_at;
+    if (!Number.isFinite(age) || age < 0 || age > 86400000 || !Array.isArray(cached.data?.items)) return;
+    const items = cached.data.items.slice(0, 200);
+    if (!items.length || items.some(item => !item || typeof item.id !== 'string' || typeof item.headline !== 'string' || typeof item.url !== 'string')) return;
+    renderNews({...cached.data, items:items.map(item => ({...item, stale:true})), refreshing:false, browser_cached:true});
+  } catch { /* Ignore corrupt or unavailable storage. */ }
+}
 let newsProgressTimer;
 function renderNews(data) {
   clearTimeout(newsProgressTimer);
   if (data.refreshing) newsProgressTimer = setTimeout(() => refreshNews(), 1500);
   state.news = data;
+  saveNewsPreview(data);
   renderSourceTabs(data);
   drawNews();
   const bad = (data.sources || []).filter(s => s.status !== "ok" && (state.source === "all" || s.id === state.source));
-  $("news-notice").textContent = data.refreshing ? "Updating headlines as sources respond…" : bad.length ? "Source unavailable: " + bad.map(s => s.name).join(", ") + "." : "";
+  $("news-notice").textContent = data.browser_cached ? "Showing saved headlines while the latest news loads…" : data.refreshing ? "Updating headlines as sources respond…" : bad.length ? "Source unavailable: " + bad.map(s => s.name).join(", ") + "." : "";
   $("news-footer").textContent = data.updated_at ? "News updated " + formatTime(data.updated_at) +
     " · Brief excerpts only. Read the full story at its source." : "Waiting for available RSS sources.";
   renderSources();
@@ -375,7 +393,7 @@ function drawNews() {
   }
   $("load-more").hidden = state.newsLimit >= (data.items || []).length;
   $("announcement").textContent = (data.total || 0) + " matching headlines.";
-  watchArticleSummaries();
+  if (!data.browser_cached) watchArticleSummaries();
 }
 
 function renderEvents(data) {
@@ -450,7 +468,7 @@ function refreshEvents() { return requestData("events", "/api/events", renderEve
 async function refreshAll() {
   if (!navigator.onLine) { updateConnection(); return; }
   $("refresh").disabled = true;
-  await Promise.allSettled([refreshQuotes(), refreshNews(), refreshEvents(), ...(state.weekly ? [refreshWeekly()] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
+  await Promise.allSettled([refreshNews(), refreshQuotes(), refreshEvents(), ...(state.weekly ? [refreshWeekly()] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
   $("refresh").disabled = false;
   if ($("summary-panel")) requestData("summary", "/api/summary", renderSummary);
 }
@@ -533,6 +551,7 @@ setToday(); setClock();
 setInterval(setClock, 1000);
 loading($("indices"), 10, "quote"); loading($("assets"), 3, "news");
 loading($("news-list"), 5, "news"); loading($("events"), 3, "news");
+restoreNewsPreview();
 refreshAll();
 setInterval(poll, 10000);
 setInterval(() => { setToday(); if (state.news) drawNews(); }, 60000);

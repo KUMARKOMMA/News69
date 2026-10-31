@@ -37,5 +37,9 @@ def get_feeds():
         Feed("mint", "Livemint Markets", "https://www.livemint.com/rss/markets", "India"),
         Feed("yahoo", "Yahoo Finance", "https://feeds.finance.yahoo.com/rss/2.0/headline?s=AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA&region=US&lang=en-US", "US"),
         Feed("nikkei", "Nikkei Asia", "https://asia.nikkei.com/rss/feed/nar", "Asia"),
+        Feed("axios", "Axios", "https://api.axios.com/feed/", "US"),
+        Feed("guardian", "The Guardian Business", "https://www.theguardian.com/business/rss", "Europe"),
+        Feed("bbc", "BBC Business", "https://feeds.bbci.co.uk/news/business/rss.xml", "Europe"),
+        Feed("fed", "Federal Reserve", "https://www.federalreserve.gov/feeds/press_all.xml", "US"),
         Feed("investing", "Investing.com", "https://www.investing.com/rss/news_25.rss", "Macro"),
     ]

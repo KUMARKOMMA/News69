@@ -252,3 +252,18 @@ The Telegram tab reads `GET /api/telegram`, backed by the existing @Pikinavbot s
 Enable `NEWS69_CHANNEL_ENABLED=true` on the bot's Render service and add @Pikinavbot to @news69k as a channel administrator with the minimum permissions Telegram permits. Publish a new channel post to start the feed. Old history is not fetched by the Bot API, and channel deletions are not automatically delivered. Protected posts, private chats and other channels are excluded. Telegram delivery may wait while the free bot service wakes up. This integration never sends messages.
 
 Owner controls: in /admin_dashboard → News 69 posts, posts automatically expire 30 minutes after Telegram posting; owner controls can cancel or restart a timer. Pause incoming posts stops saving new Telegram updates for all visitors until resumed; it keeps existing posts and expiry timers. Settings persist in the bot database.
+
+### Additional sources and faster news loading
+
+Latest News includes Axios, The Guardian Business, BBC Business and Federal Reserve
+announcements alongside the existing sources. They use public RSS endpoints without
+API keys; publisher attribution and original links remain on cards. Public availability
+does not grant unrestricted reuse rights; follow each publisher's applicable terms.
+Only short briefs are displayed, never full feed articles.
+
+Duplicate groups are prepared during background feed refreshes, so source/region/search
+requests do not repeat similarity comparisons. Returning browsers optionally retain the
+last 200 combined headlines for up to 24 hours, labelled as saved while fresh news loads.
+Browser storage failures do not prevent the dashboard from loading. Feed updates still
+use the backend five-minute TTL and progressive loading. Render's free web service may
+sleep after inactivity; an idle-service wake-up is outside application cache control.

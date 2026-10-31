@@ -90,6 +90,37 @@ def deduplicate(items):
     return result
 
 
+def prepare_groups(items):
+    """Resolve similarity once during refresh, keeping each publisher's copy."""
+    representatives, groups = [], {}
+    for item in items:
+        url = canonical_url(item['url'])
+        title = ' '.join(re.findall(r'\w+', item['headline'].lower()))
+        numbers = re.findall(r'\d+(?:\.\d+)?', item['headline'])
+        group = groups.get(url)
+        if group is None:
+            group = next((key for previous, nums, key in representatives
+                          if title == previous or numbers == nums and similar_title(title, previous)), None)
+        if group is None:
+            group = str(len(representatives))
+            representatives.append((title, numbers, group))
+        groups[url] = group
+        item['_duplicate_group'] = group
+    return items
+
+
+def prepared_unique(items):
+    # Old or injected cache entries still support the original matching behavior.
+    if any('_duplicate_group' not in item for item in items):
+        return deduplicate(items)
+    seen, result = set(), []
+    for item in items:
+        if item['_duplicate_group'] not in seen:
+            seen.add(item['_duplicate_group'])
+            result.append(item)
+    return result
+
+
 def parse_feed(raw, feed, now=None, *, published_after=None, published_before=None):
     now = now or datetime.now(timezone.utc)
     parsed = feedparser.parse(raw)
@@ -194,7 +225,7 @@ class NewsService(CachedService):
                     selected = replace(feed, url=feed.fallback_url, via_google=True,
                                        name=feed.name + " (via Google News)")
                     items = parse_feed(fetch(selected.url, timeout=self.timeout), selected)
-                return items, {"id": feed.id, "name": selected.name, "status": "ok",
+                return deduplicate(items), {"id": feed.id, "name": selected.name, "status": "ok",
                                "delivery": "google_news" if selected.via_google else "direct",
                                "note": "Publisher-checked headlines; Google News links to original articles" if selected.via_google else "",
                                "count": len(items), "checked_at": checked, "last_success_at": checked}
@@ -220,9 +251,9 @@ class NewsService(CachedService):
             items.sort(key=lambda item: item['published_at'] or '', reverse=True)
             good = sum(status['status'] == 'ok' for status in sources)
             # Keep each publisher's copy so source tabs do not lose syndicated stories.
-            unique = [item for feed in self.feeds for item in deduplicate([p for p in items if p['source_id'] == feed.id])]
+            unique = items
             unique.sort(key=lambda item: item['published_at'] or '', reverse=True)
-            return {'items': unique[:480], 'sources': sources,
+            return {'items': prepare_groups(unique[:60 * len(self.feeds)]), 'sources': sources,
                     'updated_at': now_iso() if good else (old or {}).get('updated_at'),
                     'status': 'ok' if good == len(self.feeds) else 'degraded' if items else 'loading' if partial else 'unavailable'}
 
@@ -243,8 +274,8 @@ class NewsService(CachedService):
             terms = query.casefold().split()
             items = [x for x in items if all(term in (x["headline"] + " " + x["summary"]).casefold() for term in terms)]
         counts = {feed.id: sum(x['source_id'] == feed.id for x in items) for feed in self.feeds}
-        combined = deduplicate(items)
+        combined = prepared_unique(items)
         counts['all'] = len(combined)
         items = [x for x in items if x['source_id'] == source] if source != 'all' else combined
-        return {**result, "items": items[:limit], "total": len(items), "limit": limit,
+        return {**result, "items": [{k: v for k, v in item.items() if not k.startswith("_")} for item in items[:limit]], "total": len(items), "limit": limit,
                 "source": source, "source_counts": counts}
