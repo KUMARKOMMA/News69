@@ -39,5 +39,14 @@ class NewsHistoryService:
                 failures+=1;log.warning('News archive delivery temporarily unavailable (%s)',type(error).__name__)
                 # Retain a bounded retry queue independently of headline serving.
                 sleep(min(60,5*failures))
+    def wait_until_idle(self,timeout=90):
+        """Wait in the scheduler worker for queued database writes to be acknowledged."""
+        deadline=monotonic()+timeout
+        while True:
+            with self.lock:
+                if not self.pending and not self.running:return True
+            if monotonic()>=deadline:return False
+            sleep(min(0.1,max(0,deadline-monotonic())))
     def query(self,params):
         return bridge(self.config,'history?'+urlencode(params))
+

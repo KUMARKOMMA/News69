@@ -24,6 +24,7 @@ from legal import PAGES, UPDATED, CONTACT
 from services.admin_settings import SettingsService, DEFAULT_SETTINGS
 from services.history import NewsHistoryService
 from admin import init_admin
+from services.scheduled_news import tasks, ScheduledNewsRefresh
 
 web = Blueprint('web', __name__)
 api = Blueprint('api', __name__, url_prefix='/api')
@@ -174,6 +175,8 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     app.register_blueprint(api)
     app.extensions['site_settings'] = SettingsService(app)
     init_admin(app)
+    app.extensions['scheduled_news'] = ScheduledNewsRefresh(app)
+    app.register_blueprint(tasks)
 
     @app.before_request
     def settings_sync():

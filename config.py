@@ -54,6 +54,9 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
     article_model = os.getenv("ARTICLE_AI_MODEL", "gemini-2.5-flash-lite").strip()
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", article_model):
         raise ValueError("ARTICLE_AI_MODEL must be a model identifier")
+    refresh_secret = os.getenv("NEWS_REFRESH_SECRET", "").strip()
+    if refresh_secret and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", refresh_secret):
+        raise ValueError("NEWS_REFRESH_SECRET must be a 32–128 character URL-safe random token")
     measurement_id = os.getenv("GOOGLE_ANALYTICS_ID", "").strip().upper()
     if measurement_id and not re.fullmatch(r"G-[A-Z0-9]{6,20}", measurement_id):
         raise ValueError("GOOGLE_ANALYTICS_ID must be a GA4 Measurement ID")
@@ -70,6 +73,7 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
         "NEWS69_ADMIN_BRIDGE_SECRET": os.getenv("NEWS69_ADMIN_BRIDGE_SECRET", ""),
         "ADMIN_ORIGIN": os.getenv("ADMIN_ORIGIN", "https://news69.onrender.com").rstrip("/"),
         "GOOGLE_ANALYTICS_ID": measurement_id,
+        "NEWS_REFRESH_SECRET": refresh_secret,
         "HOST": host,
         "PORT": _integer("PORT", 5000, maximum=65535),
         "LOG_LEVEL": logging.getLevelName(log_level),

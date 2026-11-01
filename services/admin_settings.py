@@ -60,7 +60,7 @@ class SettingsService:
         return self.value
     def accept(self,value):
         self.value=value;self.next_check=monotonic()+30;self.apply()
-    def apply(self):
+    def apply(self, *, news_lock_held=False):
         services=self.app.extensions.get('market_services',{})
         value=self.value
         settings={**DEFAULT_SETTINGS,**value.get('settings',{})}
@@ -74,7 +74,9 @@ class SettingsService:
                 feeds=[Feed(id=f['id'],name=f['name'],url=f['url'],region=f['region'],enabled=f['enabled'],
                        publisher_domain=f.get('publisher_domain',''),via_google=f.get('via_google',False),
                        fallback_url=f.get('fallback_url',''),tab=f.get('tab',True),managed=trusted.get(f['id'])!=(f['url'],f.get('fallback_url',''))) for f in value['sources']]
-                if news.lock.acquire(blocking=False):
+                if news_lock_held or news.lock.acquire(blocking=False):
                     try:
                         news.feeds=feeds;news.cache.delete(news.key);self.feed_revision=value['revision']
-                    finally:news.lock.release()
+                    finally:
+                        if not news_lock_held:news.lock.release()
+

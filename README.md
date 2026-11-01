@@ -314,3 +314,25 @@ admin bridge carries archive writes and queries. Visitor requests cannot write t
 Set `GOOGLE_ANALYTICS_ID` to your GA4 `G-…` Measurement ID in Render's service environment, then deploy. Leave it blank to disable tracking. Public dashboard and policy pages load Analytics only after visitors choose **Allow analytics**. **Analytics preferences** lets them reject later. Owner administration and APIs have no tracking integration; advertising signals and ad personalization are disabled. Search query strings and URL fragments are excluded from the explicitly configured page location and referrer. The integration counts page loads, not news refresh polls or each dashboard tab switch. The seven-story pagination remains unchanged.
 
 Open Google Analytics → Reports → Realtime, allow analytics on your site in a normal browser without an analytics blocker, and confirm your visit. Standard reports can take 24–48 hours. Counts cover measured visits after installation, not historical traffic or people who decline/block analytics. GA users are an estimate, not a count of identified people. To remove tracking, clear the environment value and redeploy.
+
+### Scheduled news refresh without visitors
+
+The deployed single-process Waitress app supports a scheduler such as cron-job.org. Set `NEWS_REFRESH_SECRET` to a dedicated cryptographically random URL-safe token (32–128 characters) in Render's service environment. Keep it separate from the owner bridge secret. Leave it blank to disable the scheduler API. The existing archive bridge must also be configured. Neither token belongs in source control, URLs, screenshots, or scheduler response logs.
+
+Configure one job:
+
+- URL: `https://news69.onrender.com/api/tasks/refresh-news`
+- Method: **POST**, empty request body
+- Header: `Authorization: Bearer <value of NEWS_REFRESH_SECRET from Render>`
+- Schedule: every **10 minutes** (UTC cron: `*/10 * * * *`)
+- Enable failure/recovery email notifications; keep response-body storage off.
+
+A `202` response means a background job was accepted or is already running, not that database delivery succeeded. `200` with `reason: cooldown` skips a repeat trigger inside five minutes. A failed job permits retry after one minute. No authentication returns `401`; missing scheduler/archive configuration returns `503`. GET on the trigger does not execute anything.
+
+Use **GET** `https://news69.onrender.com/api/tasks/refresh-news/status` with the same Authorization header to check completion. `status: completed` plus `archive_delivery: confirmed` means RSS fetching finished, all queued archive batches were acknowledged, and the database answered a verification query. `successful_sources`, `unavailable_sources`, `headline_count`, and `archive_total` report collection health and counts; they are not a count of newly inserted stories. A partially failing feed set can complete with `feed_status: degraded`. Failures report a safe error code without credentials. cron-job.org's HTTP success notification cannot detect a background failure; inspect status for that distinction.
+
+The job reads saved source settings, uses the same HTML stripping/region rules/deduplication, refreshes the web process cache, and saves through the existing seven-day history pipeline. It never sends Telegram messages. Each external feed/database request retains its existing eight-second timeout. The worker waits at most 60 seconds for an existing RSS refresh and 90 seconds for archive delivery. Browser/manual refresh and scheduler fetching share the news lock. Never configure the scheduler to poll the homepage: it does not run browser JavaScript.
+
+Job status, rate limits and locks are process-local and reset on restart; pending work can be interrupted by a restart/deploy/suspension. The next scheduled call retries collection and database inserts deduplicate. Already committed history survives in the database. For multiple web processes/instances, replace the lock and job record with a shared database/Redis lease and durable queue before scaling. Source settings must be available before the scheduler fetches; a settings-store outage fails the run rather than importing from possibly stale defaults.
+
+Render Free can sleep; the initial wake-up may exceed the external scheduler's timeout. Do not confuse a timeout with a completed job. Use retries/the next scheduled run and inspect authenticated status. A scheduler is not an always-on guarantee. Frequent requests and archive access can keep both News69 and its bot bridge active and use the workspace's shared free instance hours and bandwidth. Review Render usage before enabling 24-hour schedules; an active-hours schedule is an option.
