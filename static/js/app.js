@@ -293,8 +293,10 @@ function storyCard(item, historical = false) {
     const tagClass = ["US", "Europe", "Asia", "India", "Macro"].includes(item.region) ? item.region.toLowerCase() : "macro";
     meta.append(element("span", "tag tag-" + tagClass, item.region), element("span", "", item.source));
     if (item.stale) meta.append(element("span", "status-label", "Cached"));
-    const time = element("time", "story-time", historical ? formatTime(item.published_at, "Asia/Kolkata", true) : relativeTime(item.published_at));
-    if (item.published_at) { time.dateTime = item.published_at; time.title = formatTime(item.published_at, "Asia/Kolkata", true); }
+    const updated = !historical && sourceStoryTime(item.updated_at) > sourceStoryTime(item.published_at);
+    const stamp = updated ? item.updated_at : item.published_at;
+    const time = element("time", "story-time", historical ? formatTime(stamp, "Asia/Kolkata", true) : (updated ? 'Updated ' : '') + relativeTime(stamp));
+    if (stamp) { time.dateTime = stamp; time.title = (updated ? 'Publisher updated: ' : '') + formatTime(stamp, "Asia/Kolkata", true); }
     meta.append(time);
     const title = element("h3");
     title.append(link(item.url, item.headline));
@@ -352,7 +354,49 @@ function updateSourceSelection() {
   $('search').placeholder = 'Search ' + selected.dataset.name.toLowerCase() + '…';
   $('clear-news-filters').hidden = state.region === 'All' && !state.query;
 }
+function sourceStoryTime(value) {
+  const time = typeof value === 'string' && value ? Date.parse(value) : NaN;
+  return Number.isFinite(time) && time <= Date.now() + 600000 ? time : -Infinity;
+}
+function orderSourceTabs(data) {
+  const container = $('news-source-tabs');
+  const tabs = Array.from(container.querySelectorAll('[data-source]'));
+  const focused = document.activeElement;
+  const restoreFocus = container.contains(focused);
+  const scrollLeft = container.scrollLeft;
+  tabs.forEach((button, index) => {
+    if (button.dataset.sourceOrder === undefined) button.dataset.sourceOrder = String(index);
+    if (data.source_latest && Object.prototype.hasOwnProperty.call(data.source_latest, button.dataset.source)) {
+      button.dataset.latestStory = data.source_latest[button.dataset.source] || '';
+    }
+  });
+  const all = tabs.find(button => button.dataset.source === 'all');
+  const publishers = tabs.filter(button => button !== all).sort((a, b) => {
+    const left = sourceStoryTime(a.dataset.latestStory), right = sourceStoryTime(b.dataset.latestStory);
+    return left === right ? Number(a.dataset.sourceOrder) - Number(b.dataset.sourceOrder) : right > left ? 1 : -1;
+  });
+  const ordered = [...(all ? [all] : []), ...publishers];
+  if (ordered.some((button,index) => button !== tabs[index])) {
+    container.append(...ordered);
+    container.scrollLeft = scrollLeft;
+    if (restoreFocus && focused.isConnected) focused.focus({preventScroll:true});
+  }
+  const newest = publishers.find(button => Number.isFinite(sourceStoryTime(button.dataset.latestStory)));
+  for (const button of publishers) {
+    const stamp = button.dataset.latestStory;
+    const dated = Number.isFinite(sourceStoryTime(stamp));
+    const time = button.querySelector('.source-tab-time');
+    const known = stamp !== undefined;
+    if (time) time.textContent = dated ? 'Story ' + relativeTime(stamp) : known ? 'Story time unavailable' : 'Waiting for story time';
+    button.title = dated ? 'Latest publisher story update: ' + formatTime(stamp, 'Asia/Kolkata', true) : known ? 'Publisher supplies no usable story timestamp' : 'Waiting for publisher story metadata';
+    const badge = button.querySelector('.source-tab-newest');
+    if (badge) badge.hidden = button !== newest;
+  }
+  const note = 'Publisher tabs · latest story update first' + (newest ? ' · Latest: ' + newest.dataset.name : '');
+  if ($('source-order-note').textContent !== note) $('source-order-note').textContent = note;
+}
 function renderSourceTabs(data) {
+  orderSourceTabs(data);
   updateSourceSelection();
   $('source-directory').replaceChildren();
   for (const button of document.querySelectorAll('#news-source-tabs [data-source]')) {
@@ -832,3 +876,4 @@ $('history-search').addEventListener('input',()=>{clearTimeout(historySearchTime
 $('refresh-history').addEventListener('click',()=>loadHistory());for(const [id,step] of [['history-previous',-1],['history-next',1]])$(id).addEventListener('click',async()=>{await loadHistory(historyPage+step,true);$('history-count').scrollIntoView({block:'start'});});
 $('source-history').addEventListener('click',showNewsHistory);
 $('history-reset').addEventListener('click',()=>{clearTimeout(historySearchTimer);historyRange('week');$('history-source').value='all';$('history-region').value='All';$('history-search').value='';loadHistory();});
+

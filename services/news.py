@@ -122,6 +122,11 @@ def prepared_unique(items):
     return result
 
 
+def story_timestamp(item):
+    """Publisher timestamps only: a feed check must never make a story newer."""
+    return max(item.get('published_at') or '', item.get('updated_at') or '')
+
+
 def parse_feed(raw, feed, now=None, *, published_after=None, published_before=None):
     now = now or datetime.now(timezone.utc)
     parsed = feedparser.parse(raw)
@@ -153,6 +158,15 @@ def parse_feed(raw, feed, now=None, *, published_after=None, published_before=No
                 pass
         if (published_after is not None or published_before is not None) and published is None:
             continue
+        updated = None
+        updated_stamp = dict.get(entry, 'updated_parsed')
+        if updated_stamp:
+            try:
+                update_date = datetime.fromtimestamp(calendar.timegm(updated_stamp), timezone.utc)
+                if now - timedelta(days=7) <= update_date <= now + timedelta(minutes=10):
+                    updated = update_date.isoformat()
+            except (ValueError, OverflowError, TypeError):
+                pass
         excerpt = "" if feed.via_google else plain_text(entry.get("summary", ""), 220, 35)
         from services.articles import useful_excerpt
         if excerpt and not useful_excerpt(excerpt, headline):
@@ -165,6 +179,7 @@ def parse_feed(raw, feed, now=None, *, published_after=None, published_before=No
             "publisher_domain": feed.publisher_domain if feed.via_google else (urlsplit(url).hostname or ""),
             "url": url, "source": feed.name, "source_id": feed.id,
             "region": region_for(headline, "US" if "/us-stocks/" in url else feed.region), "published_at": published,
+            "updated_at": updated,
             "stale": False, "delivery": "google_news" if feed.via_google else "direct",
         })
     if not items:
@@ -254,11 +269,11 @@ class NewsService(CachedService):
                 completed = {status['id'] for status in sources}
                 items.extend({**item, 'stale': True} for item in old.get('items', [])
                              if item['source_id'] not in completed)
-            items.sort(key=lambda item: item['published_at'] or '', reverse=True)
+            items.sort(key=story_timestamp, reverse=True)
             good = sum(status['status'] == 'ok' for status in sources)
             # Keep each publisher's copy so source tabs do not lose syndicated stories.
             unique = items
-            unique.sort(key=lambda item: item['published_at'] or '', reverse=True)
+            unique.sort(key=story_timestamp, reverse=True)
             return {'items': prepare_groups(unique[:60 * len(self.feeds)]), 'sources': sources,
                     'updated_at': now_iso() if good else (old or {}).get('updated_at'),
                     'status': 'ok' if good == sum(f.enabled for f in self.feeds) else 'degraded' if items else 'loading' if partial else 'unavailable'}
@@ -274,6 +289,13 @@ class NewsService(CachedService):
     def filtered(self, region="", query="", limit=60, *, progressive=False, source="all", force=False):
         result = self.fast_snapshot(force=True) if force else self.fast_snapshot() if progressive else self.snapshot()
         items = result["items"]
+        # Compute before region/source/search/limit so tabs never lose publisher recency.
+        source_latest = {feed.id: None for feed in self.feeds}
+        for item in items:
+            source_id = item['source_id']
+            stamp = story_timestamp(item)
+            if stamp and stamp > (source_latest.get(source_id) or ''):
+                source_latest[source_id] = stamp
         if region and region != "All":
             items = [x for x in items if x["region"] == region]
         if query:
@@ -284,4 +306,5 @@ class NewsService(CachedService):
         counts['all'] = len(combined)
         items = [x for x in items if x['source_id'] == source] if source != 'all' else combined
         return {**result, "items": [{k: v for k, v in item.items() if not k.startswith("_")} for item in items[:limit]], "total": len(items), "limit": limit,
-                "source": source, "source_counts": counts}
+                "source": source, "source_counts": counts, "source_latest": source_latest}
+
