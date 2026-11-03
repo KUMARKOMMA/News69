@@ -36,12 +36,27 @@ class TelegramService(CachedService):
         self.timeout = timeout
 
     def refresh_now(self):
-        # Every explicit refresh must observe deletions made after the last request.
-        with self.lock:
+        # One upstream read at a time; never fill all WSGI threads with lock waiters.
+        if not self.lock.acquire(blocking=False):
+            return self._refreshing()
+        try:
             value = self.load(self.cache.get(self.key, allow_stale=True))
             value['last_attempt_at'] = now_iso()
             self.cache.set(self.key, value, self.ttl)
             return self._envelope(value)
+        finally:
+            self.lock.release()
+
+    def snapshot(self):
+        if self.lock.locked():
+            return self._refreshing()
+        value = self.cache.get(self.key)
+        return self._envelope(value) if value is not None else self.refresh_now()
+
+    def _refreshing(self):
+        # Unverified copies stay hidden so owner deletions cannot be resurrected.
+        return {'status': 'ok', 'refreshing': True, 'items': [], 'channel': CHANNEL,
+                'updated_at': None, 'note': 'Posts are being checked. The next automatic refresh will show the result.'}
 
     def _envelope(self, value):
         result = super()._envelope(value)
@@ -76,3 +91,4 @@ class TelegramService(CachedService):
             return {'status': 'unavailable', 'items': [], 'channel': CHANNEL,
                     'channel_url': CHANNEL_URL, 'updated_at': None,
                     'note': 'Could not verify the current posts. Cached posts are hidden because they may have been deleted. Please retry.'}
+

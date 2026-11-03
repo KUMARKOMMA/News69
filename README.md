@@ -340,3 +340,22 @@ Render Free can sleep; the initial wake-up may exceed the external scheduler's t
 
 ### Publisher tabs by latest story update
 Latest News pins **All sources** first and sorts publisher tabs by their newest available publisher publication/update timestamp. The API's `source_latest` mapping is calculated before source, region, keyword, deduplication and response-limit filters. A feed check alone never changes recency; undated sources follow dated ones, and tied/undated sources retain catalogue order. Missing dates are labelled rather than invented. Publisher update dates beyond the ten-minute future tolerance are ignored. The selected publisher, keyboard focus, horizontal scroll position and seven-story page size are preserved when tabs move. Source directory rows follow the same order. History remains in the region row. RSS URLs and the feed-reliability findings are unchanged by this update.
+
+### Telegram lifetime and ten-post pages
+
+In `/admin` → **Telegram & rules**, **Save default timer** sets the lifetime for
+new imported posts, measured from the original Telegram posting time. The range
+is 1–10080 whole minutes (7 days); existing deadlines are unchanged. Each published
+post has **Set timer** (minutes from saving) and **Cancel auto-delete**. Expired or
+deleted posts cannot be restored by changing the timer. These actions affect only
+website copies, never Telegram messages. The default is stored in the bot database
+under `news69:telegram:retention:v1`. Without a saved value it remains 30 minutes.
+The public Telegram feed and both admin post lists show 10 posts per page; the feed
+still retains at most 50 published posts. Expiry/removal clamps pagination safely.
+
+Telegram refreshes allow one upstream request per website process. Concurrent
+requests return a short refreshing response with unverified posts hidden, rather
+than waiting in WSGI threads. Sequential manual refresh still bypasses cache.
+Quotes/events are loaded when their tabs are opened rather than on the news-only
+landing page. The bot handles channel ingestion outside the slow-command lock,
+while retaining serial command execution and offloading receipt database calls.

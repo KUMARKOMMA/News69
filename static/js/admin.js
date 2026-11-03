@@ -35,11 +35,61 @@ $('settings-form').addEventListener('input',changed);$('settings-form').addEvent
 function renderPolicies(){const host=$('policy-tabs');host.replaceChildren();for(const [id,name]of [['privacy','Privacy'],['terms','Terms'],['disclaimer','Disclaimer']]){const button=node('button','btn',name);button.setAttribute('aria-pressed',String(id===selectedPolicy));button.addEventListener('click',()=>{policiesDraft[selectedPolicy]=$('policy-editor').value;selectedPolicy=id;renderPolicies();});host.append(button);}$('policy-title').textContent={privacy:'Privacy Policy',terms:'Terms of Use',disclaimer:'Investment Disclaimer'}[selectedPolicy];$('policy-editor').value=policiesDraft[selectedPolicy];$('policy-output').textContent=policiesDraft[selectedPolicy];}
 $('policy-editor').addEventListener('input',()=>{changed();policiesDraft[selectedPolicy]=$('policy-editor').value;$('policy-output').textContent=$('policy-editor').value;});$('policy-save').addEventListener('click',async()=>{if(!window.confirm('Publish the edited policy pages to News69?'))return;try{await persist({...config,policies:{...policiesDraft,[selectedPolicy]:$('policy-editor').value}});}catch(error){notice(error.message,true);}});$('policy-reset').addEventListener('click',()=>{if(window.confirm('Discard this page’s unsaved text?')){policiesDraft[selectedPolicy]=config.policies[selectedPolicy];renderPolicies();dirty=false;}});
 async function loadTelegram(){try{telegram=await api('telegram');renderTelegram();overview();}catch(error){notice(error.message,true);}}
-function renderTelegram(){const m=telegram.moderation;const host=$('rule-grid');host.replaceChildren();$('blocked-words').value=m.words;$('pause').textContent=telegram.feed.paused?'Resume imports':'Pause imports';$('pause-description').textContent=telegram.feed.paused?'Incoming website imports are paused.':'Incoming website imports are active.';for(const def of m.definitions){const row=node('div','rule'),label=node('div');label.append(node('h3','',def.name),node('p','',def.description));row.append(label,switchButton(def.name,m.rules[def.id],()=>{m.rules[def.id]=!m.rules[def.id];dirty=true;$('blocked-words').value=m.words;renderTelegram();notice('Unsaved moderation toggles. Choose Save rules.');}));host.append(row);}renderPosts('review-queue',m.pending,true);renderPosts('published-posts',telegram.feed.items,false);const decisions=$('moderation-decisions');decisions.replaceChildren();m.log.slice(0,20).forEach(d=>decisions.append(node('p','note','#'+d.id+' · '+d.outcome+' · '+formatTime(d.at)+(d.reasons.length?' · '+d.reasons.join(', '):''))));}
-function renderPosts(id,items,review){const host=$(id);host.replaceChildren();for(const post of items){const row=node('div','card');row.append(node('strong','','#'+post.id+' · '+formatTime(post.published_at)),node('p','',post.text||'Media post'),node('p','note','Website expiry: '+formatTime(post.expires_at)));for(const action of review?['approve','reject']:['delete','expiry']){const label=action==='approve'?'Approve':action==='reject'?'Reject':action==='delete'?'Delete website copy':post.expires_at?'Cancel auto-delete':'Start 30-minute timer';const b=node('button','btn'+(action==='delete'?' danger':''),label);b.type='button';b.addEventListener('click',async()=>{if(!window.confirm(label+' for post #'+post.id+'? This affects the website copy only.'))return;b.disabled=true;try{await api('telegram',{method:'POST',body:JSON.stringify({action,id:post.id,enabled:!post.expires_at})});await loadTelegram();toast('Website post updated.');}catch(error){notice(error.message,true);}finally{b.disabled=false;}});row.append(b);}host.append(row);}if(!items.length)host.append(node('p','empty',review?'No posts awaiting review.':'No active website posts.'));}
+function renderTelegram(){const m=telegram.moderation;const host=$('rule-grid');host.replaceChildren();$('blocked-words').value=m.words;$('default-post-minutes').value=m.default_expiry_minutes??30;$('pause').textContent=telegram.feed.paused?'Resume imports':'Pause imports';$('pause-description').textContent=telegram.feed.paused?'Incoming website imports are paused.':'Incoming website imports are active.';for(const def of m.definitions){const row=node('div','rule'),label=node('div');label.append(node('h3','',def.name),node('p','',def.description));row.append(label,switchButton(def.name,m.rules[def.id],()=>{m.rules[def.id]=!m.rules[def.id];dirty=true;$('blocked-words').value=m.words;renderTelegram();notice('Unsaved moderation toggles. Choose Save rules.');}));host.append(row);}renderPosts('review-queue',m.pending,true);renderPosts('published-posts',telegram.feed.items,false);const decisions=$('moderation-decisions');decisions.replaceChildren();m.log.slice(0,20).forEach(d=>decisions.append(node('p','note','#'+d.id+' · '+d.outcome+' · '+formatTime(d.at)+(d.reasons.length?' · '+d.reasons.join(', '):''))));}
+// Each admin list keeps its own page when posts are updated or removed.
+const postPages = {};
+function postMinuteValue(input) {
+  const minutes = Number(input.value);
+  if (!input.value.trim() || !Number.isInteger(minutes) || minutes < 1 || minutes > 10080) throw Error('Enter 1–10080 whole minutes (up to 7 days).');
+  return minutes;
+}
+function renderPosts(id,items,review) {
+  const host=$(id);host.replaceChildren();
+  const pages=Math.max(1,Math.ceil(items.length/10));
+  const page=postPages[id]=Math.min(pages,Math.max(1,postPages[id]||1));
+  for(const post of items.slice((page-1)*10,page*10)) {
+    const row=node('div','card');
+    row.append(node('strong','','#'+post.id+' · '+formatTime(post.published_at)),node('p','',post.text||'Media post'),node('p','note','Website expiry: '+(post.expires_at?formatTime(post.expires_at):'Auto-delete off')));
+    async function change(button,payload) {
+      button.disabled=true;
+      try {await api('telegram',{method:'POST',body:JSON.stringify({...payload,id:post.id})});await loadTelegram();toast('Website post updated.');}
+      catch(error){notice(error.message,true);}finally{button.disabled=false;}
+    }
+    for(const action of review?['approve','reject']:['delete']) {
+      const label=action==='approve'?'Approve':action==='reject'?'Reject':'Delete website copy';
+      const button=node('button','btn'+(action==='delete'?' danger':''),label);button.type='button';
+      button.addEventListener('click',()=>{if(window.confirm(label+' for post #'+post.id+'? This affects the website copy only.'))change(button,{action});});row.append(button);
+    }
+    if(!review) {
+      const label=node('label','label','Remaining time · minutes');
+      const input=node('input','field');input.type='number';input.min='1';input.max='10080';input.step='1';input.required=true;
+      input.value=String(post.expires_at?Math.min(10080,Math.max(1,Math.ceil((Date.parse(post.expires_at)-Date.now())/60000))):(telegram.moderation.default_expiry_minutes||30));
+      label.append(input);row.append(label);
+      const save=node('button','btn primary','Set timer');save.type='button';
+      save.addEventListener('click',()=>{try{const minutes=postMinuteValue(input);change(save,{action:'expiry',enabled:true,minutes});}catch(error){notice(error.message,true);}});
+      row.append(save,node('p','note','Counts from when you save. Telegram app messages are unchanged.'));
+      if(post.expires_at){const cancel=node('button','btn','Cancel auto-delete');cancel.type='button';cancel.addEventListener('click',()=>change(cancel,{action:'expiry',enabled:false}));row.append(cancel);}
+    }
+    host.append(row);
+  }
+  if(!items.length)host.append(node('p','empty',review?'No posts awaiting review.':'No active website posts.'));
+  if(pages>1){const nav=node('nav','footerbar');nav.setAttribute('aria-label',review?'Review post pages':'Published post pages');
+    const prev=node('button','btn','← Previous'),next=node('button','btn','Next →');prev.type=next.type='button';prev.disabled=page===1;next.disabled=page===pages;
+    prev.addEventListener('click',()=>{postPages[id]=page-1;renderPosts(id,items,review);});next.addEventListener('click',()=>{postPages[id]=page+1;renderPosts(id,items,review);});
+    nav.append(prev,node('span','','Page '+page+' of '+pages+' · 10 posts per page'),next);host.append(nav);
+  }
+}
+$('save-post-lifetime').addEventListener('click',async()=>{
+  const button=$('save-post-lifetime');
+  try{const minutes=postMinuteValue($('default-post-minutes'));button.disabled=true;
+    await api('telegram',{method:'POST',body:JSON.stringify({action:'retention',minutes})});
+    telegram.moderation.default_expiry_minutes=minutes;notice('Default timer saved for new posts. Existing deadlines are unchanged.');toast('Default timer saved.');
+  }catch(error){notice(error.message,true);}finally{button.disabled=false;}
+});
 $('blocked-words').addEventListener('input',()=>{if(telegram){telegram.moderation.words=$('blocked-words').value;dirty=true;}});$('save-moderation').addEventListener('click',async()=>{if(!telegram)return;try{await api('telegram',{method:'POST',body:JSON.stringify({action:'rules',config:{rules:telegram.moderation.rules,words:$('blocked-words').value,revision:telegram.moderation.revision}})});await loadTelegram();dirty=false;notice('Moderation rules saved.');}catch(error){notice(error.message,true);}});$('pause').addEventListener('click',async()=>{if(!telegram)return;try{await api('telegram',{method:'POST',body:JSON.stringify({action:'pause',paused:!telegram.feed.paused})});await loadTelegram();}catch(error){notice(error.message,true);}});
 $('check-services').addEventListener('click',async()=>{try{const value=await api('status');$('service-status').hidden=false;$('service-status').textContent=JSON.stringify(value,null,2);}catch(error){notice(error.message,true);}});
 $('restore-backup').addEventListener('change',async()=>{const file=$('restore-backup').files[0];if(!file)return;try{if(file.size>150000)throw Error('Backup exceeds 150 KB');const backup=JSON.parse(await file.text());if(backup.format!=='news69-admin-backup-v1'||!backup.config)throw Error('Unsupported backup format');if(window.confirm('Replace sources, settings and policy text using this backup? Download a current backup first if needed.'))await persist({...backup.config,revision:config.revision});}catch(error){notice(error.message,true);}finally{$('restore-backup').value='';}});
 $('reset-all').addEventListener('click',async()=>{if(!confirmDiscard())return;try{await load();}catch(error){notice(error.message,true);}});$('logout').addEventListener('click',async()=>{try{await api('logout',{method:'POST',body:'{}'});showLogin('Signed out.');config=null;csrfToken='';}catch(error){notice(error.message,true);}});
 document.querySelectorAll('[data-screen]').forEach(button=>button.addEventListener('click',()=>screen(button.dataset.screen)));document.querySelectorAll('[data-go]').forEach(button=>button.addEventListener('click',()=>screen(button.dataset.go)));window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 (async()=>{try{const params=new URLSearchParams(location.hash.slice(1));const ticket=params.get('ticket');if(ticket){window.history.replaceState(null,'',location.pathname);$('login-message').textContent='Verifying owner sign-in…';await api('session',{method:'POST',body:JSON.stringify({ticket})});}await load();}catch(error){showLogin(error.message);}})();
+

@@ -7,6 +7,22 @@ from services.common import now_iso
 from app import create_app
 
 class TelegramTests(unittest.TestCase):
+    def test_concurrent_refresh_does_not_block_or_repeat_upstream(self):
+        import threading
+        service=TelegramService(MemoryTTLCache(10));entered=threading.Event();release=threading.Event()
+        def fetch_slow(*args,**kwargs):
+            entered.set();release.wait(3)
+            return b'{"channel":"news69k","status":"ok","items":[]}'
+        with patch('services.telegram.fetch',side_effect=fetch_slow) as fetch:
+            worker=threading.Thread(target=service.refresh_now);worker.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                for _ in range(20):
+                    self.assertTrue(service.refresh_now()['refreshing'])
+                    self.assertEqual(service.snapshot()['items'],[])
+                self.assertEqual(fetch.call_count,1)
+            finally:release.set();worker.join(3)
+
     def test_parse_safe_text_order_and_channel(self):
         raw = '''<div class="tgme_widget_message" data-post="news69k/2"><div class="tgme_widget_message_text">Market &amp; news <b>today</b></div><time datetime="2026-10-29T08:00:00+00:00"></time></div><div class="tgme_widget_message" data-post="other/99"></div><div class="tgme_widget_message" data-post="news69k/4"><a class="tgme_widget_message_photo_wrap"></a></div>'''
         posts = parse_posts(raw)
@@ -68,3 +84,4 @@ class TelegramTests(unittest.TestCase):
         with patch.object(service,'refresh_now',return_value={'status':'ok','items':[]}) as refresh:
             self.assertEqual(app.test_client().get('/api/telegram?refresh=1').status_code,200)
             refresh.assert_called_once()
+

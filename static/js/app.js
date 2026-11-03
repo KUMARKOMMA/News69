@@ -545,7 +545,7 @@ function refreshEvents() { return requestData("events", "/api/events", renderEve
 async function refreshAll(forceNews = false) {
   if (!navigator.onLine) { updateConnection(); return; }
   $("refresh").disabled = true;
-  await Promise.allSettled([refreshNews(forceNews === true, forceNews === true), refreshQuotes(), refreshEvents(), ...(state.weekly ? [refreshWeekly()] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
+  await Promise.allSettled([refreshNews(forceNews === true, forceNews === true), ...((!$('panel-markets').hidden || !$('panel-assets').hidden) ? [refreshQuotes()] : []), ...(!$('panel-horizon').hidden ? [refreshEvents()] : []), ...(!$('panel-weekly').hidden ? [refreshWeekly()] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
   $("refresh").disabled = false;
   if ($("summary-panel")) requestData("summary", "/api/summary", renderSummary);
 }
@@ -610,10 +610,10 @@ window.addEventListener("offline", updateConnection);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 function poll() {
   if (document.hidden || !navigator.onLine) return;
-  if (Date.now() - (state.lastPoll.quotes || 0) >= QUOTE_INTERVAL) refreshQuotes();
+  if ((!$('panel-markets').hidden || !$('panel-assets').hidden) && Date.now() - (state.lastPoll.quotes || 0) >= QUOTE_INTERVAL) refreshQuotes();
   if (Date.now() - (state.lastPoll.news || 0) >= NEWS_INTERVAL) refreshNews();
-  if (Date.now() - (state.lastPoll.events || 0) >= 3600000) refreshEvents();
-  if (state.weekly && Date.now() - (state.lastPoll.weekly || 0) >= 3600000) refreshWeekly();
+  if (!$('panel-horizon').hidden && Date.now() - (state.lastPoll.events || 0) >= 3600000) refreshEvents();
+  if (!$('panel-weekly').hidden && Date.now() - (state.lastPoll.weekly || 0) >= 3600000) refreshWeekly();
   if ($("summary-panel") && Date.now() - (state.lastPoll.summary || 0) >= 3600000) {
     requestData("summary", "/api/summary", renderSummary);
   }
@@ -650,6 +650,8 @@ function activateTab(button) {
   }
   watchArticleSummaries();
   if (button.id === 'tab-telegram') refreshTelegram(true);
+  if (['tab-markets','tab-assets'].includes(button.id) && (!state.quotes || Date.now() - (state.lastPoll.quotes || 0) >= QUOTE_INTERVAL)) refreshQuotes();
+  if (button.id === 'tab-horizon' && (!state.events || Date.now() - (state.lastPoll.events || 0) >= 3600000)) refreshEvents();
   if (button.id === 'tab-weekly' && (!state.weekly || Date.now() - (state.lastPoll.weekly || 0) >= 3600000)) refreshWeekly();
 }
 for (const [index, button] of dashboardTabs.entries()) {
@@ -733,6 +735,34 @@ $("refresh-weekly").addEventListener("click", async () => {
 // Telegram text is inserted as textContent; no remote HTML enters the DOM.
 let telegramPending = false;
 let telegramLastPoll = 0;
+let telegramItems = [], telegramPage = 1, telegramNote = '';
+function renderTelegramPosts() {
+    telegramItems = telegramItems.filter(post => !post.expires_at || Date.parse(post.expires_at) > Date.now());
+    const pages = Math.max(1,Math.ceil(telegramItems.length/10));
+    telegramPage = Math.min(pages,Math.max(1,telegramPage));
+    const cards = telegramItems.slice((telegramPage-1)*10,telegramPage*10).map(post => {
+      const card = element('article', 'news-card telegram-card');
+      const meta = element('div', 'news-meta');
+      meta.append(element('span', 'tag', '@news69k'));
+      const time = element('time', 'story-time', formatTime(post.published_at, 'Asia/Kolkata', true));
+      if (post.published_at) time.dateTime = post.published_at;
+      meta.append(time);
+      if (post.expires_at) {
+        card.dataset.expiresAt = post.expires_at;
+        meta.append(element('span', 'status-label', 'Auto-delete: ' + formatTime(post.expires_at, 'Asia/Kolkata', true)));
+      }
+      card.append(meta, element('p', 'telegram-text', post.text || 'Media post — view on Telegram.'));
+      return card;
+    });
+    $('telegram-posts').replaceChildren(...cards);
+    $('telegram-notice').textContent = telegramNote || (!telegramItems.length ? 'No active posts. Posts follow the owner’s auto-delete settings.' : telegramItems.length + ' active posts · 10 per page.');
+    $('telegram-pagination').hidden = pages <= 1;
+    $('telegram-previous').disabled = telegramPage <= 1;
+    $('telegram-next').disabled = telegramPage >= pages;
+    $('telegram-page-label').textContent = 'Page '+telegramPage+' of '+pages+' · 10 posts per page';
+}
+$('telegram-previous').addEventListener('click',()=>{telegramPage--;renderTelegramPosts();});
+$('telegram-next').addEventListener('click',()=>{telegramPage++;renderTelegramPosts();});
 async function refreshTelegram(force = false) {
   if (telegramPending) return;
   telegramPending = true;
@@ -749,26 +779,13 @@ async function refreshTelegram(force = false) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.note || 'Telegram feed unavailable');
     if (!Array.isArray(data.items)) throw new Error('Invalid response');
-    const cards = data.items.filter(post => !post.expires_at || Date.parse(post.expires_at) > Date.now()).map(post => {
-      const card = element('article', 'news-card telegram-card');
-      const meta = element('div', 'news-meta');
-      meta.append(element('span', 'tag', '@news69k'));
-      const time = element('time', 'story-time', formatTime(post.published_at, 'Asia/Kolkata', true));
-      if (post.published_at) time.dateTime = post.published_at;
-      meta.append(time);
-      if (post.expires_at) {
-        card.dataset.expiresAt = post.expires_at;
-        meta.append(element('span', 'status-label', 'Auto-delete: ' + formatTime(post.expires_at, 'Asia/Kolkata', true)));
-      }
-      card.append(meta, element('p', 'telegram-text', post.text || 'Media post — view on Telegram.'));
-      return card;
-    });
-    $('telegram-posts').replaceChildren(...cards);
-    $('telegram-notice').textContent = data.note || (!cards.length ? 'No active posts. Posts automatically expire 30 minutes after posting.' : 'Refresh complete · ' + cards.length + ' active posts. Admin deletions are synchronized.');
+    telegramItems = data.items;
+    telegramNote = data.note || '';
+    renderTelegramPosts();
     $('telegram-updated').textContent = data.updated_at ? 'Last checked: ' + new Date(data.updated_at).toLocaleTimeString('en-IN', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', second:'2-digit'}) + ' IST' + ' · refreshes every ' + TELEGRAM_INTERVAL / 1000 + ' sec' : 'Waiting for channel posts';
   } catch {
     // Do not keep an unverified copy of a post the owner may have deleted.
-    $('telegram-posts').replaceChildren();
+    telegramItems = []; renderTelegramPosts();
     $('telegram-updated').textContent = 'Latest posts could not be verified';
     $('telegram-notice').textContent = 'Refresh failed. Old posts are hidden because they may have been deleted. Please try Refresh posts again.';
   } finally {
@@ -813,9 +830,7 @@ window.addEventListener('offline', updateRefreshCountdown);
 
 // Expired website copies disappear even while the feed response is cached.
 setInterval(() => {
-  for (const card of document.querySelectorAll('.telegram-card[data-expires-at]')) {
-    if (Date.parse(card.dataset.expiresAt) <= Date.now()) card.remove();
-  }
+  if (telegramItems.some(post => post.expires_at && Date.parse(post.expires_at) <= Date.now())) renderTelegramPosts();
 }, 1000);
 
 // Archive filters are independent from the live publisher/region selection.
