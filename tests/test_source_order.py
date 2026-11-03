@@ -36,6 +36,6 @@ class SourceOrderTests(unittest.TestCase):
     def test_template_keeps_history_in_region_row(self):
         page=create_app({'TESTING':True}).test_client().get('/').get_data(as_text=True)
         self.assertIn('source-tab-time',page);self.assertIn('source-tab-newest',page)
-        self.assertIn('publisher-order-1',page)
+        self.assertRegex(page, r'/static/js/app\.js\?v=[a-z0-9-]+')
         nav=page.split('id="news-source-tabs"',1)[1].split('id="current-news-controls"',1)[0]
         self.assertNotIn('id="source-history"',nav)

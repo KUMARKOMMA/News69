@@ -27,6 +27,7 @@ ALLOWED_HOSTS = (
     'livemint.com', 'finance.yahoo.com', 'asia.nikkei.com', 'investing.com',
     'fool.com', '247wallst.com', 'moby.co', 'businesswire.com', 'prnewswire.com',
     'barrons.com', 'marketwatch.com', 'wsj.com', 'news.google.com',
+    'axios.com', 'theguardian.com', 'bbc.com', 'bbc.co.uk', 'federalreserve.gov',
 )
 DNS_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix='summary-dns')
 DNS_CACHE = MemoryTTLCache(128)
@@ -271,7 +272,9 @@ class ArticleSummaryService:
     def request(self, item):
         if not (self.ai and self.ai.enabled) and item.get('summary_kind') in ('publisher_excerpt', 'article_metadata', 'article_extract') and useful_excerpt(item.get('summary', ''), item['headline']):
             return {'status': 'ok', 'summary': item['summary'], 'summary_kind': item['summary_kind'], 'source_url': item['url']}
-        key = hashlib.sha256(json.dumps([item['url'], item['headline'], item.get('published_at')], ensure_ascii=False).encode()).hexdigest()
+        # Publisher corrections invalidate briefs even when the URL/title stay unchanged.
+        key = hashlib.sha256(json.dumps([item['url'], item['headline'], item.get('published_at'),
+            item.get('updated_at'), item.get('summary'), item.get('summary_kind')], ensure_ascii=False).encode()).hexdigest()
         with self.lock:
             cached = self.cache.get(key)
             if cached is not None:
@@ -306,3 +309,4 @@ class ArticleSummaryService:
 
     def close(self):
         self.pool.shutdown(wait=True)
+

@@ -195,7 +195,7 @@ function renderQuotes(data) {
 }
 
 // Three visible-card requests at a time; the backend also bounds its shared queue.
-function articleFingerprint(item) { return item ? JSON.stringify([item.url, item.headline, item.published_at]) : ''; }
+function articleFingerprint(item) { return item ? JSON.stringify([item.url, item.headline, item.published_at, item.updated_at, item.summary, item.summary_kind]) : ''; }
 const articleItems = new Map();
 const articleResults = new Map();
 const articleQueued = new Set();
@@ -209,6 +209,10 @@ const articleObserver = typeof IntersectionObserver === "function" ? new Interse
 }, {rootMargin:"150px"}) : null;
 function paintArticleSummary(id, result) {
   const item = articleItems.get(id);
+  // Keep a useful publisher brief if an optional enrichment request fails.
+  if ((result.status !== 'ok' || !result.summary) && item && genuineSummary(item)) {
+    result = {status:'ok', summary:item.summary, summary_kind:item.summary_kind};
+  }
   for (const card of document.querySelectorAll('.news-card[data-needs-summary="true"]')) {
     if (card.dataset.articleId !== id) continue;
     const paragraph = card.querySelector('.story-summary');
@@ -216,7 +220,7 @@ function paintArticleSummary(id, result) {
     paragraph.textContent = result.status === 'ok' ? result.summary : 'Summary unavailable. Read the original article for details.';
     paragraph.setAttribute('aria-busy', 'false');
     provenance.textContent = result.status === 'ok' ?
-      (result.summary_kind === 'ai_summary' ? 'AI summary · verify with the source' : result.summary_kind === 'article_extract' ? 'Automatic summary · extracted from the article' : 'Publisher summary · article description') :
+      summaryProvenance(result.summary_kind) :
       'Article content could not be accessed or summarized';
     if (result.updated_at) provenance.title = 'Summary prepared ' + formatTime(result.updated_at, 'Asia/Kolkata', true);
     if (result.status === 'ok' && result.source_url && item) {
@@ -285,6 +289,11 @@ function watchArticleSummaries() {
 function genuineSummary(item) {
   return ["publisher_excerpt", "article_metadata", "article_extract"].includes(item.summary_kind) && !!item.summary;
 }
+function summaryProvenance(kind) {
+  return kind === 'ai_summary' ? 'AI summary · verify with the source' :
+    kind === 'article_extract' ? 'Brief extracted from original article' :
+    kind === 'article_metadata' ? 'Publisher summary · article description' : 'Publisher summary';
+}
 function storyCard(item, historical = false) {
     const card = element("article", "news-card");
     card.dataset.articleId = item.id;
@@ -300,9 +309,11 @@ function storyCard(item, historical = false) {
     meta.append(time);
     const title = element("h3");
     title.append(link(item.url, item.headline));
-    const text = genuineSummary(item) ? item.summary : "Preparing article summary…";
-    card.append(meta, title, element("p", "story-summary", text));
-    card.append(element("small", "summary-provenance", genuineSummary(item) ? "Publisher summary" : "Reading available article content"));
+    const text = genuineSummary(item) ? item.summary : "Reading original article for a short brief…";
+    const brief = element("p", "story-summary", text);
+    brief.setAttribute('aria-busy', genuineSummary(item) ? 'false' : 'true');
+    card.append(meta, title, brief);
+    card.append(element("small", "summary-provenance", genuineSummary(item) ? summaryProvenance(item.summary_kind) : "Reading available article content"));
     if (!genuineSummary(item) || document.body.dataset.articleAi === "true") card.dataset.needsSummary = "true";
     const arrow = element("span", "story-arrow", "↗"); arrow.setAttribute("aria-hidden", "true");
     card.append(arrow); return card;

@@ -73,6 +73,14 @@ class SafeFetchTests(unittest.TestCase):
         with patch('services.articles.socket.getaddrinfo',return_value=[(socket.AF_INET,socket.SOCK_STREAM,6,'',('93.184.216.34',443))]):
             self.assertEqual(validate_url(URL),URL)
 
+    def test_added_publishers_use_same_public_host_validation(self):
+        with patch('services.articles.socket.getaddrinfo',return_value=[(socket.AF_INET,socket.SOCK_STREAM,6,'',('93.184.216.34',443))]):
+            for host in ('www.axios.com', 'www.theguardian.com', 'www.bbc.com', 'www.bbc.co.uk', 'www.federalreserve.gov'):
+                with self.subTest(host=host):
+                    self.assertEqual(validate_url('https://'+host+'/article'), 'https://'+host+'/article')
+                    with self.assertRaises(ArticleUnavailable):
+                        validate_url('https://'+host+'.evil.com/article')
+
     def test_redirect_to_internal_address_is_not_followed(self):
         response=Mock(status_code=302,headers={'location':'http://169.254.169.254/latest/meta-data'})
         with patch('services.articles.socket.getaddrinfo',return_value=[(socket.AF_INET,socket.SOCK_STREAM,6,'',('93.184.216.34',443))]),patch('services.articles.BoundedSession') as session:
@@ -90,6 +98,20 @@ class SafeFetchTests(unittest.TestCase):
         finally:service.close()
 
 class QueueTests(unittest.TestCase):
+    def test_publisher_correction_invalidates_cached_brief(self):
+        service=ArticleSummaryService(max_workers=1)
+        try:
+            with patch.object(service,'_resolve',return_value=(HTML,URL)) as resolve:
+                service.request(ITEM)
+                service.pool.submit(lambda: None).result(timeout=3)
+                self.assertEqual(service.request(ITEM)['status'], 'ok')
+                changed={**ITEM,'updated_at':'2026-11-03T10:00:00Z'}
+                self.assertEqual(service.request(changed)['status'], 'pending')
+                service.pool.submit(lambda: None).result(timeout=3)
+                self.assertEqual(service.request(changed)['status'], 'ok')
+                self.assertEqual(resolve.call_count,2)
+        finally:service.close()
+
     def test_existing_publisher_excerpt_avoids_external_calls(self):
         service=ArticleSummaryService()
         try:
@@ -155,3 +177,4 @@ class SummaryApiTests(unittest.TestCase):
             response=self.client.get('/api/news/'+ITEM['id']+'/summary')
         self.assertEqual(response.status_code,200)
         self.assertEqual(response.json['summary'],DESCRIPTION)
+
