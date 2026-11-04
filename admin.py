@@ -152,30 +152,26 @@ def source_health():
 @admin.get('/api/telegram/source')
 def telegram_source():
     owner()
-    return jsonify(channel='news69k', can_change=False,
-                   dependency='The bot bridge must support a source action and channel-scoped post storage before a new source can be saved.')
+    value = bridge(current_app.config, 'telegram')
+    return jsonify(value.get('source', {'channel':'news69k','revision':0,'can_change':False}))
 
 
 @admin.post('/api/telegram/source-test')
 def test_telegram_source():
     csrf()
-    import re
-    from bs4 import BeautifulSoup
-    channel = body().get('channel', '')
-    if not isinstance(channel, str):
-        raise BadRequest('Enter a public channel username')
-    channel = channel.strip().lstrip('@')
-    if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{4,31}', channel):
-        raise BadRequest('Enter a public Telegram channel username, such as @news69k')
-    try:
-        raw = fetch_managed_feed('https://t.me/s/' + channel)
-        soup = BeautifulSoup(raw, 'html.parser')
-        posts = soup.select('.tgme_widget_message[data-post]')
-        if not any(p.get('data-post','').lower().startswith(channel.lower()+'/') for p in posts):
-            raise ValueError('No public posts')
-    except Exception:
-        return jsonify(ok=False, note='Could not verify public channel posts. Check the username and public access.'), 422
-    return jsonify(ok=True, channel=channel, note='Public posts found. Bot access and source-switch support must also be configured before saving.')
+    data = body()
+    return jsonify(bridge(current_app.config, 'telegram', method='POST',
+                          payload={'action':'source_test','channel':data.get('channel')}))
+
+
+@admin.post('/api/telegram/source')
+def save_telegram_source():
+    csrf()
+    data = body()
+    value = bridge(current_app.config, 'telegram', method='POST',
+                   payload={'action':'source','channel':data.get('channel'),'revision':data.get('revision')})
+    current_app.extensions['market_cache'].delete('telegram')
+    return jsonify(value)
 
 
 @admin.get('/api/backup')

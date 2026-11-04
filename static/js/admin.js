@@ -12,8 +12,28 @@ async function showFeedHealth(){
  }catch(error){$('check-all-feeds').disabled=false;notice(error.message,true);}
 }
 $('check-all-feeds').addEventListener('click',async()=>{const button=$('check-all-feeds');button.disabled=true;try{await api('sources/check',{method:'POST',body:'{}'});await showFeedHealth();}catch(error){button.disabled=false;notice(error.message,true);}});
-$('change-post-source').addEventListener('click',()=>{$('post-source-editor').hidden=!$('post-source-editor').hidden;});
+let postSourceRevision=0;
+function sourceInfo(source){
+ const available=source?.can_change===true;
+ postSourceRevision=source?.revision??0;
+ $('post-source-channel').value='@'+(source?.channel||'news69k');
+ $('save-post-source').disabled=!available;
+ $('test-post-source').disabled=!available;
+ $('post-source-result').textContent=available?'Current source: @'+source.channel+'. The bot must be an administrator of the new public channel. Existing website copies keep their source and timers.':'Source switching is unavailable until the bot bridge is updated.';
+}
+$('change-post-source').addEventListener('click',async()=>{
+ $('post-source-editor').hidden=!$('post-source-editor').hidden;
+ if(!$('post-source-editor').hidden)try{sourceInfo(await api('telegram/source'));}catch(error){$('post-source-result').textContent=error.message;$('save-post-source').disabled=true;}
+});
 $('test-post-source').addEventListener('click',async()=>{const button=$('test-post-source');button.disabled=true;try{const value=await api('telegram/source-test',{method:'POST',body:JSON.stringify({channel:$('post-source-channel').value})});$('post-source-result').textContent=value.note;}catch(error){$('post-source-result').textContent=error.message;}finally{button.disabled=false;}});
+$('save-post-source').addEventListener('click',async()=>{
+ const channel=$('post-source-channel').value.trim();
+ if(!window.confirm('Change future website imports to '+channel+'? Existing copies and expiry times are preserved.'))return;
+ const button=$('save-post-source');button.disabled=true;
+ try{const value=await api('telegram/source',{method:'POST',body:JSON.stringify({channel,revision:postSourceRevision})});sourceInfo(value.source);await loadTelegram();toast('Post source saved. Future imports use '+channel+'.');}
+ catch(error){$('post-source-result').textContent=error.message;}
+ finally{button.disabled=false;}
+});
 let config=null,csrfToken='',editId=null,selectedPolicy='privacy',telegram=null,policiesDraft={},dirty=false,busy=false,currentScreen='overview';
 function node(tag,cls,value){const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=String(value);return n;}
 function notice(message,error=false){$('admin-notice').textContent=message;$('admin-notice').style.color=error?'#ffaaaa':'';}
@@ -62,7 +82,7 @@ function renderPosts(id,items,review) {
   const page=postPages[id]=Math.min(pages,Math.max(1,postPages[id]||1));
   for(const post of items.slice((page-1)*10,page*10)) {
     const row=node('div','card');
-    row.append(node('strong','','#'+post.id+' · '+formatTime(post.published_at)),node('p','',post.text||'Media post'),node('p','note','Website expiry: '+(post.expires_at?formatTime(post.expires_at):'Auto-delete off')));
+    row.append(node('strong','','@'+(post.channel||(post.id.includes(':')?post.id.split(':')[0]:'news69k'))+' · #'+post.id.split(':').pop()+' · '+formatTime(post.published_at)),node('p','',post.text||'Media post'),node('p','note','Website expiry: '+(post.expires_at?formatTime(post.expires_at):'Auto-delete off')));
     async function change(button,payload) {
       button.disabled=true;
       try {await api('telegram',{method:'POST',body:JSON.stringify({...payload,id:post.id})});await loadTelegram();toast('Website post updated.');}

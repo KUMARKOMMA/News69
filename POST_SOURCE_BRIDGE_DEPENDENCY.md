@@ -1,13 +1,11 @@
-# Telegram post-source switching dependency
+# Telegram source switching release order
 
-The website now offers an owner-only Change post source panel and a CSRF-protected public-channel test. Saving is disabled because the deployed bot bridge does not support source changes. No channel, post or timer is changed by a test.
+Implemented in coordinated bot and News69 review branches. Deploy the bot bridge update first, then the website update. The website disables Save when the bridge does not advertise `source.can_change`.
 
-Coordinate these changes in the bot project (`telegram-bot-multi-user`, under `k69-telegram-bot/`):
+The authenticated `/bridge/news69/telegram` state now includes `source` (channel, chat_id, revision, can_change and audit). POST actions `source_test` and `source` verify the public channel, protected-content setting and bot administrator membership. Source saves require the current source revision and persist in the existing store under `news69:telegram:source:v1`.
 
-- `app/news69_admin.py`: add an authenticated source action/capability to the existing `/bridge/news69/telegram` contract, validate the channel and bot permissions, and record source changes durably with revision checks.
-- `app/channel_feed.py`: replace fixed-channel intake with the saved source; namespace post IDs by channel so switching channels cannot collide with retained copies, review records, deletions or timers. Preserve each existing copy's expiry and provenance.
-- Expose the selected channel and a `can_change_source` capability in the authenticated state. Include per-post source/channel identity in the public feed.
+Original news69k IDs remain numeric for backward compatibility. Other channels use `channel:message_id`. Existing copies, pending reviews, tombstones, moderation rules, pause state and expiry times are retained. Duplicate detection is scoped to each channel. The public feed includes per-copy source identity; the website renders each copy’s original channel.
 
-Then update website `services/telegram.py` and `static/js/app.js` (currently expecting and labelling `news69k`) to read that channel metadata, preserve moderation/expiry verification and correctly show mixed retained copies. Wire Save to the new action only after capability verification. The bot's current bridge accepts rules, retention, pause, delete, expiry, approve and reject actions; it rejects source changes.
+Only future updates from the saved channel are imported. This change does not fetch Telegram history, add bot permissions, send messages or modify original Telegram posts. Add the existing bot as administrator of the intended public channel before saving it.
 
-Owner sessions, origin checks, CSRF, authenticated bridge calls and public moderation separation must remain intact.
+Owner sessions, origin checks, CSRF and authenticated bridge requests remain required. No source is changed just by deploying this code; the default stays @news69k until the owner saves another channel.

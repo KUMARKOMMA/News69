@@ -779,7 +779,7 @@ function renderTelegramPosts() {
     const cards = telegramItems.slice((telegramPage-1)*10,telegramPage*10).map(post => {
       const card = element('article', 'news-card telegram-card');
       const meta = element('div', 'news-meta');
-      meta.append(element('span', 'tag', '@news69k'));
+      meta.append(element('span', 'tag', '@' + (post.channel || 'news69k')));
       const time = element('time', 'story-time', formatTime(post.published_at, 'Asia/Kolkata', true));
       if (post.published_at) time.dateTime = post.published_at;
       meta.append(time);
@@ -815,6 +815,12 @@ async function refreshTelegram(force = false) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.note || 'Telegram feed unavailable');
     if (!Array.isArray(data.items)) throw new Error('Invalid response');
+    if (typeof data.channel === 'string' && /^[a-z][a-z0-9_]{4,31}$/.test(data.channel)) {
+      const heading = $('telegram-channel-name'), join = $('telegram-channel-link'), description = $('telegram-channel-description');
+      if (heading) heading.textContent = '@' + data.channel;
+      if (join) join.href = 'https://t.me/' + data.channel;
+      if (description) description.textContent = 'New posts come from @' + data.channel + '. Retained copies show their original channel and follow the owner’s auto-delete settings.';
+    }
     telegramItems = data.items;
     telegramNote = data.note || '';
     renderTelegramPosts();
