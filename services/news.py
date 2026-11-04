@@ -6,8 +6,9 @@ import hashlib
 from html import unescape
 import logging
 import re
+from time import monotonic
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from threading import Thread
+from threading import Thread, Lock
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
@@ -191,6 +192,9 @@ class NewsService(CachedService):
     def __init__(self, cache, ttl=300, timeout=8, feeds=None):
         super().__init__(cache, "news", ttl)
         self.archive = None
+        self.feed_failures = {}
+        self.feed_documents = {}
+        self.documents_lock = Lock()
         self.timeout, self.feeds = timeout, feeds if feeds is not None else get_feeds()
 
     def fast_snapshot(self, force=False):
@@ -223,34 +227,71 @@ class NewsService(CachedService):
                               {'items': [], 'sources': [], 'updated_at': None,
                                'status': 'loading', 'refreshing': True})
 
+    def read_feed(self, feed):
+        key = (feed.id, feed.url)
+        with self.documents_lock:
+            prior = self.feed_documents.get(key, {})
+        headers = {}
+        if prior.get('etag'): headers['If-None-Match'] = prior['etag']
+        if prior.get('modified'): headers['If-Modified-Since'] = prior['modified']
+        response = (fetch_managed_feed if feed.managed else fetch)(feed.url, timeout=self.timeout,
+                    headers=headers, return_response=True)
+        if isinstance(response, bytes):
+            return parse_feed(response, feed)
+        if response['status'] == 304:
+            if not prior.get('body'): raise ValueError('Feed returned 304 without a cached document')
+            return parse_feed(prior['body'], feed)
+        items = parse_feed(response['body'], feed)
+        # Bound retained XML across all sources to 12 MB.
+        if len(response['body']) <= 1024*1024:
+            with self.documents_lock:
+                self.feed_documents[key] = response
+                while sum(len(v.get('body',b'')) for v in self.feed_documents.values()) > 12*1024*1024 or len(self.feed_documents)>80:
+                    self.feed_documents.pop(next(iter(self.feed_documents)))
+        return items
+
     def load(self, old, publish=None):
         def one(feed):
             checked = now_iso()
             if not feed.enabled:
                 return [], {"id": feed.id, "name": feed.name, "status": "disabled",
                             "note": "Disabled by owner", "checked_at": checked}
+            retry_key = (feed.id, feed.url, feed.fallback_url)
+            failures, retry_at = self.feed_failures.get(retry_key, (0, 0))
+            waiting = monotonic() < retry_at
             try:
+                if waiting:
+                    raise RuntimeError('Feed is waiting for its retry window')
                 if not safe_url(feed.url):
                     raise ValueError("Invalid configured feed URL")
                 selected = feed
                 try:
-                    items = parse_feed((fetch_managed_feed if feed.managed else fetch)(feed.url, timeout=self.timeout), feed)
+                    items = self.read_feed(feed)
                 except Exception as direct_error:
                     if not feed.fallback_url:
                         raise
                     log.warning("Direct RSS unavailable: %s (%s); using labelled aggregator", feed.id, type(direct_error).__name__)
                     selected = replace(feed, url=feed.fallback_url, via_google=True,
                                        name=feed.name + " (via Google News)")
-                    items = parse_feed((fetch_managed_feed if selected.managed else fetch)(selected.url, timeout=self.timeout), selected)
+                    items = self.read_feed(selected)
                 items = deduplicate(items)
+                self.feed_failures.pop(retry_key, None)
                 if self.archive is not None:
                     try:self.archive.submit(items)
                     except Exception:log.warning('Archive queue unavailable; live feed continues')
                 return items, {"id": feed.id, "name": selected.name, "status": "ok",
                                "delivery": "google_news" if selected.via_google else "direct",
                                "note": "Publisher-checked headlines; Google News links to original articles" if selected.via_google else "",
-                               "count": len(items), "checked_at": checked, "last_success_at": checked}
+                               "count": len(items), "checked_at": checked, "last_success_at": checked,
+                               "newest_story_at": max((story_timestamp(x) for x in items), default='') or None,
+                               "consecutive_failures": 0, "retry_after_seconds": 0}
             except Exception as error:
+                if monotonic() >= retry_at:
+                    failures += 1
+                    retry_at = monotonic() + min(1800, 30 * 2 ** min(failures-1, 6))
+                    self.feed_failures[retry_key] = (failures, retry_at)
+                    if len(self.feed_failures) > 100:
+                        self.feed_failures.pop(next(iter(self.feed_failures)))
                 log.warning("RSS source unavailable: %s (%s)", feed.id, type(error).__name__)
                 prior_status = next((s for s in (old or {}).get("sources", []) if s["id"] == feed.id), {})
                 last_success = prior_status.get("last_success_at")
@@ -260,7 +301,11 @@ class NewsService(CachedService):
                                 if item["source_id"] == feed.id]
                 return retained, {"id": feed.id, "name": feed.name, "status": "unavailable",
                                   "note": "Source unavailable" + (" · showing cached headlines" if retained else ""),
-                                  "checked_at": checked, "last_success_at": last_success}
+                                  "checked_at": prior_status.get('checked_at') if waiting else checked, "last_success_at": last_success,
+                                  "newest_story_at": prior_status.get('newest_story_at'),
+                                  "consecutive_failures": failures,
+                                  "retry_after_seconds": max(0, int(retry_at-monotonic())),
+                                  "failure_reason": prior_status.get('failure_reason', 'Source unavailable') if waiting else type(error).__name__}
 
         def combine(results, partial=False):
             items = [item for batch, _ in results for item in batch]
@@ -307,4 +352,5 @@ class NewsService(CachedService):
         items = [x for x in items if x['source_id'] == source] if source != 'all' else combined
         return {**result, "items": [{k: v for k, v in item.items() if not k.startswith("_")} for item in items[:limit]], "total": len(items), "limit": limit,
                 "source": source, "source_counts": counts, "source_latest": source_latest}
+
 

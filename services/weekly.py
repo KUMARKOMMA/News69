@@ -117,7 +117,7 @@ class WeeklyService(CachedService):
                 return [], {"name": region + " weekly headlines", "status": "unavailable", "checked_at": now_iso()}
 
         with ThreadPoolExecutor(max_workers=6) as pool:
-            jobs = [pool.submit(market, i) for i in INSTRUMENTS]
+            jobs = [pool.submit(market, i) for i in INSTRUMENTS if i.id != 'giftnifty']
             news_jobs = [pool.submit(headlines, region) for region in TOPICS]
             markets = [job.result() for job in jobs]
             news_results = [job.result() for job in news_jobs]
@@ -136,3 +136,4 @@ class WeeklyService(CachedService):
                 "sources": [{"name": "Yahoo Finance weekly closing prices", "status": "ok" if market_good == len(markets) else "degraded"}, *sources],
                 "updated_at": now_iso() if market_good or any(x["status"] == "ok" for x in sources) else (old or {}).get("updated_at"),
                 "methodology": "Previous completed Mon–Sun. News timestamps use Asia/Kolkata. Price changes compare the last available close before Monday to the last available close within that week, in each market's local calendar. Futures may be affected by contract rolls. Headlines are selected by market keywords; co-occurrence is not proof of causation."}
+

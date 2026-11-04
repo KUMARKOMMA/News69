@@ -46,9 +46,13 @@ class BoundedSession(requests.Session):
             raise
 
 
-def fetch(url, *, timeout=8, method="GET", **kwargs):
+def fetch(url, *, timeout=8, method="GET", return_response=False, **kwargs):
     """Return bounded response bytes; callers parse and handle provider failures."""
     with BoundedSession(timeout) as session:
         response = session.request(method, url, **kwargs)
         response.raise_for_status()
+        if return_response:
+            return {'body': response.content, 'status': response.status_code,
+                    'etag': response.headers.get('ETag'), 'modified': response.headers.get('Last-Modified')}
         return response.content
+

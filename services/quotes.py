@@ -4,12 +4,15 @@ from concurrent.futures import ThreadPoolExecutor
 
 from providers.base import BANK_NIFTY, INSTRUMENTS
 from services.common import CachedService, now_iso, recent
+from providers.nseix_provider import NSEIXProvider
 
 
 class QuotesService(CachedService):
     def __init__(self, cache, provider, ttl=60, fyers=None):
         super().__init__(cache, "quotes", ttl)
         self.provider, self.fyers = provider, fyers
+        timeout = getattr(provider, 'timeout', 8)
+        self.nseix = NSEIXProvider(timeout if isinstance(timeout, (int,float)) else 8)
         self.instruments = INSTRUMENTS + ([BANK_NIFTY] if fyers else [])
 
     def load(self, old):
@@ -17,6 +20,8 @@ class QuotesService(CachedService):
 
         def one(instrument):
             provider = self.fyers if self.fyers and instrument.region == "India" else self.provider
+            if instrument.id == 'giftnifty':
+                provider = self.nseix
             try:
                 return provider.quote(instrument)
             except Exception:
@@ -39,3 +44,4 @@ class QuotesService(CachedService):
             "sources": [{"name": name, "status": "ok" if all(q["status"] == "ok" for q in quotes if q["provider"] == name)
                          else "degraded"} for name in sorted({q["provider"] for q in quotes})],
         }
+

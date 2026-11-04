@@ -105,6 +105,10 @@ class NewsTests(unittest.TestCase):
 
 
 class QuoteTests(unittest.TestCase):
+    def setUp(self):
+        external=patch("providers.nseix_provider.fetch", side_effect=OSError("Offline test"))
+        external.start();self.addCleanup(external.stop)
+
     @patch("providers.yfinance_provider.yf.Ticker")
     def test_datetime_metadata_and_change(self, ticker):
         current = datetime.now(timezone.utc)
@@ -153,7 +157,7 @@ class QuoteTests(unittest.TestCase):
         service = QuotesService(cache, provider, ttl=1)
         first = service.snapshot()
         self.assertEqual(first["status"], "degraded")
-        self.assertEqual(len(first["quotes"]), 16)
+        self.assertEqual(len(first["quotes"]), 19)
         clock[0] = 2
         provider.quote.side_effect = OSError()
         second = service.snapshot()
@@ -264,3 +268,4 @@ class ApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

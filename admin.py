@@ -134,6 +134,46 @@ def status():
                    settings_revision=current_app.extensions['site_settings'].value['revision'])
 
 
+@admin.post('/api/sources/check')
+def check_sources():
+    csrf()
+    news = current_app.extensions['market_services']['news']
+    return jsonify(news.fast_snapshot(force=True)), 202
+
+
+@admin.get('/api/sources/health')
+def source_health():
+    owner()
+    news = current_app.extensions['market_services']['news']
+    payload = news.cache.get(news.key, allow_stale=True) or {}
+    return jsonify(sources=payload.get('sources', []), refreshing=bool(payload.get('refreshing')))
+
+
+@admin.get('/api/telegram/source')
+def telegram_source():
+    owner()
+    value = bridge(current_app.config, 'telegram')
+    return jsonify(value.get('source', {'channel':'news69k','revision':0,'can_change':False}))
+
+
+@admin.post('/api/telegram/source-test')
+def test_telegram_source():
+    csrf()
+    data = body()
+    return jsonify(bridge(current_app.config, 'telegram', method='POST',
+                          payload={'action':'source_test','channel':data.get('channel')}))
+
+
+@admin.post('/api/telegram/source')
+def save_telegram_source():
+    csrf()
+    data = body()
+    value = bridge(current_app.config, 'telegram', method='POST',
+                   payload={'action':'source','channel':data.get('channel'),'revision':data.get('revision')})
+    current_app.extensions['market_cache'].delete('telegram')
+    return jsonify(value)
+
+
 @admin.get('/api/backup')
 def backup():
     owner();value=composed(bridge(current_app.config,'state'))
@@ -151,3 +191,4 @@ def init_admin(app):
     app.extensions['admin_login_limit']=[]
     app.extensions['admin_sessions']={}
     app.register_blueprint(admin)
+

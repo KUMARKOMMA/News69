@@ -51,6 +51,7 @@ function relativeTime(value) {
 function priceText(quote) {
   if (!Number.isFinite(quote.price)) return "—";
   const options = { maximumFractionDigits: 2, minimumFractionDigits: 2 };
+  if (quote.id === 'naturalgas') options.maximumFractionDigits = options.minimumFractionDigits = 3;
   if (quote.unit !== "points" && quote.kind === "asset") {
     options.style = "currency"; options.currency = quote.currency;
   }
@@ -188,6 +189,7 @@ function renderQuotes(data) {
       time.title = (quote.delay_note || quote.error || "") +
         (quote.session_close ? " · Session close: " + formatTime(quote.session_close, quote.timezone, true) : "");
       card.append(time);
+      if (quote.id === 'giftnifty') card.append(element('div', 'quote-time', 'NSE IX · futures · may be delayed' + (quote.contract_expiry ? ' · expiry ' + quote.contract_expiry : '')));
       if (quote.session_close) card.append(element("div", "quote-time", "Close " + formatTime(quote.session_close, quote.timezone)));
       if (Number.isFinite(quote.session_low) && Number.isFinite(quote.session_high)) {
         card.append(element("div", "quote-time", "Session range " + priceText({...quote, price:quote.session_low}) + " – " + priceText({...quote, price:quote.session_high})));
@@ -777,7 +779,7 @@ function renderTelegramPosts() {
     const cards = telegramItems.slice((telegramPage-1)*10,telegramPage*10).map(post => {
       const card = element('article', 'news-card telegram-card');
       const meta = element('div', 'news-meta');
-      meta.append(element('span', 'tag', '@news69k'));
+      meta.append(element('span', 'tag', '@' + (post.channel || 'news69k')));
       const time = element('time', 'story-time', formatTime(post.published_at, 'Asia/Kolkata', true));
       if (post.published_at) time.dateTime = post.published_at;
       meta.append(time);
@@ -813,6 +815,12 @@ async function refreshTelegram(force = false) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.note || 'Telegram feed unavailable');
     if (!Array.isArray(data.items)) throw new Error('Invalid response');
+    if (typeof data.channel === 'string' && /^[a-z][a-z0-9_]{4,31}$/.test(data.channel)) {
+      const heading = $('telegram-channel-name'), join = $('telegram-channel-link'), description = $('telegram-channel-description');
+      if (heading) heading.textContent = '@' + data.channel;
+      if (join) join.href = 'https://t.me/' + data.channel;
+      if (description) description.textContent = 'New posts come from @' + data.channel + '. Retained copies show their original channel and follow the owner’s auto-delete settings.';
+    }
     telegramItems = data.items;
     telegramNote = data.note || '';
     renderTelegramPosts();

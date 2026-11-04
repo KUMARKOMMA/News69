@@ -1,6 +1,7 @@
 """Read the public channel feed captured by the existing bot; no Telegram credentials."""
 import logging
 import json
+import re
 from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 from services.common import CachedService, now_iso
@@ -73,22 +74,29 @@ class TelegramService(CachedService):
     def load(self, old):
         try:
             payload = json.loads(fetch('https://telegram-bot-multi-user.onrender.com/public/news69-channel', timeout=self.timeout))
-            if payload.get('channel') != CHANNEL or payload.get('status') != 'ok' or not isinstance(payload.get('items'), list):
+            channel = payload.get('channel', '')
+            if not isinstance(channel,str) or not re.fullmatch(r'[a-z][a-z0-9_]{4,31}',channel) or payload.get('status') != 'ok' or not isinstance(payload.get('items'), list):
                 raise ValueError('Bot channel feed unavailable')
             items = []
             for post in payload['items'][:50]:
                 ident = str(post.get('id', ''))
-                if not ident.isdigit():
+                source = post.get('channel') or (CHANNEL if ':' not in ident else ident.split(':')[0])
+                number = str(post.get('message_id') or ident.split(':')[-1])
+                if not isinstance(source,str) or not re.fullmatch(r'[a-z][a-z0-9_]{4,31}',source) or not re.fullmatch(r'[1-9][0-9]{0,11}',number):
                     continue
-                items.append({'id': ident, 'text': str(post.get('text') or '')[:6000],
-                              'url': CHANNEL_URL + '/' + ident, 'published_at': post.get('published_at'),
+                expected = number if source == CHANNEL else source+':'+number
+                if ident != expected:
+                    continue
+                items.append({'id': ident, 'channel':source, 'message_id':number, 'text': str(post.get('text') or '')[:6000],
+                              'url': 'https://t.me/' + source + '/' + number, 'published_at': post.get('published_at'),
                               'edited_at': post.get('edited_at'), 'expires_at': post.get('expires_at'), 'has_media': bool(post.get('has_media'))})
-            return {'status': 'ok', 'items': items, 'channel': CHANNEL,
-                    'channel_url': CHANNEL_URL, 'updated_at': now_iso(), 'paused': bool(payload.get('paused')),
+            return {'status': 'ok', 'items': items, 'channel': channel,
+                    'channel_url': 'https://t.me/'+channel, 'updated_at': now_iso(), 'paused': bool(payload.get('paused')),
                     'note': 'Incoming Telegram posts are paused by the owner.' if payload.get('paused') else ('' if items else 'Waiting for new channel posts from the connected bot.')}
         except Exception as error:
             log.warning('Telegram bot feed unavailable (%s)', type(error).__name__)
             return {'status': 'unavailable', 'items': [], 'channel': CHANNEL,
                     'channel_url': CHANNEL_URL, 'updated_at': None,
                     'note': 'Could not verify the current posts. Cached posts are hidden because they may have been deleted. Please retry.'}
+
 
