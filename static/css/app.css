@@ -1,4 +1,5 @@
 /* Mobile-first dashboard, system theme by default, no external font dependency. */
+.whatsapp-share{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:linear-gradient(135deg,#128c4a,#086b37);color:#fff;border:1px solid #47c88080;border-radius:20px;padding:7px 13px;min-height:34px;font-size:12px;font-weight:500;white-space:nowrap;box-shadow:0 3px 12px #0003}.whatsapp-share:hover{background:#106832}.header-tools{flex-wrap:wrap}@media(pointer:coarse){.whatsapp-share{min-height:44px}}
 :root{color-scheme:light;--bg:#f4f5f1;--panel:#fff;--text:#182c2a;--muted:#657571;--border:#dce2dd;--accent:#195c4d;--accent-soft:#e5f0e9;--green:#18724e;--red:#ba3f42;--amber:#8a6517;--shadow:0 3px 16px #182c2a04;--skeleton:#e8ece7}
 :root[data-theme=dark]{color-scheme:dark;--bg:#111a1a;--panel:#192423;--text:#e7efea;--muted:#a0b2aa;--border:#30403b;--accent:#afdbb8;--accent-soft:#253d32;--green:#83d3a6;--red:#f18e8b;--amber:#e5c47a;--shadow:none;--skeleton:#2a3732}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#111a1a;--panel:#192423;--text:#e7efea;--muted:#a0b2aa;--border:#30403b;--accent:#afdbb8;--accent-soft:#253d32;--green:#83d3a6;--red:#f18e8b;--amber:#e5c47a;--shadow:none;--skeleton:#2a3732}}
@@ -69,3 +70,4 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 .source-tab-label{display:flex;align-items:center;gap:7px}.source-tab-time{font-size:9px;font-weight:400;color:var(--muted)}
 .source-tab-newest{font-size:8px;letter-spacing:.5px;text-transform:uppercase;color:var(--accent);border:1px solid var(--border);padding:1px 4px;border-radius:4px}
 .news-source-tabs #source-all{border-right:1px solid var(--border)}
+
