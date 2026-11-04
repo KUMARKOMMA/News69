@@ -9,7 +9,7 @@ function setup(saved, blocked=false){
  localStorage:{getItem(){if(blocked)throw Error();return stored;},setItem(k,v){stored=v;}},
  IntersectionObserver:class{constructor(cb){callback=cb;}observe(){}unobserve(){}},
  MutationObserver:class{constructor(cb){mutation=cb;}observe(){}},
- setTimeout:f=>{pending.set(++serial,f);return serial;},clearTimeout:id=>pending.delete(id)});
+ setTimeout:(f,delay)=>{assert.equal(delay,5000);pending.set(++serial,f);return serial;},clearTimeout:id=>pending.delete(id)});
  return {card,document,get badge(){return badge;},get stored(){return stored;},visible:r=>callback([{target:card,isIntersecting:r>0,intersectionRatio:r}]),tick:()=>{for(const f of [...pending.values()])f();pending.clear();},scan:()=>mutation()};
 }
 let x=setup(null);assert.equal(x.badge.textContent,'NEW');x.visible(.2);x.tick();assert.ok(x.badge);

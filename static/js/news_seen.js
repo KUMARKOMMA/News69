@@ -1,4 +1,4 @@
-/* Browser-local seen status; a half-visible card for one second counts as seen. */
+/* Browser-local seen status; a half-visible card for five seconds counts as seen. */
 (() => {
   'use strict';
   const list = document.getElementById('news-list');
@@ -31,7 +31,7 @@
     for (const entry of entries) {
       cancel(entry.target);
       if (!document.hidden && entry.isIntersecting && entry.intersectionRatio >= 0.5 && !seen[entry.target.dataset.articleId]) {
-        timers.set(entry.target, setTimeout(() => mark(entry.target),1000));
+        timers.set(entry.target, setTimeout(() => mark(entry.target),5000));
       }
     }
   }, {threshold:0.5});
