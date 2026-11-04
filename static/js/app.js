@@ -623,8 +623,26 @@ document.addEventListener("keydown", event => {
 window.addEventListener("online", refreshAll);
 window.addEventListener("offline", updateConnection);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+let newsVersionPending = false;
+async function checkNewsVersion() {
+  if (document.hidden || !navigator.onLine || $('panel-news').hidden || historyView ||
+      newsVersionPending || state.requests.news) return;
+  newsVersionPending = true;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch('/api/news/version', {signal: controller.signal, cache:'no-store'});
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!document.hidden && !historyView && !$('panel-news').hidden &&
+        data.version && data.version !== state.news?.cache?.updated_at) await refreshNews();
+  } catch { /* Keep the normal refresh timer and existing headlines on failure. */ }
+  finally { clearTimeout(timer); newsVersionPending = false; }
+}
+
 function poll() {
   if (document.hidden || !navigator.onLine) return;
+  checkNewsVersion();
   if ((!$('panel-markets').hidden || !$('panel-assets').hidden) && Date.now() - (state.lastPoll.quotes || 0) >= QUOTE_INTERVAL) refreshQuotes();
   if (Date.now() - (state.lastPoll.news || 0) >= NEWS_INTERVAL) refreshNews();
   if (!$('panel-horizon').hidden && Date.now() - (state.lastPoll.events || 0) >= 3600000) refreshEvents();
@@ -665,6 +683,7 @@ function activateTab(button) {
   }
   watchArticleSummaries();
   if (button.id === 'tab-telegram') refreshTelegram(true);
+  if (button.id === 'tab-news') checkNewsVersion();
   if (['tab-markets','tab-assets'].includes(button.id) && (!state.quotes || Date.now() - (state.lastPoll.quotes || 0) >= QUOTE_INTERVAL)) refreshQuotes();
   if (button.id === 'tab-horizon' && (!state.events || Date.now() - (state.lastPoll.events || 0) >= 3600000)) refreshEvents();
   if (button.id === 'tab-weekly' && (!state.weekly || Date.now() - (state.lastPoll.weekly || 0) >= 3600000)) refreshWeekly();
@@ -840,6 +859,8 @@ function updateRefreshCountdown() {
 }
 setInterval(updateRefreshCountdown, 1000);
 document.addEventListener('visibilitychange', updateRefreshCountdown);
+document.addEventListener('visibilitychange', checkNewsVersion);
+window.addEventListener('online', checkNewsVersion);
 window.addEventListener('online', updateRefreshCountdown);
 window.addEventListener('offline', updateRefreshCountdown);
 
@@ -917,4 +938,5 @@ $('history-search').addEventListener('input',()=>{clearTimeout(historySearchTime
 $('refresh-history').addEventListener('click',()=>loadHistory());for(const [id,step] of [['history-previous',-1],['history-next',1]])$(id).addEventListener('click',async()=>{await loadHistory(historyPage+step,true);$('history-count').scrollIntoView({block:'start'});});
 $('source-history').addEventListener('click',showNewsHistory);
 $('history-reset').addEventListener('click',()=>{clearTimeout(historySearchTimer);historyRange('week');$('history-source').value='all';$('history-region').value='All';$('history-search').value='';loadHistory();});
+
 
