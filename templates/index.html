@@ -8,7 +8,7 @@
   <title>{{ site.name }}</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='concurrent-reads-1') }}">
-  <script src="{{ url_for('static', filename='js/app.js', v='concurrent-reads-1') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='news-update-check-1') }}" defer></script>
 {% include 'partials/analytics-head.html' %}</head>
 <body data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
   <a class="skip-link" href="#news-section">Skip to headlines</a>
@@ -148,4 +148,5 @@
   <noscript><p class="notice">JavaScript is required to load quotes, headlines and the event calendar.</p></noscript>
 {% include 'partials/analytics-controls.html' %}</body>
 </html>
+
 

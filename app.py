@@ -61,6 +61,13 @@ def quotes():
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
+@api.get('/news/version')
+def news_version():
+    """Cheap change detection for open dashboards; never fetch publishers."""
+    metadata = current_app.extensions['market_cache'].inspect('news')
+    return jsonify(version=metadata['updated_at'])
+
+
 @api.get('/news')
 def news():
     regions = {r.lower(): r for r in (*REGIONS, 'All')}
@@ -248,4 +255,5 @@ def create_app(test_config: Mapping | None = None) -> Flask:
 if __name__ == '__main__':
     application = create_app()
     application.run(host=application.config['HOST'], port=application.config['PORT'], debug=False)
+
 
