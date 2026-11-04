@@ -1,11 +1,12 @@
 """Single Flask application with web/API blueprints and isolated service state."""
 
 import logging
+from threading import BoundedSemaphore
 import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from collections.abc import Mapping
-from flask import Blueprint, Flask, current_app, jsonify, render_template, request
+from flask import Blueprint, Flask, current_app, jsonify, render_template, request, g
 from werkzeug.exceptions import BadRequest, HTTPException
 from config import load_config
 from providers.fyers_provider import FyersProvider
@@ -56,7 +57,7 @@ def legal_page(page):
 
 @api.get('/quotes')
 def quotes():
-    result = service('quotes').snapshot()
+    result = current_app.extensions['background_reads'].snapshot('quotes')
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
@@ -111,19 +112,21 @@ def article_summary(article_id):
 
 @api.get('/events')
 def events():
-    result = service('events').snapshot()
+    result = current_app.extensions['background_reads'].snapshot('events')
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
 @api.get('/summary')
 def summary():
-    result = service('summary').snapshot()
+    if not current_app.config['GEMINI_ENABLED']:
+        return jsonify(status='disabled', text=None)
+    result = current_app.extensions['background_reads'].snapshot('summary')
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
 @api.get('/weekly')
 def weekly():
-    result = service('weekly').snapshot()
+    result = current_app.extensions['background_reads'].snapshot('weekly')
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
@@ -140,6 +143,7 @@ def health():
     unhealthy = any(s['status'] in ('degraded', 'unavailable') for s in states.values())
     return jsonify(status='degraded' if unhealthy else 'ok', phase=7, timestamp=now_iso(),
                    display_timezone='Asia/Kolkata', providers=states,
+                   background= current_app.extensions['background_reads'].status(),
                    cache={'backend': 'memory', 'scope': 'process',
                           **{name: cache.inspect(name) for name in states}})
 
@@ -171,12 +175,29 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         'telegram': TelegramService(cache, timeout),
         'article_summaries': ArticleSummaryService(timeout, ai=ArticleAI(app.config)),
     }
+    from services.background import BackgroundReads
+    app.extensions['background_reads'] = BackgroundReads(app.extensions['market_services'])
     app.register_blueprint(web)
     app.register_blueprint(api)
     app.extensions['site_settings'] = SettingsService(app)
     init_admin(app)
     app.extensions['scheduled_news'] = ScheduledNewsRefresh(app)
     app.register_blueprint(tasks)
+
+    request_slots = BoundedSemaphore(8)
+
+    @app.before_request
+    def admit_request():
+        # Leave WSGI threads available for health checks, static assets and login.
+        if request.path.startswith('/api/') and request.path != '/api/health':
+            if not request_slots.acquire(blocking=False):
+                return jsonify(error={'message': 'Server busy; retry shortly'}), 429, {'Retry-After': '3'}
+            g.market_slot = True
+
+    @app.teardown_request
+    def release_request(error=None):
+        if g.pop('market_slot', False):
+            request_slots.release()
 
     @app.before_request
     def settings_sync():

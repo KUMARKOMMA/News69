@@ -94,8 +94,20 @@ async function requestData(name, path, render, timeout = 90000, replace = false)
   const timer = setTimeout(() => controller.abort(), timeout);
   const promise = (async () => {
     try {
-      const response = await fetch(path, { signal: controller.signal, cache: "no-store" });
-      const data = await response.json();
+      let response, data;
+      do {
+        response = await fetch(path, { signal: controller.signal, cache: "no-store" });
+        data = await response.json();
+        if (data.status !== 'pending') break;
+        const notice = $(name + '-notice');
+        if (notice) notice.textContent = data.note || 'Loading latest data…';
+        await new Promise((resolve, reject) => {
+          const stop = () => { clearTimeout(wait); reject(new Error('Request cancelled')); };
+          const wait = setTimeout(() => { controller.signal.removeEventListener('abort', stop); resolve(); }, 2000);
+          controller.signal.addEventListener('abort', stop, {once:true});
+          if (controller.signal.aborted) stop();
+        });
+      } while (!controller.signal.aborted);
       if (!response.ok && !(response.status === 503 && data.status === "unavailable")) {
         throw new Error("Request failed");
       }
@@ -103,6 +115,9 @@ async function requestData(name, path, render, timeout = 90000, replace = false)
       state.lastPoll[name] = Date.now();
       state.failures[name] = false;
       render(data);
+      if (data.refreshing && ['quotes','events','weekly','summary'].includes(name)) {
+        setTimeout(() => { if (sequence === state.sequences[name] && !document.hidden) requestData(name, path, render, timeout); }, 3000);
+      }
     } catch (error) {
       if (sequence !== state.sequences[name]) return;
       state.lastPoll[name] = Date.now();
