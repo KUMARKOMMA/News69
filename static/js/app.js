@@ -51,6 +51,7 @@ function relativeTime(value) {
 function priceText(quote) {
   if (!Number.isFinite(quote.price)) return "—";
   const options = { maximumFractionDigits: 2, minimumFractionDigits: 2 };
+  if (quote.id === 'naturalgas') options.maximumFractionDigits = options.minimumFractionDigits = 3;
   if (quote.unit !== "points" && quote.kind === "asset") {
     options.style = "currency"; options.currency = quote.currency;
   }
@@ -188,6 +189,7 @@ function renderQuotes(data) {
       time.title = (quote.delay_note || quote.error || "") +
         (quote.session_close ? " · Session close: " + formatTime(quote.session_close, quote.timezone, true) : "");
       card.append(time);
+      if (quote.id === 'giftnifty') card.append(element('div', 'quote-time', 'NSE IX · futures · may be delayed' + (quote.contract_expiry ? ' · expiry ' + quote.contract_expiry : '')));
       if (quote.session_close) card.append(element("div", "quote-time", "Close " + formatTime(quote.session_close, quote.timezone)));
       if (Number.isFinite(quote.session_low) && Number.isFinite(quote.session_high)) {
         card.append(element("div", "quote-time", "Session range " + priceText({...quote, price:quote.session_low}) + " – " + priceText({...quote, price:quote.session_high})));

@@ -1,6 +1,19 @@
 /* Authenticated owner controls. All content is rendered through textContent. */
 'use strict';
 const $=id=>document.getElementById(id);
+let feedCheckTimer;
+async function showFeedHealth(){
+ try{
+  const value=await api('sources/health');const host=$('feed-health');host.replaceChildren();
+  for(const source of value.sources){const row=node('p','');row.textContent=source.name+' · '+source.status+' · checked '+formatTime(source.checked_at)+' · last success '+formatTime(source.last_success_at)+' · newest story '+formatTime(source.newest_story_at)+(source.retry_after_seconds?' · retry in '+source.retry_after_seconds+'s':'')+(source.failure_reason?' · '+source.failure_reason:'');host.append(row);}
+  if(!value.sources.length)host.textContent=value.refreshing?'Checking feeds…':'No feed check results yet.';
+  clearTimeout(feedCheckTimer);if(value.refreshing)feedCheckTimer=setTimeout(showFeedHealth,2000);
+  else $('check-all-feeds').disabled=false;
+ }catch(error){$('check-all-feeds').disabled=false;notice(error.message,true);}
+}
+$('check-all-feeds').addEventListener('click',async()=>{const button=$('check-all-feeds');button.disabled=true;try{await api('sources/check',{method:'POST',body:'{}'});await showFeedHealth();}catch(error){button.disabled=false;notice(error.message,true);}});
+$('change-post-source').addEventListener('click',()=>{$('post-source-editor').hidden=!$('post-source-editor').hidden;});
+$('test-post-source').addEventListener('click',async()=>{const button=$('test-post-source');button.disabled=true;try{const value=await api('telegram/source-test',{method:'POST',body:JSON.stringify({channel:$('post-source-channel').value})});$('post-source-result').textContent=value.note;}catch(error){$('post-source-result').textContent=error.message;}finally{button.disabled=false;}});
 let config=null,csrfToken='',editId=null,selectedPolicy='privacy',telegram=null,policiesDraft={},dirty=false,busy=false,currentScreen='overview';
 function node(tag,cls,value){const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=String(value);return n;}
 function notice(message,error=false){$('admin-notice').textContent=message;$('admin-notice').style.color=error?'#ffaaaa':'';}
@@ -92,4 +105,5 @@ $('restore-backup').addEventListener('change',async()=>{const file=$('restore-ba
 $('reset-all').addEventListener('click',async()=>{if(!confirmDiscard())return;try{await load();}catch(error){notice(error.message,true);}});$('logout').addEventListener('click',async()=>{try{await api('logout',{method:'POST',body:'{}'});showLogin('Signed out.');config=null;csrfToken='';}catch(error){notice(error.message,true);}});
 document.querySelectorAll('[data-screen]').forEach(button=>button.addEventListener('click',()=>screen(button.dataset.screen)));document.querySelectorAll('[data-go]').forEach(button=>button.addEventListener('click',()=>screen(button.dataset.go)));window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 (async()=>{try{const params=new URLSearchParams(location.hash.slice(1));const ticket=params.get('ticket');if(ticket){window.history.replaceState(null,'',location.pathname);$('login-message').textContent='Verifying owner sign-in…';await api('session',{method:'POST',body:JSON.stringify({ticket})});}await load();}catch(error){showLogin(error.message);}})();
+
 

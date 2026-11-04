@@ -134,6 +134,50 @@ def status():
                    settings_revision=current_app.extensions['site_settings'].value['revision'])
 
 
+@admin.post('/api/sources/check')
+def check_sources():
+    csrf()
+    news = current_app.extensions['market_services']['news']
+    return jsonify(news.fast_snapshot(force=True)), 202
+
+
+@admin.get('/api/sources/health')
+def source_health():
+    owner()
+    news = current_app.extensions['market_services']['news']
+    payload = news.cache.get(news.key, allow_stale=True) or {}
+    return jsonify(sources=payload.get('sources', []), refreshing=bool(payload.get('refreshing')))
+
+
+@admin.get('/api/telegram/source')
+def telegram_source():
+    owner()
+    return jsonify(channel='news69k', can_change=False,
+                   dependency='The bot bridge must support a source action and channel-scoped post storage before a new source can be saved.')
+
+
+@admin.post('/api/telegram/source-test')
+def test_telegram_source():
+    csrf()
+    import re
+    from bs4 import BeautifulSoup
+    channel = body().get('channel', '')
+    if not isinstance(channel, str):
+        raise BadRequest('Enter a public channel username')
+    channel = channel.strip().lstrip('@')
+    if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{4,31}', channel):
+        raise BadRequest('Enter a public Telegram channel username, such as @news69k')
+    try:
+        raw = fetch_managed_feed('https://t.me/s/' + channel)
+        soup = BeautifulSoup(raw, 'html.parser')
+        posts = soup.select('.tgme_widget_message[data-post]')
+        if not any(p.get('data-post','').lower().startswith(channel.lower()+'/') for p in posts):
+            raise ValueError('No public posts')
+    except Exception:
+        return jsonify(ok=False, note='Could not verify public channel posts. Check the username and public access.'), 422
+    return jsonify(ok=True, channel=channel, note='Public posts found. Bot access and source-switch support must also be configured before saving.')
+
+
 @admin.get('/api/backup')
 def backup():
     owner();value=composed(bridge(current_app.config,'state'))
@@ -151,3 +195,4 @@ def init_admin(app):
     app.extensions['admin_login_limit']=[]
     app.extensions['admin_sessions']={}
     app.register_blueprint(admin)
+

@@ -30,10 +30,13 @@ INSTRUMENTS = [
     Instrument("dax", "DAX", "^GDAXI", "Europe", "Europe/Berlin", "EUR"),
     Instrument("sensex", "Sensex", "^BSESN", "India", "Asia/Kolkata", "INR"),
     Instrument("nifty", "Nifty 50", "^NSEI", "India", "Asia/Kolkata", "INR"),
+    Instrument("giftnifty", "GIFT Nifty futures", "NIFTY", "India", "Asia/Kolkata", "USD"),
     Instrument("usdinr", "USD/INR", "INR=X", "India", "Asia/Kolkata", "INR", "asset", "INR/USD"),
     Instrument("wti", "WTI Crude", "CL=F", "Macro", "America/New_York", "USD", "asset", "USD/bbl"),
     Instrument("brent", "Brent Crude", "BZ=F", "Macro", "America/New_York", "USD", "asset", "USD/bbl"),
     Instrument("gold", "Gold", "GC=F", "Macro", "America/New_York", "USD", "asset", "USD/oz"),
+    Instrument("silver", "Silver futures", "SI=F", "Macro", "America/New_York", "USD", "asset", "USD/troy oz"),
+    Instrument("naturalgas", "Natural gas futures", "NG=F", "Macro", "America/New_York", "USD", "asset", "USD/MMBtu"),
     Instrument("bitcoin", "Bitcoin", "BTC-USD", "Macro", "UTC", "USD", "asset", "USD"),
     Instrument("dollar", "Dollar Index", "DX-Y.NYB", "Macro", "America/New_York", "USD", "asset", "points"),
 ]
@@ -46,3 +49,4 @@ class QuoteProvider(Protocol):
     def quote(self, instrument: Instrument) -> dict:
         """Return price, change, timestamps and provider metadata; raise on failure."""
         ...
+
