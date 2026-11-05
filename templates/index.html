@@ -141,7 +141,7 @@
     <section id="panel-contact" class="panel contact-panel" role="tabpanel" aria-labelledby="tab-contact" hidden>
       <div class="eyebrow">GET IN TOUCH</div><h2>Contact Us</h2>
       <p>Questions, feedback or suggestions for News 69?</p>
-      <dl><dt>Name</dt><dd>{{ site.contact }}</dd><dt>Email</dt><dd><a href="mailto:{{ site.email }}">{{ site.email }}</a></dd><dt>Telegram bot</dt><dd><a href="https://t.me/pikinava" target="_blank" rel="noopener noreferrer">@pikinava ↗</a></dd></dl>
+      <dl><dt>Name</dt><dd>{{ site.contact }}</dd><dt>Email</dt><dd><a href="mailto:{{ site.email }}">{{ site.email }}</a></dd><dt>Telegram bot</dt><dd><a href="{{ site.telegram_url }}" target="_blank" rel="noopener noreferrer">Open Telegram ↗</a></dd></dl>
       <a class="contact-email" href="mailto:{{ site.email }}">Email {{ site.contact }} ↗</a>
     </section>
     {% include 'partials/footer.html' %}
