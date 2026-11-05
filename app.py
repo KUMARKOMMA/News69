@@ -65,7 +65,7 @@ def quotes():
 def news_version():
     """Cheap change detection for open dashboards; never fetch publishers."""
     metadata = current_app.extensions['market_cache'].inspect('news')
-    return jsonify(version=metadata['updated_at'])
+    return jsonify(version=metadata['updated_at'], schedule=current_app.extensions['scheduled_news'].public_status())
 
 
 @api.get('/news')

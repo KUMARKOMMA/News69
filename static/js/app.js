@@ -4,7 +4,9 @@
 const $ = (id) => document.getElementById(id);
 let siteConfig = {};
 try { siteConfig = JSON.parse(document.body.dataset.site || '{}'); } catch { /* Defaults remain usable. */ }
-const NEWS_INTERVAL = Number(siteConfig.news_seconds || 300) * 1000;
+const NEWS_INTERVAL = 300000;
+let newsSchedule = null;
+let newsServerOffset = 0;
 const QUOTE_INTERVAL = Number(siteConfig.quotes_seconds || 60) * 1000;
 const TELEGRAM_INTERVAL = Number(siteConfig.telegram_seconds || 10) * 1000;
 const NEWS_PAGE_SIZE = 7;
@@ -367,7 +369,7 @@ function renderNews(data) {
   drawNews();
   const bad = (data.sources || []).filter(s => s.status !== "ok" && s.status !== "disabled" && (state.source === "all" || s.id === state.source));
   $("news-notice").textContent = data.archive_fallback ? "Showing saved headlines while waiting for the next scheduled feed refresh." : data.browser_cached ? "Showing saved headlines while the latest news loads…" : data.refreshing ? "Updating headlines as sources respond…" : bad.length ? "Source unavailable: " + bad.map(s => s.name).join(", ") + "." : "";
-  $("news-footer").textContent = data.updated_at ? (data.archive_fallback ? "Showing saved headlines through " : "Feeds checked ") + new Date(data.updated_at).toLocaleTimeString("en-IN", {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",second:"2-digit"}) + " IST" +
+  $("news-footer").textContent = data.updated_at ? (data.cron_completed_at ? "Last scheduled update " : data.archive_fallback ? "Saved headlines through " : "Feeds checked ") + new Date(data.cron_completed_at || data.updated_at).toLocaleTimeString("en-IN", {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",second:"2-digit"}) + " IST" +
     " · Brief excerpts only. Read the full story at its source." : "Waiting for available RSS sources.";
   renderSources();
 }
@@ -549,7 +551,7 @@ function updateConnection() {
   $("connection-dot").className = "status-dot " + (offline || degraded ? "warning" : pending ? "" : "live");
   $("connection-text").textContent = offline ? "Offline · updates paused" : pending ? "Updating your market view" :
     degraded ? "Updating · some sources unavailable" : "Automatic updates active";
-  const times = [["Quotes", state.quotes?.updated_at], ["News", state.news?.updated_at]].filter(x => x[1]);
+  const times = [["Quotes", state.quotes?.updated_at], ["News", state.news?.cron_completed_at]].filter(x => x[1]);
   $("last-updated").textContent = times.length ? times.map(([label, t]) => label + " " + formatTime(t)).join(" · ") : "Waiting for first update";
 }
 function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuotes); }
@@ -635,6 +637,11 @@ async function checkNewsVersion() {
     const response = await fetch('/api/news/version', {signal: controller.signal, cache:'no-store'});
     if (!response.ok) return;
     const data = await response.json();
+    if (data.schedule) {
+      newsSchedule = data.schedule;
+      newsServerOffset = Date.parse(data.schedule.server_time) - Date.now();
+      updateRefreshCountdown();
+    }
     if (!document.hidden && !historyView && !$('panel-news').hidden &&
         data.version && data.version !== state.news?.cache?.updated_at) await refreshNews();
   } catch { /* Keep the normal refresh timer and existing headlines on failure. */ }
@@ -842,6 +849,23 @@ function updateTelegramCountdown() { updateRefreshCountdown(); }
 function updateRefreshCountdown() {
   const label = $('refresh-countdown');
   const selected = document.querySelector('.dashboard-tabs [aria-selected="true"]');
+  if (selected?.id === 'tab-news' && !historyView) {
+    if (!newsSchedule) { label.textContent = 'Checking scheduled news update times…'; return; }
+    const now = Date.now() + newsServerOffset;
+    const next = (Math.floor(now / NEWS_INTERVAL) + 1) * NEWS_INTERVAL;
+    const remaining = Math.max(0, Math.ceil((next - now) / 1000));
+    const stamp = value => new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit',
+      day: 'numeric', month: 'short'
+    }).format(new Date(value)) + ' IST';
+    const last = newsSchedule.last_success_at ? stamp(newsSchedule.last_success_at) : 'Awaiting a confirmed scheduled update';
+    const status = !navigator.onLine ? 'Offline · showing saved news'
+      : newsSchedule.status === 'running' ? 'Updating news…'
+      : newsSchedule.status === 'failed' ? 'Last scheduled update failed · showing saved news'
+      : 'Next scheduled update: ' + stamp(next) + ' · ' + String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0') + ' remaining';
+    label.textContent = 'Last updated: ' + last + ' · ' + status;
+    return;
+  }
   const schedules = {
     'tab-news': historyView ? ['history', 60000, () => loadHistory(historyPage, historyPage > 1)] : ['news', NEWS_INTERVAL, refreshNews],
     'tab-markets': ['quotes', QUOTE_INTERVAL, refreshQuotes],

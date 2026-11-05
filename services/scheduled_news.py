@@ -1,6 +1,7 @@
 """Authenticated scheduler jobs reuse RSS services and confirm archive delivery."""
 import hmac
 import logging
+from datetime import datetime, timezone, timedelta
 from threading import Lock, Thread
 from time import monotonic
 from uuid import uuid4
@@ -50,6 +51,17 @@ class ScheduledNewsRefresh:
         with self.lock:
             return {**self.state, 'next_run_after_seconds': max(0, int(self.next_run - monotonic()))}
 
+    def public_status(self):
+        """Only public schedule metadata; never expose scheduler credentials."""
+        now = datetime.now(timezone.utc)
+        next_at = datetime.fromtimestamp((int(now.timestamp()) // 300 + 1) * 300, timezone.utc)
+        value = self.app.extensions['market_cache'].get('news', allow_stale=True) or {}
+        with self.lock:
+            status = self.state['status']
+        return {'status': status, 'server_time': now.isoformat(),
+                'next_scheduled_at': next_at.isoformat(), 'timezone': 'Asia/Kolkata',
+                'last_success_at': value.get('cron_completed_at'), 'interval_seconds': 300}
+
     def start(self):
         with self.lock:
             if self.state['status'] == 'running':
@@ -92,7 +104,6 @@ class ScheduledNewsRefresh:
                 old = news.cache.get(news.key, allow_stale=True)
                 result = news.load(old)
                 result.update(refreshing=False, last_attempt_at=now_iso())
-                news.cache.set(news.key, result, 30 if result['status'] == 'unavailable' else news.ttl)
             finally:
                 news.lock.release()
             counts = {'headline_count': len(result.get('items', [])),
@@ -108,6 +119,9 @@ class ScheduledNewsRefresh:
                 return
             # Confirm the database is reachable; an accepted HTTP trigger alone is not success.
             saved = archive.query({'limit': '1'})
+            # Publish only once the scheduled refresh and archive delivery succeed.
+            result['cron_completed_at'] = now_iso()
+            news.cache.set(news.key, result, news.ttl)
             self._finish('completed', archive_delivery='confirmed', archive_total=saved['total'], **counts)
             log.info('Scheduled news refresh completed: %s headlines, %s unavailable sources',
                      counts['headline_count'], counts['unavailable_sources'])
