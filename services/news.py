@@ -3,6 +3,7 @@
 import calendar
 from dataclasses import replace
 import hashlib
+import ipaddress
 from html import unescape
 import logging
 import re
@@ -11,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Thread, Lock
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
-from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin
 
 import feedparser
 from bs4 import BeautifulSoup
@@ -59,6 +60,61 @@ def safe_url(value):
         return parsed.geturl()
     except ValueError:
         return None
+
+
+def rss_image_url(value, base_url):
+    """Validate a feed-supplied image URL without resolving or downloading it."""
+    if not isinstance(value, str) or not value or len(value) > 2048:
+        return None
+    try:
+        parsed = urlsplit(urljoin(base_url, unescape(value.strip())))
+        host = (parsed.hostname or '').rstrip('.').lower()
+        if parsed.scheme != 'https' or parsed.username or parsed.password or not host or '.' not in host:
+            return None
+        if parsed.port not in (None, 443) or re.search(r'[\s\x00-\x1f]', parsed.geturl()):
+            return None
+        if host == 'localhost' or host.endswith(('.localhost', '.local', '.internal', '.lan', '.test', '.invalid')):
+            return None
+        if re.fullmatch(r'[0-9.]+', host):
+            return None
+        try:
+            ipaddress.ip_address(host)
+            return None
+        except ValueError:
+            pass
+        return parsed._replace(fragment='').geturl()
+    except (ValueError, TypeError):
+        return None
+
+
+def rss_image(entry, base_url):
+    """Prefer RSS thumbnails, then image media/enclosures and embedded feed images."""
+    candidates = []
+    for field in ('media_thumbnail', 'media_content', 'enclosures'):
+        for media in entry.get(field, []) or []:
+            if not isinstance(media, dict):
+                continue
+            kind = str(media.get('type') or '').lower()
+            medium = str(media.get('medium') or '').lower()
+            url = media.get('url') or media.get('href')
+            if medium and medium != 'image' or kind and not kind.startswith('image/'):
+                continue
+            if field == 'enclosures' and not kind.startswith('image/') and not re.search(r'\.(?:jpe?g|png|webp|avif)(?:[?#]|$)', str(url), re.I):
+                continue
+            candidates.append((url, media.get('width'), media.get('height')))
+    fragments = [entry.get('summary', '')]
+    fragments.extend(part.get('value', '') for part in entry.get('content', []) if isinstance(part, dict))
+    for fragment in fragments:
+        soup = BeautifulSoup(unescape(str(fragment or '')[:16000]), 'html.parser')
+        for image in soup.find_all('img', limit=5):
+            candidates.append((image.get('src') or image.get('data-src'), image.get('width'), image.get('height')))
+    for value, width, height in candidates:
+        if any(str(size or '').isdigit() and int(size) <= 2 for size in (width, height)):
+            continue
+        url = rss_image_url(value, base_url)
+        if url:
+            return url
+    return None
 
 
 def canonical_url(value):
@@ -176,6 +232,7 @@ def parse_feed(raw, feed, now=None, *, published_after=None, published_before=No
         items.append({
             "id": hashlib.sha256(url.encode()).hexdigest()[:20],
             "headline": headline, "summary": summary,
+            "image_url": None if feed.via_google else rss_image(entry, url),
             "summary_kind": "publisher_excerpt" if excerpt else "unavailable",
             "publisher_domain": feed.publisher_domain if feed.via_google else (urlsplit(url).hostname or ""),
             "url": url, "source": feed.name, "source_id": feed.id,

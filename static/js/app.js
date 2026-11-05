@@ -397,9 +397,43 @@ function summaryProvenance(kind) {
     kind === 'article_extract' ? 'Brief extracted from original article' :
     kind === 'article_metadata' ? 'Publisher summary · article description' : 'Publisher summary';
 }
+function rssStoryImage(item) {
+  if (siteConfig.rss_images_enabled === false) return null;
+  if (typeof item.image_url !== 'string' || item.image_url.length > 2048) return null;
+  let url;
+  try { url = new URL(item.image_url); } catch { return null; }
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+      !host.includes('.') || /^[0-9.]+$/.test(host) || host.includes(':') ||
+      /(?:^|\.)(?:localhost|local|internal|lan|test|invalid)$/.test(host)) return null;
+  const anchor = link(item.url, '', 'story-image-link');
+  if (anchor.tagName !== 'A') return null;
+  anchor.setAttribute('aria-label', 'Read ' + item.headline);
+  const image = document.createElement('img');
+  image.className = 'story-image';
+  image.alt = '';
+  image.width = 160;
+  image.height = 104;
+  image.loading = 'lazy';
+  image.decoding = 'async';
+  image.fetchPriority = 'low';
+  image.referrerPolicy = 'no-referrer';
+  image.addEventListener('error', () => {
+    anchor.closest('.news-card')?.classList.remove('has-story-image');
+    anchor.remove();
+  }, {once:true});
+  image.src = url.href;
+  anchor.append(image);
+  return anchor;
+}
+
 function storyCard(item, historical = false) {
     const card = element("article", "news-card");
     card.dataset.articleId = item.id;
+    if (!historical) {
+      const image = rssStoryImage(item);
+      if (image) { card.classList.add('has-story-image'); card.append(image); }
+    }
     articleItems.set(item.id, item);
     const meta = element("div", "news-meta");
     const tagClass = ["US", "Europe", "Asia", "India", "Macro"].includes(item.region) ? item.region.toLowerCase() : "macro";
@@ -443,6 +477,7 @@ function restoreNewsPreview() {
 let historyView = false;
 let newsProgressTimer;
 function renderNews(data) {
+  if (!data.browser_cached && typeof data.photos_enabled === 'boolean') siteConfig.rss_images_enabled = data.photos_enabled;
   clearTimeout(newsProgressTimer);
   if (data.refreshing) newsProgressTimer = setTimeout(() => refreshNews(), 1500);
   state.news = data;
@@ -721,13 +756,16 @@ async function checkNewsVersion() {
     const response = await fetch('/api/news/version', {signal: controller.signal, cache:'no-store'});
     if (!response.ok) return;
     const data = await response.json();
+    const photosChanged = typeof data.photos_enabled === 'boolean' && data.photos_enabled !== (siteConfig.rss_images_enabled !== false);
+    if (typeof data.photos_enabled === 'boolean') siteConfig.rss_images_enabled = data.photos_enabled;
+    if (photosChanged && state.news) drawNews();
     if (data.schedule) {
       newsSchedule = data.schedule;
       newsServerOffset = Date.parse(data.schedule.server_time) - Date.now();
       updateRefreshCountdown();
     }
     if (!document.hidden && !historyView && !$('panel-news').hidden &&
-        data.version && data.version !== state.news?.cache?.updated_at) await refreshNews();
+        ((data.version && data.version !== state.news?.cache?.updated_at) || photosChanged)) await refreshNews();
   } catch { /* Keep the normal refresh timer and existing headlines on failure. */ }
   finally { clearTimeout(timer); newsVersionPending = false; }
 }

@@ -415,3 +415,25 @@ authenticated task responses retain no-store and are excluded from compression.
 News remains scheduled every five minutes; quotes every minute and events every
 six hours. The website still restores available browser previews. Weekly and
 Telegram network reads start when their tabs open. No bot settings are changed.
+
+### RSS headline photos and owner switch
+
+Latest News cards use HTTPS image URLs already present in RSS media thumbnails,
+image enclosures, media content or embedded feed summaries. No image files are
+downloaded, stored or proxied by the website server. The browser loads them
+directly from publishers with native lazy loading and no referrer. Missing,
+blocked or failed images produce a text-only card. Aggregator publisher icons
+are not used as headline photos.
+
+In **Admin → Site settings**, use **Photo feed · show RSS photos in Latest News**
+and save settings to enable or disable photos globally. The flag is stored with
+the website settings in the existing bridge database. Turning photos off strips
+image URLs from public news responses; open news tabs detect the flag and
+remove thumbnails on their next version check. Turning photos on restores the
+RSS references. Settings-only edits do not clear the saved news snapshot.
+
+The bridge accepts the boolean `rss_images_enabled` (default true for older
+website clients). Deploy this small schema extension before the website UI.
+It does not change Telegram forwarding, moderation, credentials or other bot
+settings. Existing archive records may have no image URL; photos appear where
+the current RSS snapshot provides them.

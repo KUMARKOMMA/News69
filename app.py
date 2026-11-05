@@ -67,7 +67,8 @@ def quotes():
 def news_version():
     """Cheap change detection for open dashboards; never fetch publishers."""
     metadata = current_app.extensions['market_cache'].inspect('news')
-    return jsonify(version=metadata['updated_at'], schedule=current_app.extensions['scheduled_news'].public_status())
+    return jsonify(version=metadata['updated_at'], photos_enabled=site_values().get('rss_images_enabled', True),
+                   schedule=current_app.extensions['scheduled_news'].public_status())
 
 
 @api.get('/market-data/version')
@@ -154,6 +155,9 @@ def news():
         return jsonify(status='pending', refreshing=True, retry_after_seconds=2,
                        note='Loading saved headlines…')
     result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True)
+    result['photos_enabled'] = site_values().get('rss_images_enabled', True)
+    if not result['photos_enabled']:
+        result['items'] = [{**item, 'image_url': None} for item in result['items']]
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
@@ -292,7 +296,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
         response.headers['Content-Security-Policy'] = (
             "default-src 'self'; script-src 'self'; style-src 'self'; "
-            "img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            "img-src 'self' data: https:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         # Google access is scoped to public pages and the required tracking hosts.
         if app.config['GOOGLE_ANALYTICS_ID'] and request.endpoint in ('web.index', 'web.legal_page'):
             policy = response.headers['Content-Security-Policy']
