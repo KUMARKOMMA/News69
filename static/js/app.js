@@ -8,8 +8,15 @@ const NEWS_INTERVAL = 300000;
 let newsSchedule = null;
 let newsServerOffset = 0;
 let newsBoundary = null;
+let newsReloadAt = null;
+let newsReloadTriggered = false;
 const QUOTE_INTERVAL = Number(siteConfig.quotes_seconds || 60) * 1000;
 const TELEGRAM_INTERVAL = Number(siteConfig.telegram_seconds || 10) * 1000;
+const whatsappShare = document.getElementById('whatsapp-share');
+if (whatsappShare) {
+  const shareText = (document.title || 'News 69') + ' — ' + window.location.href;
+  whatsappShare.href = 'https://wa.me/?text=' + encodeURIComponent(shareText);
+}
 const NEWS_PAGE_SIZE = 7;
 const state = {
   region: "All", source: "all", query: "", news: null, quotes: null, events: null, weekly: null,
@@ -847,17 +854,39 @@ async function refreshTelegram(force = false) {
 }
 $('refresh-telegram').addEventListener('click', () => refreshTelegram(true));
 function updateTelegramCountdown() { updateRefreshCountdown(); }
-function reloadNewsAtBoundary(now) {
+function updateNewsCountdown(now) {
   const boundary = Math.floor(now / NEWS_INTERVAL) * NEWS_INTERVAL;
-  if (newsBoundary === null) { newsBoundary = boundary; return; }
-  if (boundary <= newsBoundary || document.hidden || !navigator.onLine || historyView) return;
-  newsBoundary = boundary;
-  $('refresh-news').disabled = true;
-  $('refresh-news').textContent = 'Loading saved news…';
-  // Read saved headlines once per shared boundary; version polling then picks up
-  // the cron result as soon as its storage write finishes.
-  refreshNews();
-  checkNewsVersion();
+  if (newsBoundary === null) {
+    newsBoundary = boundary;
+    newsReloadAt = now < boundary + 30000 ? boundary + 30000 : boundary + NEWS_INTERVAL + 30000;
+  } else if (boundary > newsBoundary) {
+    newsBoundary = boundary;
+    newsReloadAt = boundary + 30000;
+    newsReloadTriggered = false;
+  }
+  const elapsed = now - boundary;
+  const graceWindow = newsReloadAt === boundary + 30000 && elapsed <= 30000;
+  const untilCron = Math.max(0, Math.ceil((boundary + NEWS_INTERVAL - now) / 1000));
+  const seconds = graceWindow ? Math.max(0, Math.ceil((newsReloadAt - now) / 1000)) : untilCron;
+  const ring = $('cron-news-ring');
+  $('cron-news-title').textContent = graceWindow
+    ? (seconds ? 'Cron reload in' : 'Reloading saved news…') : 'Next cron in';
+  $('cron-news-clock').textContent = graceWindow
+    ? '00:' + String(seconds).padStart(2, '0')
+    : String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+  $('cron-news-seconds').textContent = graceWindow ? String(seconds) : '↻';
+  ring.style.setProperty('--cron-progress', graceWindow
+    ? (Math.min(30, seconds) / 30 * 100) + '%'
+    : (seconds / (NEWS_INTERVAL / 1000) * 100) + '%');
+
+  if (now >= newsReloadAt && !newsReloadTriggered &&
+      !document.hidden && navigator.onLine && !historyView) {
+    newsReloadTriggered = true;
+    $('refresh-news').disabled = true;
+    $('refresh-news').textContent = 'Loading saved news…';
+    refreshNews(true);
+    checkNewsVersion();
+  }
 }
 
 function updateRefreshCountdown() {
@@ -866,7 +895,7 @@ function updateRefreshCountdown() {
   if (selected?.id === 'tab-news' && !historyView) {
     if (!newsSchedule) { label.textContent = 'Checking scheduled news update times…'; return; }
     const now = Date.now() + newsServerOffset;
-    reloadNewsAtBoundary(now);
+    updateNewsCountdown(now);
     const boundary = Math.floor(now / NEWS_INTERVAL) * NEWS_INTERVAL;
     const next = boundary + NEWS_INTERVAL;
     const waiting = now - boundary >= 10000 &&
