@@ -227,6 +227,14 @@ class NewsService(CachedService):
                               {'items': [], 'sources': [], 'updated_at': None,
                                'status': 'loading', 'refreshing': True})
 
+    def cached_snapshot(self):
+        """Return the latest in-process saved feed result without contacting publishers."""
+        value = self.cache.get(self.key, allow_stale=True)
+        if value is None:
+            value = {'items': [], 'sources': [], 'updated_at': None,
+                     'status': 'unavailable', 'refreshing': False}
+        return self._envelope(value)
+
     def read_feed(self, feed):
         key = (feed.id, feed.url)
         with self.documents_lock:
@@ -331,8 +339,8 @@ class NewsService(CachedService):
                     publish(combine(results, partial=True))
         return combine(results)
 
-    def filtered(self, region="", query="", limit=60, *, progressive=False, source="all", force=False):
-        result = self.fast_snapshot(force=True) if force else self.fast_snapshot() if progressive else self.snapshot()
+    def filtered(self, region="", query="", limit=60, *, progressive=False, source="all", force=False, stored_only=False):
+        result = self.cached_snapshot() if stored_only else self.fast_snapshot(force=True) if force else self.fast_snapshot() if progressive else self.snapshot()
         items = result["items"]
         # Compute before region/source/search/limit so tabs never lose publisher recency.
         source_latest = {feed.id: None for feed in self.feeds}

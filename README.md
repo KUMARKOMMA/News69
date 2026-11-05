@@ -324,10 +324,10 @@ Configure one job:
 - URL: `https://news69.onrender.com/api/tasks/refresh-news`
 - Method: **POST**, empty request body
 - Header: `Authorization: Bearer <value of NEWS_REFRESH_SECRET from Render>`
-- Schedule: every **10 minutes** (UTC cron: `*/10 * * * *`)
+- Schedule: every **5 minutes** (UTC cron: `*/5 * * * *`). Set the scheduler timezone to **Asia/Kolkata** if available; a five-minute interval remains aligned because IST's offset is divisible by five minutes.
 - Enable failure/recovery email notifications; keep response-body storage off.
 
-A `202` response means a background job was accepted or is already running, not that database delivery succeeded. `200` with `reason: cooldown` skips a repeat trigger inside five minutes. A failed job permits retry after one minute. No authentication returns `401`; missing scheduler/archive configuration returns `503`. GET on the trigger does not execute anything.
+A `202` response means a background job was accepted or is already running, not that database delivery succeeded. `200` with `reason: cooldown` skips a repeat trigger inside four minutes. Visitor requests and the website's Refresh button only read saved headlines; they never fetch publisher feeds. Open dashboards check the saved-news version and update when the scheduled job writes a new snapshot. A failed job permits retry after one minute. No authentication returns `401`; missing scheduler/archive configuration returns `503`. GET on the trigger does not execute anything.
 
 Use **GET** `https://news69.onrender.com/api/tasks/refresh-news/status` with the same Authorization header to check completion. `status: completed` plus `archive_delivery: confirmed` means RSS fetching finished, all queued archive batches were acknowledged, and the database answered a verification query. `successful_sources`, `unavailable_sources`, `headline_count`, and `archive_total` report collection health and counts; they are not a count of newly inserted stories. A partially failing feed set can complete with `feed_status: degraded`. Failures report a safe error code without credentials. cron-job.org's HTTP success notification cannot detect a background failure; inspect status for that distinction.
 

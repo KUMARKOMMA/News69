@@ -87,7 +87,32 @@ def news():
     source = request.args.get('source', 'all').strip().lower() or 'all'
     if source != 'all' and source not in {feed.id for feed in service('news').feeds}:
         raise BadRequest('Unknown news source')
-    result = service('news').filtered(region, query, limit, progressive=True, source=source, force=request.args.get('refresh') == '1')
+    news_service = service('news')
+    # Public requests only read saved headlines. Feed fetching is owned by the
+    # authenticated background scheduler, never by a visitor's Refresh button.
+    if current_app.extensions['market_cache'].get(news_service.key, allow_stale=True) is None:
+        archive = current_app.extensions['news_history'].query({'region': 'All', 'source': 'all', 'limit': '100'})
+        archived_items = archive.get('items', [])
+        source_counts = {feed.id: sum(item['source_id'] == feed.id for item in archived_items)
+                         for feed in news_service.feeds}
+        source_latest = {}
+        for item in archived_items:
+            stamp = item.get('published_at') or item.get('collected_at') or ''
+            source_latest[item['source_id']] = max(source_latest.get(item['source_id']) or '', stamp)
+        archive_sources = [{
+            'id': feed.id, 'name': feed.name,
+            'status': 'ok' if source_counts[feed.id] else ('disabled' if not feed.enabled else 'unavailable'),
+            'count': source_counts[feed.id], 'checked_at': archive.get('checked_at')
+        } for feed in news_service.feeds]
+        collected = max((item.get('collected_at') or '' for item in archived_items), default=None)
+        restored = {
+            'items': archived_items, 'sources': archive_sources, 'updated_at': collected,
+            'last_attempt_at': archive.get('checked_at'), 'status': 'degraded' if archived_items else 'unavailable',
+            'refreshing': False, 'archive_fallback': True
+        }
+        # Rehydrate a cold process from the durable seven-day database archive.
+        current_app.extensions['market_cache'].set(news_service.key, restored, news_service.ttl)
+    result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True)
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 

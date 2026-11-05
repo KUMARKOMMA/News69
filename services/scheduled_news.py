@@ -60,7 +60,7 @@ class ScheduledNewsRefresh:
             self.state = {'status': 'running', 'job_id': uuid4().hex, 'scope': 'process',
                           'started_at': now_iso(), 'finished_at': None,
                           'archive_delivery': 'pending'}
-            self.next_run = monotonic() + 300
+            self.next_run = monotonic() + 240
             payload = {**self.state, 'accepted': True,
                        'status_url': '/api/tasks/refresh-news/status'}
         try:
