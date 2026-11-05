@@ -25,8 +25,15 @@ class BackgroundReads:
                     from services.events import upcoming
                     result['events'] = upcoming(result.get('events', []))
                 return result
+        # Scheduled jobs also write the service cache directly. Serve that saved
+        # snapshot immediately even after TTL expiry, while one worker refreshes it.
+        saved = None
+        if hasattr(service, 'key'):
+            value = service.cache.get(service.key, allow_stale=True)
+            if value is not None:
+                saved = service._envelope(value)
         with self.lock:
-            cached = self.results.get(name)
+            cached = (saved, 0) if saved is not None else self.results.get(name)
             fresh = cached and not hasattr(service, 'key') and monotonic() < cached[1]
             if not fresh and name not in self.running and monotonic() >= self.retry_after.get(name, 0):
                 if self.slots.acquire(blocking=False):

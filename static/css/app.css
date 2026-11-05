@@ -157,3 +157,10 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 @media(prefers-reduced-motion:reduce){
   button,.whatsapp-share,.contact-email,.theme-label select{transition:none!important}
 }
+
+/* Keep the glass highlights without expensive stacked blur on small screens. */
+@media(max-width:700px),(pointer:coarse){
+  button,.whatsapp-share,.contact-email,.theme-label select{
+    -webkit-backdrop-filter:none;backdrop-filter:none;
+  }
+}

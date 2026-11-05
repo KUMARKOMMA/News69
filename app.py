@@ -1,7 +1,8 @@
 """Single Flask application with web/API blueprints and isolated service state."""
 
 import logging
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock, Thread
+from time import monotonic
 import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -83,6 +84,40 @@ def market_data_version():
     )
 
 
+def restore_news_snapshot(app):
+    """Restore the durable archive once without blocking public request threads."""
+    try:
+        with app.app_context():
+            news_service = service('news')
+            archive = current_app.extensions['news_history'].query({'region': 'All', 'source': 'all', 'limit': '100'})
+            archived_items = archive.get('items', [])
+            source_counts = {feed.id: sum(item['source_id'] == feed.id for item in archived_items)
+                             for feed in news_service.feeds}
+            source_latest = {}
+            for item in archived_items:
+                stamp = item.get('published_at') or item.get('collected_at') or ''
+                source_latest[item['source_id']] = max(source_latest.get(item['source_id']) or '', stamp)
+            archive_sources = [{
+                'id': feed.id, 'name': feed.name,
+                'status': 'ok' if source_counts[feed.id] else ('disabled' if not feed.enabled else 'unavailable'),
+                'count': source_counts[feed.id], 'checked_at': archive.get('checked_at')
+            } for feed in news_service.feeds]
+            collected = max((item.get('collected_at') or '' for item in archived_items), default=None)
+            restored = {
+                'items': archived_items, 'sources': archive_sources, 'updated_at': collected,
+                'last_attempt_at': archive.get('checked_at'), 'status': 'degraded' if archived_items else 'unavailable',
+                'refreshing': False, 'archive_fallback': True
+            }
+            # Rehydrate a cold process from the durable seven-day database archive.
+            if current_app.extensions['market_cache'].get(news_service.key, allow_stale=True) is None:
+                current_app.extensions['market_cache'].set(news_service.key, restored, news_service.ttl)
+    except Exception:
+        app.logger.warning('Saved news restore unavailable; will retry')
+    finally:
+        app.extensions['news_restore']['retry_after'] = monotonic() + 15
+        app.extensions['news_restore']['lock'].release()
+
+
 @api.get('/news')
 def news():
     regions = {r.lower(): r for r in (*REGIONS, 'All')}
@@ -106,27 +141,17 @@ def news():
     # Public requests only read saved headlines. Feed fetching is owned by the
     # authenticated background scheduler, never by a visitor's Refresh button.
     if current_app.extensions['market_cache'].get(news_service.key, allow_stale=True) is None:
-        archive = current_app.extensions['news_history'].query({'region': 'All', 'source': 'all', 'limit': '100'})
-        archived_items = archive.get('items', [])
-        source_counts = {feed.id: sum(item['source_id'] == feed.id for item in archived_items)
-                         for feed in news_service.feeds}
-        source_latest = {}
-        for item in archived_items:
-            stamp = item.get('published_at') or item.get('collected_at') or ''
-            source_latest[item['source_id']] = max(source_latest.get(item['source_id']) or '', stamp)
-        archive_sources = [{
-            'id': feed.id, 'name': feed.name,
-            'status': 'ok' if source_counts[feed.id] else ('disabled' if not feed.enabled else 'unavailable'),
-            'count': source_counts[feed.id], 'checked_at': archive.get('checked_at')
-        } for feed in news_service.feeds]
-        collected = max((item.get('collected_at') or '' for item in archived_items), default=None)
-        restored = {
-            'items': archived_items, 'sources': archive_sources, 'updated_at': collected,
-            'last_attempt_at': archive.get('checked_at'), 'status': 'degraded' if archived_items else 'unavailable',
-            'refreshing': False, 'archive_fallback': True
-        }
-        # Rehydrate a cold process from the durable seven-day database archive.
-        current_app.extensions['market_cache'].set(news_service.key, restored, news_service.ttl)
+        app = current_app._get_current_object()
+        restore = app.extensions['news_restore']
+        if monotonic() >= restore['retry_after'] and restore['lock'].acquire(blocking=False):
+            try:
+                Thread(target=restore_news_snapshot, args=(app,), daemon=True,
+                       name='restore-news-archive').start()
+            except Exception:
+                restore['lock'].release()
+                raise
+        return jsonify(status='pending', refreshing=True, retry_after_seconds=2,
+                       note='Loading saved headlines…')
     result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True)
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
@@ -206,6 +231,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     logging.getLogger('yfinance').setLevel(logging.CRITICAL)
     cache = MemoryTTLCache(app.config['CACHE_MAX_ENTRIES'])
     app.extensions['market_cache'] = cache
+    app.extensions['news_restore'] = {'lock': Lock(), 'retry_after': 0}
     timeout = app.config['EXTERNAL_TIMEOUT_SECONDS']
     yahoo = YFinanceProvider(timeout)
     fyers = FyersProvider(app.config['FYERS_CLIENT_ID'], app.config['FYERS_ACCESS_TOKEN'], timeout) if app.config['QUOTE_PROVIDER'] == 'fyers' else None

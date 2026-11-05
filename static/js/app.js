@@ -184,8 +184,50 @@ function showFailure(name) {
   if (name === "summary" && $("summary-text")) $("summary-text").textContent = "The daily summary is unavailable.";
 }
 
+// Small browser snapshots paint returning visits before any network response.
+function savePanelPreview(name, data) {
+  if (siteConfig.saved_news === false || data.browser_cached || data.status === 'pending' ||
+      data.status === 'unavailable' || !data.updated_at) return;
+  try {
+    const raw = JSON.stringify({saved_at:Date.now(), data});
+    if (raw.length <= 1000000) localStorage.setItem('news69:panel:v1:' + name, raw);
+  } catch { /* Storage is optional. */ }
+}
+function restorePanelPreviews() {
+  if (siteConfig.saved_news === false) return;
+  const panels = [
+    ['quotes', 'quotes', 6 * 3600000, renderQuotes],
+    ['events', 'events', 86400000, renderEvents],
+    ['weekly', 'markets', 7 * 86400000, renderWeekly]
+  ];
+  for (const [name, list, maxAge, render] of panels) {
+    try {
+      const raw = localStorage.getItem('news69:panel:v1:' + name);
+      if (!raw || raw.length > 1000000) continue;
+      const saved = JSON.parse(raw);
+      const age = Date.now() - saved.saved_at;
+      if (!Number.isFinite(age) || age < 0 || age > maxAge ||
+          !Array.isArray(saved.data?.[list])) continue;
+      const data = {...saved.data, browser_cached:true, stale:true, refreshing:false};
+      if (name === 'quotes') data.quotes = data.quotes.map(q => ({...q, stale:true}));
+      render(data);
+      const notice = $(name + '-notice');
+      if (notice) notice.textContent = 'Showing saved data · checking for updates…';
+    } catch { /* Ignore invalid or unavailable browser storage. */ }
+  }
+}
+function preloadPanels() {
+  if (!navigator.onLine || document.hidden) return;
+  // Start a bounded pair first; keep the heavier weekly provider work behind them.
+  Promise.allSettled([refreshQuotes(), refreshEvents()]).then(() => {
+    if (!document.hidden && navigator.onLine) refreshWeekly();
+  });
+  refreshTelegram(false);
+}
+
 function renderQuotes(data) {
   state.quotes = data;
+  savePanelPreview('quotes', data);
   $("indices").replaceChildren(); $("assets").replaceChildren();
   for (const quote of data.quotes || []) {
     if (quote.kind === "index") {
@@ -505,7 +547,7 @@ function drawNews() {
 }
 
 function renderEvents(data) {
-  state.events = data; drawEvents(); renderSources();
+  state.events = data; savePanelPreview('events', data); drawEvents(); renderSources();
   const bad = (data.sources || []).filter(s => s.status !== "ok");
   $("events-notice").textContent = bad.length ? "Some sources are unavailable. Saved dates and estimates are labelled below." : "";
 }
@@ -584,10 +626,10 @@ function applyFilters() {
   if (historyView) leaveNewsHistory();
   clearTimeout(newsProgressTimer);
   updateSourceSelection();
-  state.newsPage = 1; state.news = null;
+  state.newsPage = 1;
   $('news-pagination').hidden = true;
   $("news-count").textContent = "Searching";
-  loading($("news-list"), 3, "news");
+  if (!state.news) loading($("news-list"), 3, "news");
   refreshNews(true);
 }
 function applyTheme(theme) {
@@ -759,7 +801,9 @@ setInterval(setClock, 1000);
 loading($("indices"), 10, "quote"); loading($("assets"), 3, "news");
 loading($("news-list"), 5, "news"); loading($("events"), 3, "news");
 restoreNewsPreview();
+restorePanelPreviews();
 refreshAll();
+setTimeout(preloadPanels, 800);
 setInterval(poll, 10000);
 setInterval(() => { setToday(); if (state.news) drawNews(); }, 60000);
 
@@ -773,7 +817,7 @@ function activateTab(button) {
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   }
   watchArticleSummaries();
-  if (button.id === 'tab-telegram') refreshTelegram(true);
+  if (button.id === 'tab-telegram' && Date.now() - telegramLastPoll >= TELEGRAM_INTERVAL) refreshTelegram(false);
   if (button.id === 'tab-news') checkNewsVersion();
   if (['tab-markets','tab-assets','tab-horizon'].includes(button.id)) checkMarketDataVersion();
   if (['tab-markets','tab-assets'].includes(button.id) && (!state.quotes || Date.now() - (state.lastPoll.quotes || 0) >= QUOTE_INTERVAL)) refreshQuotes();
@@ -833,6 +877,7 @@ for (const [id,step] of [['weekly-previous',-1],['weekly-next',1]]) $(id).addEve
 });
 function renderWeekly(data) {
   state.weekly = data;
+  savePanelPreview('weekly', data);
   $("weekly-period").textContent = data.period_start + " – " + data.period_end + " · Previous completed week · Updated " + formatTime(data.updated_at, "Asia/Kolkata", true);
   $("weekly-notice").textContent = data.status !== "ok" ? "Some weekly sources are unavailable. Missing prices and retained data are labelled." : "";
   $("weekly-markets").replaceChildren(); $("weekly-markets").setAttribute("aria-busy", "false");
