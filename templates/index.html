@@ -9,6 +9,7 @@
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='concurrent-reads-1') }}">
   <script src="{{ url_for('static', filename='js/app.js', v='concurrent-reads-1') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
 </head>
 <body data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
