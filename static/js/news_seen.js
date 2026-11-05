@@ -33,7 +33,7 @@
     for (const entry of entries) {
       cancel(entry.target);
       if (!document.hidden && entry.isIntersecting && entry.intersectionRatio >= 0.5 && !seen[entry.target.dataset.articleId]) {
-        timers.set(entry.target, setTimeout(() => mark(entry.target),5000));
+        timers.set(entry.target, setTimeout(() => mark(entry.target), delay * 1000));
       }
     }
   }, {threshold:0.5});
