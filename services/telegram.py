@@ -87,7 +87,7 @@ class TelegramService(CachedService):
                 expected = number if source == CHANNEL else source+':'+number
                 if ident != expected:
                     continue
-                items.append({'id': ident, 'channel':source, 'message_id':number, 'text': str(post.get('text') or '')[:6000],
+                items.append({'id': ident, 'channel':source, 'message_id':number, 'text': str(post.get('text') or ''),
                               'url': 'https://t.me/' + source + '/' + number, 'published_at': post.get('published_at'),
                               'edited_at': post.get('edited_at'), 'expires_at': post.get('expires_at'), 'has_media': bool(post.get('has_media'))})
             return {'status': 'ok', 'items': items, 'channel': channel,

@@ -907,30 +907,103 @@ $("refresh-weekly").addEventListener("click", async () => {
 let telegramPending = false;
 let telegramLastPoll = 0;
 let telegramItems = [], telegramPage = 1, telegramNote = '';
+// Keep expanded posts open across automatic refreshes without retaining deleted copies.
+const telegramExpanded = new Set();
+function telegramPostTime(value) {
+  const date = new Date(value);
+  return value && Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat('en-IN', {timeZone:'Asia/Kolkata', day:'numeric',
+        month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit'}).format(date) + ' IST'
+    : 'Time unavailable';
+}
+function telegramPostText(text) {
+  const body = element('p', 'telegram-text');
+  // Only validated HTTP(S) links become anchors. All publisher text stays text.
+  const urls = /https?:\/\/[^\s<>"']+/g;
+  let previous = 0;
+  for (const match of text.matchAll(urls)) {
+    const url = match[0].replace(/[.,!?;:)]+$/, '');
+    body.append(document.createTextNode(text.slice(previous, match.index)));
+    body.append(link(url, url, 'telegram-inline-link'));
+    previous = match.index + url.length;
+  }
+  body.append(document.createTextNode(text.slice(previous)));
+  return body;
+}
 function renderTelegramPosts() {
-    telegramItems = telegramItems.filter(post => !post.expires_at || Date.parse(post.expires_at) > Date.now());
-    const pages = Math.max(1,Math.ceil(telegramItems.length/10));
-    telegramPage = Math.min(pages,Math.max(1,telegramPage));
-    const cards = telegramItems.slice((telegramPage-1)*10,telegramPage*10).map(post => {
-      const card = element('article', 'news-card telegram-card');
-      const meta = element('div', 'news-meta');
-      meta.append(element('span', 'tag', '@' + (post.channel || 'news69k')));
-      const time = element('time', 'story-time', formatTime(post.published_at, 'Asia/Kolkata', true));
-      if (post.published_at) time.dateTime = post.published_at;
-      meta.append(time);
-      if (post.expires_at) {
-        card.dataset.expiresAt = post.expires_at;
-        meta.append(element('span', 'status-label', 'Auto-delete: ' + formatTime(post.expires_at, 'Asia/Kolkata', true)));
+  telegramItems = telegramItems.filter(post => !post.expires_at || Date.parse(post.expires_at) > Date.now());
+  const activeIds = new Set(telegramItems.map(post => String(post.id)));
+  for (const id of telegramExpanded) if (!activeIds.has(id)) telegramExpanded.delete(id);
+  const pages = Math.max(1,Math.ceil(telegramItems.length/10));
+  telegramPage = Math.min(pages,Math.max(1,telegramPage));
+  const cards = telegramItems.slice((telegramPage-1)*10,telegramPage*10).map(post => {
+    const card = element('article', 'news-card telegram-card');
+    const channel = post.channel || 'news69k';
+    const id = String(post.id);
+    const text = String(post.text || '');
+    const meta = element('div', 'news-meta telegram-post-header');
+    meta.append(element('span', 'telegram-avatar', '✈'));
+    const identity = element('div', 'telegram-identity');
+    identity.append(link('https://t.me/' + channel, '@' + channel, 'telegram-channel'));
+    const posted = element('time', 'story-time', 'Posted ' + telegramPostTime(post.published_at));
+    if (post.published_at) posted.dateTime = post.published_at;
+    identity.append(posted);
+    meta.append(identity);
+    card.append(meta);
+    const details = element('div', 'telegram-post-details');
+    if (post.message_id) details.append(element('span', '', 'Post #' + post.message_id));
+    if (post.edited_at) {
+      const edited = element('time', '', 'Edited ' + telegramPostTime(post.edited_at));
+      edited.dateTime = post.edited_at; details.append(edited);
+    }
+    if (post.expires_at) {
+      card.dataset.expiresAt = post.expires_at;
+      details.append(element('span', '', 'Auto-delete ' + telegramPostTime(post.expires_at)));
+    }
+    if (details.childNodes.length) card.append(details);
+    if (text) {
+      const body = telegramPostText(text);
+      body.id = 'telegram-text-' + id.replace(/[^a-zA-Z0-9_-]/g, '-');
+      card.append(body);
+      if (text.length > 700) {
+        const toggle = element('button', 'refresh-button telegram-read-more');
+        toggle.type = 'button';
+        toggle.setAttribute('aria-controls', body.id);
+        const update = () => {
+          const expanded = telegramExpanded.has(id);
+          body.replaceChildren(...telegramPostText(expanded ? text : text.slice(0,700) + '…').childNodes);
+          toggle.textContent = expanded ? 'Show less' : 'Read more';
+          toggle.setAttribute('aria-expanded', String(expanded));
+        };
+        toggle.addEventListener('click', () => {
+          if (telegramExpanded.has(id)) telegramExpanded.delete(id);
+          else telegramExpanded.add(id);
+          update();
+        });
+        update(); card.append(toggle);
       }
-      card.append(meta, element('p', 'telegram-text', post.text || 'Media post — view on Telegram.'));
-      return card;
-    });
-    $('telegram-posts').replaceChildren(...cards);
-    $('telegram-notice').textContent = telegramNote || (!telegramItems.length ? 'No active posts. Posts follow the owner’s auto-delete settings.' : telegramItems.length + ' active posts · 10 per page.');
-    $('telegram-pagination').hidden = pages <= 1;
-    $('telegram-previous').disabled = telegramPage <= 1;
-    $('telegram-next').disabled = telegramPage >= pages;
-    $('telegram-page-label').textContent = 'Page '+telegramPage+' of '+pages+' · 10 posts per page';
+    } else if (!post.has_media) card.append(element('p', 'telegram-text', 'This post has no text.'));
+    if (post.has_media) {
+      const attachment = element('div', 'telegram-attachment');
+      attachment.append(element('span', '', 'Media attached'),
+        link(post.url, 'View attachment on Telegram ↗', 'telegram-inline-link'));
+      card.append(attachment);
+    }
+    const actions = element('div', 'telegram-post-actions');
+    actions.append(link(post.url, 'Open on Telegram ↗', 'refresh-button telegram-open'));
+    const shareUrl = 'https://t.me/share/url?' + new URLSearchParams({
+      url:post.url, text:'Post from @' + channel
+    }).toString();
+    actions.append(link(shareUrl, 'Share', 'refresh-button telegram-share'));
+    card.append(actions);
+    return card;
+  });
+  $('telegram-posts').replaceChildren(...cards);
+  $('telegram-notice').textContent = telegramNote || (!telegramItems.length ? 'No active posts. Posts follow the owner’s auto-delete settings.' : telegramItems.length + ' active posts · 10 per page.');
+  $('telegram-pagination').hidden = pages <= 1;
+  $('telegram-previous').disabled = telegramPage <= 1;
+  $('telegram-next').disabled = telegramPage >= pages;
+  $('telegram-page-label').textContent = 'Page '+telegramPage+' of '+pages+' · 10 posts per page';
 }
 $('telegram-previous').addEventListener('click',()=>{telegramPage--;renderTelegramPosts();});
 $('telegram-next').addEventListener('click',()=>{telegramPage++;renderTelegramPosts();});

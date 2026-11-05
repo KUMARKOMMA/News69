@@ -164,3 +164,17 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
     -webkit-backdrop-filter:none;backdrop-filter:none;
   }
 }
+
+/* Full Telegram post details; attachment bytes stay on the original channel. */
+.telegram-post-header{align-items:center;gap:12px;margin-bottom:14px}
+.telegram-avatar{display:grid;place-items:center;flex:0 0 42px;height:42px;border-radius:50%;background:var(--accent-soft);border:1px solid var(--border);color:var(--accent);font-size:22px}
+.telegram-identity{display:flex;flex-direction:column;gap:3px;min-width:0}
+.telegram-channel{font-size:14px;font-weight:700;overflow-wrap:anywhere}
+.telegram-post-details{display:flex;gap:8px 16px;flex-wrap:wrap;color:var(--muted);font-size:11px;margin-bottom:14px}
+.telegram-card .telegram-text{font-size:14px;line-height:1.8;display:block;max-height:none;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
+.telegram-inline-link{color:var(--accent);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.telegram-read-more{margin:0 0 12px}
+.telegram-post-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
+.telegram-post-actions a{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.telegram-attachment{display:flex;flex-wrap:wrap;gap:6px 14px;padding:12px;background:var(--accent-soft);border:1px solid var(--border);border-radius:10px;color:var(--muted);font-size:12px}
+@media(max-width:560px){.telegram-post-actions a{flex:1;min-height:44px}.telegram-post-details{flex-direction:column;gap:5px}.telegram-post-header .story-time{font-size:10px}}
