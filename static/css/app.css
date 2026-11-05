@@ -108,3 +108,52 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 .header-tools>.theme-label{order:1}
 .header-tools>#whatsapp-share{order:2}
 .header-tools>.header-clock{order:3}
+
+/* Glass controls: armour red selection, gold edges, and readable light/dark surfaces. */
+:root{
+  --glass-fill:linear-gradient(165deg,rgba(255,255,255,.94),rgba(245,222,204,.76));
+  --glass-edge:rgba(153,94,45,.42);--glass-ink:#4b2729;
+  --glass-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(117,55,27,.10),0 4px 12px rgba(72,28,20,.10);
+}
+:root[data-theme=dark]{
+  --glass-fill:linear-gradient(165deg,rgba(255,233,206,.16),rgba(69,42,39,.60) 48%,rgba(20,17,23,.82));
+  --glass-edge:rgba(235,191,115,.52);--glass-ink:#fff0d5;
+  --glass-shadow:inset 0 1px 0 rgba(255,240,214,.40),inset 0 -1px 0 rgba(236,180,83,.16),0 5px 16px rgba(0,0,0,.24);
+}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --glass-fill:linear-gradient(165deg,rgba(255,233,206,.16),rgba(69,42,39,.60) 48%,rgba(20,17,23,.82));
+  --glass-edge:rgba(235,191,115,.52);--glass-ink:#fff0d5;
+  --glass-shadow:inset 0 1px 0 rgba(255,240,214,.40),inset 0 -1px 0 rgba(236,180,83,.16),0 5px 16px rgba(0,0,0,.24);
+}}
+:is(.dashboard-tabs,.news-source-tabs,.region-filters,.history-presets,.news-pagination,.history-search,.header-tools,.news-actions,.contact-panel,.telegram-controls) button,
+.refresh-button,.chip,.whatsapp-share,.contact-email,.theme-label select{
+  background:var(--glass-fill);color:var(--glass-ink);
+  border:1px solid var(--glass-edge);border-radius:999px;
+  box-shadow:var(--glass-shadow);
+  -webkit-backdrop-filter:blur(12px) saturate(140%);
+  backdrop-filter:blur(12px) saturate(140%);
+  transition:box-shadow .18s ease,border-color .18s ease,background-color .18s ease;
+}
+.dashboard-tabs,.news-source-tabs{padding-top:5px;padding-bottom:14px;gap:9px}
+.news-source-tabs button{border-radius:18px;border-bottom-width:1px;margin-bottom:3px}
+.news-source-tabs #source-all{border-right-color:var(--glass-edge)}
+:is(.dashboard-tabs,.news-source-tabs) button[aria-selected=true],
+.chip.active,.chip[aria-pressed=true],.history-presets button[aria-pressed=true]{
+  background:linear-gradient(165deg,rgba(255,230,181,.30),rgba(166,35,48,.94) 35%,rgba(95,15,28,.96));
+  color:#fff2d2;border:1px solid #edc064;
+  box-shadow:inset 0 1px 0 rgba(255,247,219,.65),inset 0 -1px 0 rgba(255,194,68,.50),0 3px 14px rgba(183,39,49,.28);
+}
+:is(.dashboard-tabs,.news-source-tabs,.region-filters,.history-presets,.news-pagination,.history-search,.header-tools,.news-actions,.contact-panel,.telegram-controls) button:hover:not(:disabled),
+.refresh-button:hover:not(:disabled),.chip:hover:not(:disabled),.whatsapp-share:hover,.contact-email:hover{
+  filter:none;border-color:#e7b966;
+  box-shadow:var(--glass-shadow),0 0 13px rgba(226,168,68,.22);
+}
+:is(.refresh-button,.chip,.dashboard-tabs button,.news-source-tabs button,.whatsapp-share,.contact-email,.theme-label select):focus-visible{
+  outline:3px solid var(--accent);outline-offset:3px;
+}
+.whatsapp-share{color:var(--glass-ink)}
+.theme-label select option{background:var(--panel);color:var(--text)}
+@media(pointer:coarse){.chip,.refresh-button,.whatsapp-share,.theme-label select{min-height:44px}}
+@media(prefers-reduced-motion:reduce){
+  button,.whatsapp-share,.contact-email,.theme-label select{transition:none!important}
+}
