@@ -870,7 +870,7 @@ function updateNewsCountdown(now) {
   const seconds = graceWindow ? Math.max(0, Math.ceil((newsReloadAt - now) / 1000)) : untilCron;
   const ring = $('cron-news-ring');
   $('cron-news-title').textContent = graceWindow
-    ? (seconds ? 'Cron reload in' : 'Reloading saved news…') : 'Next cron in';
+    ? (seconds ? 'Next update in' : 'Updating headlines…') : 'Next update in';
   $('cron-news-clock').textContent = graceWindow
     ? '00:' + String(seconds).padStart(2, '0')
     : String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');

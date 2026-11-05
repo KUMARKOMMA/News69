@@ -7,8 +7,8 @@
   <meta name="color-scheme" content="light dark">
   <title>{{ site.name }}</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='cron-animated-news-3') }}">
-  <script src="{{ url_for('static', filename='js/app.js', v='cron-animated-news-3') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='cron-mobile-4') }}">
+  <script src="{{ url_for('static', filename='js/app.js', v='cron-mobile-4') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
 </head>
@@ -17,11 +17,11 @@
   <header class="masthead">
     <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div>{{ site.name }}<span class="brand-caption">GLOBAL MARKET INTELLIGENCE</span></div></div>
     <div class="header-tools">
+      <button id="refresh" class="refresh-button" type="button"><span aria-hidden="true">↻</span> Refresh</button>
       <label class="theme-label"><span class="sr-only">Colour theme</span>
         <select id="theme" aria-label="Colour theme"><option value="system">◐ System</option><option value="light">☀ Light</option><option value="dark">☾ Dark</option></select>
       </label>
       <a id="whatsapp-share" class="whatsapp-share" href="https://wa.me/" target="_blank" rel="noopener noreferrer" aria-label="Share News 69 on WhatsApp"><span aria-hidden="true">◉</span> WhatsApp</a>
-      <button id="refresh" class="refresh-button" type="button"><span aria-hidden="true">↻</span> Refresh</button>
       <div class="header-clock"><span id="today" class="today"></span><time id="live-clock" aria-label="Current time in Asia/Kolkata" title="Current time in Asia/Kolkata; data update times are shown separately">Connecting clock…</time></div>
     </div>
   </header>
@@ -48,7 +48,7 @@
     </section>
     <div id="panel-news" role="tabpanel" aria-labelledby="tab-news" class="content-grid">
       <section id="news-section" class="news-section" aria-labelledby="news-title">
-        <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">Latest news</h2><span id="news-count" class="count-label">Connecting</span></div><div class="news-actions"><span id="cron-news-countdown" class="cron-news-countdown" role="timer" aria-label="Cron refresh countdown"><span id="cron-news-ring" class="cron-news-ring" aria-hidden="true"><span id="cron-news-seconds">30</span></span><span class="cron-news-label"><strong id="cron-news-title">Next cron in</strong><small id="cron-news-clock">05:00</small></span></span><button id="refresh-news" class="refresh-button" type="button">↻ Reload saved news</button></div></div>
+        <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">Latest news</h2><span id="news-count" class="count-label">Connecting</span></div><div class="news-actions"><span id="cron-news-countdown" class="cron-news-countdown" role="timer" aria-label="Cron refresh countdown"><span id="cron-news-ring" class="cron-news-ring" aria-hidden="true"><span id="cron-news-seconds">30</span></span><span class="cron-news-label"><strong id="cron-news-title">Next update in</strong><small id="cron-news-clock">05:00</small></span></span><button id="refresh-news" class="refresh-button" type="button">↻ Reload saved news</button></div></div>
         <p id="source-order-note" class="source-order-note" role="status" aria-live="polite">Publisher tabs · latest story update first</p>
         <div id="news-source-tabs" class="news-source-tabs" role="tablist" aria-label="News sources">
           <button id="source-all" type="button" role="tab" aria-selected="true" aria-controls="source-news-panel" tabindex="0" data-source="all" data-name="All sources"><span class="source-tab-label">All sources <span class="source-tab-count">—</span></span><small class="source-tab-time">Pinned · all publishers</small></button>

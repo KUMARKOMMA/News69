@@ -85,3 +85,26 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 .cron-news-label small{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
 @media(max-width:650px){.header-tools{gap:6px}.whatsapp-share{padding:7px 8px;font-size:10px}.news-actions{gap:7px}.cron-news-countdown{gap:5px}.cron-news-ring{width:28px;height:28px}}
 @media(prefers-reduced-motion:reduce){.cron-news-ring{transition:none}}
+
+/* Keep the cron timer and reload control aligned on narrow news layouts. */
+@media(max-width:560px){
+  .news-heading{align-items:flex-start;gap:8px}
+  .news-heading .heading-group{min-width:0}
+  .news-actions{width:100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px}
+  .cron-news-countdown{min-width:0;white-space:normal;gap:6px}
+  .cron-news-label{min-width:0}
+  .cron-news-label strong{font-size:9px}
+  .cron-news-label small{font-size:10px}
+  #refresh-news{white-space:nowrap;max-width:100%;padding:8px 9px;font-size:10px}
+}
+@media(max-width:370px){
+  .news-actions{grid-template-columns:minmax(0,1fr) auto;gap:5px}
+  .cron-news-ring{width:25px;height:25px}
+  .cron-news-countdown{gap:4px}
+  .cron-news-label strong{font-size:8px}
+  #refresh-news{font-size:9px;padding:7px 7px}
+}
+.header-tools>#refresh{order:0}
+.header-tools>.theme-label{order:1}
+.header-tools>#whatsapp-share{order:2}
+.header-tools>.header-clock{order:3}
