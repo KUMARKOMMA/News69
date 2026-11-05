@@ -985,7 +985,7 @@ function updateRefreshCountdown() {
     const status = !navigator.onLine ? 'Offline · showing saved news'
       : newsSchedule.status === 'running' ? 'Updating news…'
       : newsSchedule.status === 'failed' ? 'Last scheduled update failed · showing saved news'
-      : (waiting ? 'Waiting for cron job to save new headlines · ' : '') + 'Next scheduled update: ' + stamp(next) + ' · ' + String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0') + ' remaining';
+      : (waiting ? 'Waiting for new headlines to be saved · ' : '') + 'Next scheduled update: ' + stamp(next) + ' · ' + String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0') + ' remaining';
     label.textContent = 'Last updated: ' + last + ' · ' + status;
     return;
   }
