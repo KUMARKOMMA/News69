@@ -1,0 +1,5 @@
+/* Email section inherits the control room layout and theme. */
+.email-admin-preview{display:block;width:100%;min-height:620px;border:1px solid var(--border,#70523b);border-radius:10px;background:#fff;margin-top:16px}
+.email-error{color:#ffb7b7}.email-admin-preview[hidden]{display:none}
+#email-settings-form .label{margin:16px 0}#email-enabled{accent-color:#ac273d}
+@media(max-width:600px){.email-admin-preview{min-height:740px}}

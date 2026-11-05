@@ -69,7 +69,7 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
         raise ValueError("HOST must not be empty")
     # Validate the IANA database at startup, including on Windows via tzdata.
     ZoneInfo("Asia/Kolkata")
-    return {
+    values = {
         "NEWS69_ADMIN_BRIDGE_SECRET": os.getenv("NEWS69_ADMIN_BRIDGE_SECRET", ""),
         "NEWS69_ADMIN_PASSWORD_HASH": os.getenv("NEWS69_ADMIN_PASSWORD_HASH", "").strip(),
         "ADMIN_ORIGIN": os.getenv("ADMIN_ORIGIN", "https://news69.onrender.com").rstrip("/"),
@@ -98,4 +98,6 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
         "INDIA_TIMEZONE": "Asia/Kolkata",
         "MAX_CONTENT_LENGTH": 16 * 1024,
     }
-
+    from services.email_digest import load_email_config
+    load_email_config(values, os.environ)
+    return values

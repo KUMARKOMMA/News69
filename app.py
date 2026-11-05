@@ -259,6 +259,8 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     app.register_blueprint(api)
     app.extensions['site_settings'] = SettingsService(app)
     init_admin(app)
+    from services.email_routes import install_email
+    install_email(app)
     app.extensions['scheduled_news'] = ScheduledNewsRefresh(app)
     from services.scheduled_news import ScheduledMarketDataRefresh
     app.extensions['scheduled_market_data'] = ScheduledMarketDataRefresh(app)
@@ -306,6 +308,12 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         # Reopening the dashboard must fetch the current deployed HTML.
         if response.is_json or request.path.startswith('/admin') or request.endpoint in ('web.index', 'web.legal_page'):
             response.headers['Cache-Control'] = 'no-store'
+        if request.path.startswith('/email/') or request.path.startswith('/api/email/'):
+            response.headers['Cache-Control'] = 'no-store'
+            response.headers['Referrer-Policy'] = 'no-referrer'
+            response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+        if request.endpoint == 'email_digest.owner_preview':
+            response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
         return optimize_response(response)
 
     @app.errorhandler(HTTPException)

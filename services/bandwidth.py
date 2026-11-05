@@ -21,7 +21,7 @@ def snapshot_signature(payload):
 
 def optimize_response(response):
     # Login, owner APIs and authenticated tasks retain their no-store policy.
-    if request.path.startswith('/admin') or request.path.startswith('/api/tasks/'):
+    if request.path.startswith('/admin') or request.path.startswith('/api/tasks/') or request.path.startswith('/api/email/') or request.path.startswith('/email/'):
         return response
     static = request.endpoint == 'static'
     if static:
