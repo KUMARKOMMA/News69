@@ -372,3 +372,23 @@ than waiting in WSGI threads. Sequential manual refresh still bypasses cache.
 Quotes/events are loaded when their tabs are opened rather than on the news-only
 landing page. The bot handles channel ingestion outside the slow-command lock,
 while retaining serial command execution and offloading receipt database calls.
+
+### Direct website admin password
+
+Open `/admin/login` or use **Admin login** in the public footer. This website-only
+password grants the existing owner dashboard session for 30 minutes. Existing
+Telegram ticket login remains available and no bot configuration is changed.
+
+Set `NEWS69_ADMIN_PASSWORD_HASH` on the News69 Render web service to a Werkzeug
+password hash. Generate one locally without putting the password in shell history:
+
+```bash
+python -c "from getpass import getpass; from werkzeug.security import generate_password_hash; print(generate_password_hash(getpass('New website password: '), method='pbkdf2:sha256:600000'))"
+```
+
+Copy the resulting hash into the environment setting and deploy. Keep the password
+in your password manager. Changing or clearing the hash invalidates password
+sessions; clearing it disables direct password login. Bot credentials and bot
+login sessions are independent. The login is same-origin with CSRF protection and
+allows at most five password attempts per minute and twenty per fifteen minutes
+per web process. After an application restart, sign in again.

@@ -71,6 +71,7 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
     ZoneInfo("Asia/Kolkata")
     return {
         "NEWS69_ADMIN_BRIDGE_SECRET": os.getenv("NEWS69_ADMIN_BRIDGE_SECRET", ""),
+        "NEWS69_ADMIN_PASSWORD_HASH": os.getenv("NEWS69_ADMIN_PASSWORD_HASH", "").strip(),
         "ADMIN_ORIGIN": os.getenv("ADMIN_ORIGIN", "https://news69.onrender.com").rstrip("/"),
         "GOOGLE_ANALYTICS_ID": measurement_id,
         "NEWS_REFRESH_SECRET": refresh_secret,
