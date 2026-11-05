@@ -989,13 +989,6 @@ function renderTelegramPosts() {
         link(post.url, 'View attachment on Telegram ↗', 'telegram-inline-link'));
       card.append(attachment);
     }
-    const actions = element('div', 'telegram-post-actions');
-    actions.append(link(post.url, 'Open on Telegram ↗', 'refresh-button telegram-open'));
-    const shareUrl = 'https://t.me/share/url?' + new URLSearchParams({
-      url:post.url, text:'Post from @' + channel
-    }).toString();
-    actions.append(link(shareUrl, 'Share', 'refresh-button telegram-share'));
-    card.append(actions);
     return card;
   });
   $('telegram-posts').replaceChildren(...cards);
