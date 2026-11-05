@@ -4,6 +4,8 @@
   const list = document.getElementById('news-list');
   if (!list || typeof IntersectionObserver !== 'function') return;
   const key = 'news69:seen:v1', lifetime = 7 * 86400000;
+  let delay = 5;
+  try { const site = JSON.parse(document.body.dataset.site || '{}'); const value = Number(site.new_badge_seconds); if (Number.isInteger(value) && value >= 1 && value <= 60) delay = value; } catch { /* Keep the five-second default. */ }
   let seen = {};
   try {
     const raw = localStorage.getItem(key);
@@ -53,3 +55,4 @@
   });
   scan();
 })();
+

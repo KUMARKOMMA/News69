@@ -4,28 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="A global view of markets, cross-asset prices and financial headlines.">
-  <meta property="og:type" content="website">
-  <meta property="og:url" content="https://news69.onrender.com/">
-  <meta property="og:title" content="News69 | Your window to the markets">
-  <meta property="og:description" content="Market-moving headlines, global indices and economic events. All in one place.">
-  <meta property="og:image" content="https://news69.onrender.com/static/images/news69-share.png">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="News69 — The world moves. Stay informed. India, global markets and economy.">
-  <meta name="twitter:card" content="summary_large_image">
   <meta name="color-scheme" content="light dark">
   <title>{{ site.name }}</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='news-seen-1') }}">
-  <script src="{{ url_for('static', filename='js/app.js', v='channel-source-1') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-2') }}" defer></script>
-{% include 'partials/analytics-head.html' %}</head>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='concurrent-reads-1') }}">
+  <script src="{{ url_for('static', filename='js/app.js', v='concurrent-reads-1') }}" defer></script>
+{% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
+</head>
 <body data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
   <a class="skip-link" href="#news-section">Skip to headlines</a>
   <header class="masthead">
     <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div>{{ site.name }}<span class="brand-caption">GLOBAL MARKET INTELLIGENCE</span></div></div>
     <div class="header-tools">
-      <a class="whatsapp-share" href="https://wa.me/?text=News69%20%E2%80%94%20Latest%20market%20news%20and%20updates%0Ahttps%3A%2F%2Fnews69.onrender.com%2F" target="_blank" rel="noopener noreferrer" aria-label="Share News69 on WhatsApp (opens in a new tab)"><span aria-hidden="true">💬</span> WhatsApp</a>
       <label class="theme-label"><span class="sr-only">Colour theme</span>
         <select id="theme" aria-label="Colour theme"><option value="system">◐ System</option><option value="light">☀ Light</option><option value="dark">☾ Dark</option></select>
       </label>
@@ -41,8 +31,8 @@
         <nav class="dashboard-tabs" role="tablist" aria-label="Dashboard sections">
       <button id="tab-news" role="tab" aria-selected="true" aria-controls="panel-news" tabindex="0" type="button">Latest news</button>
       <button id="tab-markets" role="tab" aria-selected="false" aria-controls="panel-markets" tabindex="-1" type="button">Markets & indices</button>
-      <button id="tab-assets" role="tab" aria-selected="false" aria-controls="panel-assets" tabindex="-1" type="button">COMMODITIES</button>
-      <button id="tab-horizon" role="tab" aria-selected="false" aria-controls="panel-horizon" tabindex="-1" type="button">EVENTS</button>
+      <button id="tab-assets" role="tab" aria-selected="false" aria-controls="panel-assets" tabindex="-1" type="button">Across asset classes</button>
+      <button id="tab-horizon" role="tab" aria-selected="false" aria-controls="panel-horizon" tabindex="-1" type="button">On the horizon</button>
       <button id="tab-weekly" role="tab" aria-selected="false" aria-controls="panel-weekly" tabindex="-1" type="button">Last Week</button>
       <button id="tab-telegram" role="tab" aria-selected="false" aria-controls="panel-telegram" tabindex="-1" type="button">Telegram</button>
       <button id="tab-contact" role="tab" aria-selected="false" aria-controls="panel-contact" tabindex="-1" type="button">Contact Us</button>
@@ -106,14 +96,14 @@
     </div>
     <section id="panel-assets" role="tabpanel" aria-labelledby="tab-assets" hidden>
       <section class="panel" aria-labelledby="assets-title">
-          <div class="panel-heading"><h2 id="assets-title">COMMODITIES</h2><span aria-hidden="true">↗</span></div>
+          <div class="panel-heading"><h2 id="assets-title">Across asset classes</h2><span aria-hidden="true">↗</span></div>
           <div id="assets" class="asset-list" aria-busy="true"></div>
           <p class="panel-footnote">Oil & gold: futures · BTC: USD · USD/INR: ₹ per US$<br>Changes versus the previous session close.</p>
         </section>
     </section>
     <section id="panel-horizon" role="tabpanel" aria-labelledby="tab-horizon" hidden>
       <section class="panel calendar-panel" aria-labelledby="events-title">
-          <div class="panel-heading"><h2 id="events-title">EVENTS</h2><span class="calendar-icon" aria-hidden="true">▦</span></div>
+          <div class="panel-heading"><h2 id="events-title">On the horizon</h2><span class="calendar-icon" aria-hidden="true">▦</span></div>
           <p class="panel-intro">Policy decisions & major earnings</p>
           <div class="calendar-filters" role="group" aria-label="Filter calendar">
             <button type="button" class="calendar-filter active" data-kind="all" aria-pressed="true">All</button>
@@ -140,8 +130,8 @@
       <details class="source-panel"><summary>Weekly report sources</summary><ul id="weekly-sources"></ul></details>
     </section>
     <section id="panel-telegram" role="tabpanel" aria-labelledby="tab-telegram" hidden>
-      <div class="section-heading"><div><div class="eyebrow">NEWS 69 ON TELEGRAM</div><h2 id="telegram-channel-name">@news69k</h2></div><a id="telegram-channel-link" class="refresh-button" href="https://t.me/news69k" target="_blank" rel="noopener noreferrer">Join Channel ↗</a></div>
-      <p id="telegram-channel-description" class="subtitle">Posts from @news69k follow the owner’s auto-delete settings. Media opens in Telegram.</p>
+      <div class="section-heading"><div><div class="eyebrow">NEWS 69 ON TELEGRAM</div><h2>@news69k</h2></div><a class="refresh-button" href="https://t.me/news69k" target="_blank" rel="noopener noreferrer">Join Channel ↗</a></div>
+      <p class="subtitle">Posts from @news69k follow the owner’s auto-delete settings. Media opens in Telegram.</p>
       <div class="section-heading"><span id="telegram-updated" class="section-note">Updates every 10 seconds while this tab is open</span><button id="refresh-telegram" class="refresh-button" type="button">↻ Refresh posts</button></div>
       <p id="telegram-notice" class="inline-notice" role="status"></p>
       <div id="telegram-posts" class="news-list" aria-live="polite"></div><nav id="telegram-pagination" class="news-pagination" aria-label="Telegram post pages" hidden><button id="telegram-previous" class="refresh-button" type="button">← Previous</button><span id="telegram-page-label" role="status"></span><button id="telegram-next" class="refresh-button" type="button">Next →</button></nav>
@@ -159,5 +149,4 @@
   <noscript><p class="notice">JavaScript is required to load quotes, headlines and the event calendar.</p></noscript>
 {% include 'partials/analytics-controls.html' %}</body>
 </html>
-
 
