@@ -13,6 +13,7 @@ from config import load_config
 from providers.fyers_provider import FyersProvider
 from providers.yfinance_provider import YFinanceProvider
 from services.cache import MemoryTTLCache
+from services.bandwidth import optimize_response
 from services.common import now_iso
 from services.events import EventsService
 from services.news import NewsService, REGIONS
@@ -301,7 +302,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         # Reopening the dashboard must fetch the current deployed HTML.
         if response.is_json or request.path.startswith('/admin') or request.endpoint in ('web.index', 'web.legal_page'):
             response.headers['Cache-Control'] = 'no-store'
-        return response
+        return optimize_response(response)
 
     @app.errorhandler(HTTPException)
     def http_error(error):

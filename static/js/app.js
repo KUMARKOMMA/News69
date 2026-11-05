@@ -101,6 +101,35 @@ function empty(container, title, message, retry) {
   container.replaceChildren(panel);
 }
 
+// Keep validators scoped to the exact filtered URL; never reuse another source's data.
+const feedResponses = new Map();
+async function conditionalFeed(path, signal) {
+  const saved = feedResponses.get(path);
+  const headers = saved?.etag ? {'If-None-Match':saved.etag} : {};
+  const response = await fetch(path, {signal, cache:'no-store', headers});
+  let data;
+  const unchanged = response.status === 304;
+  if (unchanged) {
+    if (!saved) throw new Error('No saved response for this feed');
+    data = {...saved.data};
+    const version = response.headers.get('X-Snapshot-Version');
+    if (version) data.cache = {...data.cache, updated_at:version};
+    const updated = response.headers.get('X-Updated-At');
+    const scheduled = response.headers.get('X-Scheduled-At');
+    if (updated) data.updated_at = updated;
+    if (scheduled) data.cron_completed_at = scheduled;
+  } else {
+    data = await response.json();
+  }
+  const etag = response.headers.get('ETag') || (unchanged ? saved?.etag : null);
+  if ((response.ok || unchanged) && etag && data.status !== 'pending' && data.status !== 'unavailable') {
+    feedResponses.delete(path);
+    feedResponses.set(path, {etag, data});
+    while (feedResponses.size > 24) feedResponses.delete(feedResponses.keys().next().value);
+  } else if (!response.ok && !unchanged) feedResponses.delete(path);
+  return {response, data, unchanged};
+}
+
 async function requestData(name, path, render, timeout = 90000, replace = false) {
   if (state.requests[name] && !replace) return state.requests[name].promise;
   if (replace && state.requests[name]) state.requests[name].controller.abort();
@@ -110,10 +139,9 @@ async function requestData(name, path, render, timeout = 90000, replace = false)
   const timer = setTimeout(() => controller.abort(), timeout);
   const promise = (async () => {
     try {
-      let response, data;
+      let response, data, unchanged;
       do {
-        response = await fetch(path, { signal: controller.signal, cache: "no-store" });
-        data = await response.json();
+        ({response, data, unchanged} = await conditionalFeed(path, controller.signal));
         if (data.status !== 'pending') break;
         const notice = $(name + '-notice');
         if (notice) notice.textContent = data.note || 'Loading latest data…';
@@ -124,13 +152,17 @@ async function requestData(name, path, render, timeout = 90000, replace = false)
           if (controller.signal.aborted) stop();
         });
       } while (!controller.signal.aborted);
-      if (!response.ok && !(response.status === 503 && data.status === "unavailable")) {
+      if (!response.ok && response.status !== 304 && !(response.status === 503 && data.status === "unavailable")) {
         throw new Error("Request failed");
       }
       if (sequence !== state.sequences[name]) return;
       state.lastPoll[name] = Date.now();
       state.failures[name] = false;
       render(data);
+      if (unchanged && name === 'news') {
+        const notice = $('news-notice');
+        notice.textContent += (notice.textContent ? ' ' : '') + 'You’re up to date with saved headlines.';
+      }
       if (data.refreshing && ['quotes','events','weekly','summary'].includes(name)) {
         setTimeout(() => { if (sequence === state.sequences[name] && !document.hidden) requestData(name, path, render, timeout); }, 3000);
       }
@@ -218,11 +250,8 @@ function restorePanelPreviews() {
 }
 function preloadPanels() {
   if (!navigator.onLine || document.hidden) return;
-  // Start a bounded pair first; keep the heavier weekly provider work behind them.
-  Promise.allSettled([refreshQuotes(), refreshEvents()]).then(() => {
-    if (!document.hidden && navigator.onLine) refreshWeekly();
-  });
-  refreshTelegram(false);
+  // Keep the main price/calendar panels ready. Weekly and Telegram load when opened.
+  Promise.allSettled([refreshQuotes(), refreshEvents()]);
 }
 
 function renderQuotes(data) {
@@ -778,7 +807,7 @@ function poll() {
   if (document.hidden || !navigator.onLine) return;
   checkNewsVersion();
   if (!$('panel-markets').hidden || !$('panel-assets').hidden || !$('panel-horizon').hidden) checkMarketDataVersion();
-  if (Date.now() - (state.lastPoll.news || 0) >= NEWS_INTERVAL) refreshNews();
+  if (!$('panel-news').hidden && Date.now() - (state.lastPoll.news || 0) >= NEWS_INTERVAL) refreshNews();
   if (!$('panel-weekly').hidden && Date.now() - (state.lastPoll.weekly || 0) >= 3600000) refreshWeekly();
   if ($("summary-panel") && Date.now() - (state.lastPoll.summary || 0) >= 3600000) {
     requestData("summary", "/api/summary", renderSummary);
@@ -1012,9 +1041,8 @@ async function refreshTelegram(force = false) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
-    const response = await fetch('/api/telegram' + (force ? '?refresh=1' : ''), {signal: controller.signal, cache:'no-store'});
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.note || 'Telegram feed unavailable');
+    const {response, data} = await conditionalFeed('/api/telegram' + (force ? '?refresh=1' : ''), controller.signal);
+    if (!response.ok && response.status !== 304) throw new Error(data.note || 'Telegram feed unavailable');
     if (!Array.isArray(data.items)) throw new Error('Invalid response');
     if (typeof data.channel === 'string' && /^[a-z][a-z0-9_]{4,31}$/.test(data.channel)) {
       const heading = $('telegram-channel-name'), join = $('telegram-channel-link'), description = $('telegram-channel-description');

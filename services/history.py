@@ -1,6 +1,8 @@
 """Background archive delivery and bounded seven-day history queries."""
 from collections import OrderedDict
 import logging
+import hashlib
+import json
 from threading import Lock, Thread
 from time import sleep, monotonic
 from urllib.parse import urlencode
@@ -12,17 +14,26 @@ log=logging.getLogger(__name__)
 class NewsHistoryService:
     def __init__(self,config):
         self.config=config;self.pending=OrderedDict();self.lock=Lock();self.running=False
+        self.acknowledged=OrderedDict()
     def submit(self,items):
         if not self.config.get('NEWS69_ADMIN_BRIDGE_SECRET'):return
         with self.lock:
             for item in items:
                 if not item.get('url') or len(item['url'])>2048:continue
                 key=(item['source_id'],item['url'])
-                self.pending[key]={k:item.get(k) for k in ('source_id','source','headline','summary','url','region','published_at')}
+                record={k:item.get(k) for k in ('source_id','source','headline','summary','url','region','published_at')}
+                sent=self.acknowledged.get(key)
+                # Only acknowledged uploads may suppress a retry. Refresh retention daily.
+                if key not in self.pending and sent and sent[0]==self.fingerprint(record) and monotonic()-sent[1]<86400:
+                    continue
+                self.pending[key]=record
                 while len(self.pending)>6000:self.pending.popitem(last=False)
             if self.running or not self.pending:return
             self.running=True
         Thread(target=self._deliver,name='news-history-delivery',daemon=True).start()
+    @staticmethod
+    def fingerprint(record):
+        return hashlib.sha256(json.dumps(record,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
     def _deliver(self):
         failures=0
         while True:
@@ -33,7 +44,10 @@ class NewsHistoryService:
                 bridge(self.config,'history',method='POST',payload={'items':[item for _,item in batch]})
                 with self.lock:
                     for key,item in batch:
+                        self.acknowledged[key]=(self.fingerprint(item),monotonic())
+                        self.acknowledged.move_to_end(key)
                         if self.pending.get(key)==item:self.pending.pop(key,None)
+                    while len(self.acknowledged)>6000:self.acknowledged.popitem(last=False)
                 failures=0
             except Exception as error:
                 failures+=1;log.warning('News archive delivery temporarily unavailable (%s)',type(error).__name__)

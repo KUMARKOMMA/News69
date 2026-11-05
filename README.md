@@ -392,3 +392,26 @@ sessions; clearing it disables direct password login. Bot credentials and bot
 login sessions are independent. The login is same-origin with CSRF protection and
 allows at most five password attempts per minute and twenty per fifteen minutes
 per web process. After an application restart, sign in again.
+
+### Bandwidth controls
+
+Successful archive uploads are fingerprinted in a bounded process-local cache.
+Unchanged records are skipped for 24 hours; new or edited records are queued
+immediately. Failures remain queued and an edit arriving during an upload is sent
+afterward. A restart clears the fingerprints, so the first import may resend
+existing records safely. Daily resubmission preserves archive retention.
+
+Public news, quotes, events, weekly and Telegram responses support weak ETags.
+The client retains at most 24 exact-URL responses and sends If-None-Match on later
+reads. A 304 updates check/version metadata without transferring the unchanged
+feed. Changed/expired/deleted Telegram posts still return a new list, and failed
+verification hides posts. Manual Telegram refresh continues to verify upstream.
+
+Public text/JSON responses over 1 KB are gzip-compressed when accepted and
+smaller after compression. Versioned CSS/JS is cached for a year; bump its query
+version when editing it. Other static files cache for one hour. Admin/login and
+authenticated task responses retain no-store and are excluded from compression.
+
+News remains scheduled every five minutes; quotes every minute and events every
+six hours. The website still restores available browser previews. Weekly and
+Telegram network reads start when their tabs open. No bot settings are changed.
