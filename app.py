@@ -68,6 +68,21 @@ def news_version():
     return jsonify(version=metadata['updated_at'], schedule=current_app.extensions['scheduled_news'].public_status())
 
 
+@api.get('/market-data/version')
+def market_data_version():
+    """Lightweight version and schedule metadata for saved quote/calendar snapshots."""
+    cache = current_app.extensions['market_cache']
+    scheduler = current_app.extensions['scheduled_market_data']
+    now = now_iso()
+    return jsonify(
+        server_time=now,
+        quotes={'version': cache.inspect('quotes')['updated_at'],
+                'schedule': scheduler.public_status('quotes')},
+        events={'version': cache.inspect('events')['updated_at'],
+                'schedule': scheduler.public_status('events')},
+    )
+
+
 @api.get('/news')
 def news():
     regions = {r.lower(): r for r in (*REGIONS, 'All')}
@@ -214,6 +229,8 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     app.extensions['site_settings'] = SettingsService(app)
     init_admin(app)
     app.extensions['scheduled_news'] = ScheduledNewsRefresh(app)
+    from services.scheduled_news import ScheduledMarketDataRefresh
+    app.extensions['scheduled_market_data'] = ScheduledMarketDataRefresh(app)
     app.register_blueprint(tasks)
 
     request_slots = BoundedSemaphore(8)

@@ -7,6 +7,11 @@ try { siteConfig = JSON.parse(document.body.dataset.site || '{}'); } catch { /* 
 const NEWS_INTERVAL = 300000;
 let newsSchedule = null;
 let newsServerOffset = 0;
+let marketDataMeta = null;
+let marketServerOffset = 0;
+let marketVersionPending = false;
+const marketReloadedBoundaries = {quotes: null, events: null};
+const marketDataSeen = {quotes: null, events: null};
 let newsBoundary = null;
 let newsReloadAt = null;
 let newsReloadTriggered = false;
@@ -656,12 +661,82 @@ async function checkNewsVersion() {
   finally { clearTimeout(timer); newsVersionPending = false; }
 }
 
+async function checkMarketDataVersion() {
+  const marketsOpen = !$('panel-markets').hidden || !$('panel-assets').hidden;
+  const eventsOpen = !$('panel-horizon').hidden;
+  if (document.hidden || !navigator.onLine || (!marketsOpen && !eventsOpen) || marketVersionPending) return;
+  marketVersionPending = true;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch('/api/market-data/version', {signal: controller.signal, cache:'no-store'});
+    if (!response.ok) return;
+    const data = await response.json();
+    marketDataMeta = data;
+    marketServerOffset = Date.parse(data.server_time) - Date.now();
+    for (const scope of ['quotes', 'events']) {
+      const sectionOpen = scope === 'quotes' ? marketsOpen : eventsOpen;
+      if (!sectionOpen || !data[scope]) continue;
+      const currentVersion = data[scope].version;
+      const renderedVersion = scope === 'quotes' ? state.quotes?.cache?.updated_at : state.events?.cache?.updated_at;
+      const previousVersion = marketDataSeen[scope];
+      if (previousVersion === null) marketDataSeen[scope] = renderedVersion || currentVersion || null;
+      else if (currentVersion && currentVersion !== previousVersion) {
+        marketDataSeen[scope] = currentVersion;
+        if (renderedVersion !== currentVersion) {
+          if (scope === 'quotes') refreshQuotes();
+          else refreshEvents();
+        }
+      }
+    }
+    updateRefreshCountdown();
+  } catch { /* Keep the existing saved market and calendar values on polling errors. */ }
+  finally { clearTimeout(timer); marketVersionPending = false; }
+}
+
+function marketScheduleCountdown(scope) {
+  const section = marketDataMeta?.[scope];
+  if (!section?.schedule) return;
+  const schedule = section.schedule;
+  const interval = Number(schedule.interval_seconds || (scope === 'quotes' ? 60 : 21600)) * 1000;
+  const now = Date.now() + marketServerOffset;
+  const nextBoundary = Date.parse(schedule.next_scheduled_at);
+  if (!Number.isFinite(nextBoundary)) return;
+  const currentBoundary = nextBoundary - interval;
+  const refreshAt = now <= currentBoundary + 30000 ? currentBoundary + 30000 : nextBoundary + 30000;
+  const boundaryKey = String(refreshAt - 30000);
+  const seconds = Math.max(0, Math.ceil((refreshAt - now) / 1000));
+  const label = $('refresh-countdown');
+  const scopeName = scope === 'quotes'
+    ? (document.querySelector('.dashboard-tabs [aria-selected="true"]')?.id === 'tab-assets' ? 'Across asset classes' : 'Markets & indices')
+    : 'Events';
+  const last = schedule.last_success_at
+    ? new Intl.DateTimeFormat('en-IN', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', day:'numeric', month:'short'}).format(new Date(schedule.last_success_at)) + ' IST'
+    : 'waiting for first scheduled refresh';
+  if (schedule.status === 'running') label.textContent = scopeName + ' · Scheduled refresh running · last saved ' + last;
+  else if (!navigator.onLine) label.textContent = scopeName + ' · Offline · showing saved data';
+  else if (seconds === 0) label.textContent = scopeName + ' · Reloading saved data…';
+  else {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const remaining = hours ? hours + 'h ' + String(minutes).padStart(2, '0') + 'm'
+      : String(minutes).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+    label.textContent = scopeName + ' · Next update in ' + remaining + ' · Last updated ' + last;
+  }
+  if (now >= refreshAt && marketReloadedBoundaries[scope] !== boundaryKey &&
+      !document.hidden && navigator.onLine) {
+    marketReloadedBoundaries[scope] = boundaryKey;
+    if (scope === 'quotes') refreshQuotes();
+    else refreshEvents();
+    checkMarketDataVersion();
+  }
+}
+
 function poll() {
   if (document.hidden || !navigator.onLine) return;
   checkNewsVersion();
-  if ((!$('panel-markets').hidden || !$('panel-assets').hidden) && Date.now() - (state.lastPoll.quotes || 0) >= QUOTE_INTERVAL) refreshQuotes();
+  if (!$('panel-markets').hidden || !$('panel-assets').hidden || !$('panel-horizon').hidden) checkMarketDataVersion();
   if (Date.now() - (state.lastPoll.news || 0) >= NEWS_INTERVAL) refreshNews();
-  if (!$('panel-horizon').hidden && Date.now() - (state.lastPoll.events || 0) >= 3600000) refreshEvents();
   if (!$('panel-weekly').hidden && Date.now() - (state.lastPoll.weekly || 0) >= 3600000) refreshWeekly();
   if ($("summary-panel") && Date.now() - (state.lastPoll.summary || 0) >= 3600000) {
     requestData("summary", "/api/summary", renderSummary);
@@ -700,6 +775,7 @@ function activateTab(button) {
   watchArticleSummaries();
   if (button.id === 'tab-telegram') refreshTelegram(true);
   if (button.id === 'tab-news') checkNewsVersion();
+  if (['tab-markets','tab-assets','tab-horizon'].includes(button.id)) checkMarketDataVersion();
   if (['tab-markets','tab-assets'].includes(button.id) && (!state.quotes || Date.now() - (state.lastPoll.quotes || 0) >= QUOTE_INTERVAL)) refreshQuotes();
   if (button.id === 'tab-horizon' && (!state.events || Date.now() - (state.lastPoll.events || 0) >= 3600000)) refreshEvents();
   if (button.id === 'tab-weekly' && (!state.weekly || Date.now() - (state.lastPoll.weekly || 0) >= 3600000)) refreshWeekly();
@@ -911,6 +987,16 @@ function updateRefreshCountdown() {
       : newsSchedule.status === 'failed' ? 'Last scheduled update failed · showing saved news'
       : (waiting ? 'Waiting for cron job to save new headlines · ' : '') + 'Next scheduled update: ' + stamp(next) + ' · ' + String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0') + ' remaining';
     label.textContent = 'Last updated: ' + last + ' · ' + status;
+    return;
+  }
+  if (selected?.id === 'tab-markets' || selected?.id === 'tab-assets') {
+    if (!marketDataMeta) { label.textContent = 'Checking scheduled market data updates…'; return; }
+    marketScheduleCountdown('quotes');
+    return;
+  }
+  if (selected?.id === 'tab-horizon') {
+    if (!marketDataMeta) { label.textContent = 'Checking scheduled events update…'; return; }
+    marketScheduleCountdown('events');
     return;
   }
   const schedules = {

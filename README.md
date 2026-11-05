@@ -315,6 +315,19 @@ Set `GOOGLE_ANALYTICS_ID` to your GA4 `G-…` Measurement ID in Render's service
 
 Open Google Analytics → Reports → Realtime, allow analytics on your site in a normal browser without an analytics blocker, and confirm your visit. Standard reports can take 24–48 hours. Counts cover measured visits after installation, not historical traffic or people who decline/block analytics. GA users are an estimate, not a count of identified people. To remove tracking, clear the environment value and redeploy.
 
+### Scheduled market data refresh without visitors
+
+Use the same authenticated scheduler secret already configured for the news job. Each trigger only queues a background refresh; the website reads the cached result. Markets & indices and Across asset classes share one quotes refresh. Events has its own slower refresh.
+
+Add two **POST** jobs in cron-job.org. Use an empty body and the header `Authorization: Bearer <NEWS_REFRESH_SECRET>` for both. Set each job's timezone to **Asia/Kolkata**:
+
+| Data | URL | Schedule |
+|---|---|---|
+| Indices, USD/INR and commodities | `https://news69.onrender.com/api/tasks/refresh-quotes` | Every minute (`* * * * *`) |
+| Events calendar | `https://news69.onrender.com/api/tasks/refresh-events` | Every 6 hours (`0 */6 * * *`) |
+
+Enable failure notifications and keep response-body storage off. A `202` means the job was accepted or is already running. A successful completion appears at `GET /api/tasks/refresh-market-data/status` using the same Authorization header. Dashboard tabs show the next scheduled time in IST, wait 30 seconds after the cron boundary, and reload the saved result; open tabs also notice a new saved-data version automatically. A failed refresh keeps the previous cached data where available.
+
 ### Scheduled news refresh without visitors
 
 The deployed single-process Waitress app supports a scheduler such as cron-job.org. Set `NEWS_REFRESH_SECRET` to a dedicated cryptographically random URL-safe token (32–128 characters) in Render's service environment. Keep it separate from the owner bridge secret. Leave it blank to disable the scheduler API. The existing archive bridge must also be configured. Neither token belongs in source control, URLs, screenshots, or scheduler response logs.
