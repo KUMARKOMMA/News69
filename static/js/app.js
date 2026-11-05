@@ -7,6 +7,7 @@ try { siteConfig = JSON.parse(document.body.dataset.site || '{}'); } catch { /* 
 const NEWS_INTERVAL = 300000;
 let newsSchedule = null;
 let newsServerOffset = 0;
+let newsBoundary = null;
 const QUOTE_INTERVAL = Number(siteConfig.quotes_seconds || 60) * 1000;
 const TELEGRAM_INTERVAL = Number(siteConfig.telegram_seconds || 10) * 1000;
 const NEWS_PAGE_SIZE = 7;
@@ -846,13 +847,30 @@ async function refreshTelegram(force = false) {
 }
 $('refresh-telegram').addEventListener('click', () => refreshTelegram(true));
 function updateTelegramCountdown() { updateRefreshCountdown(); }
+function reloadNewsAtBoundary(now) {
+  const boundary = Math.floor(now / NEWS_INTERVAL) * NEWS_INTERVAL;
+  if (newsBoundary === null) { newsBoundary = boundary; return; }
+  if (boundary <= newsBoundary || document.hidden || !navigator.onLine || historyView) return;
+  newsBoundary = boundary;
+  $('refresh-news').disabled = true;
+  $('refresh-news').textContent = 'Loading saved news…';
+  // Read saved headlines once per shared boundary; version polling then picks up
+  // the cron result as soon as its storage write finishes.
+  refreshNews();
+  checkNewsVersion();
+}
+
 function updateRefreshCountdown() {
   const label = $('refresh-countdown');
   const selected = document.querySelector('.dashboard-tabs [aria-selected="true"]');
   if (selected?.id === 'tab-news' && !historyView) {
     if (!newsSchedule) { label.textContent = 'Checking scheduled news update times…'; return; }
     const now = Date.now() + newsServerOffset;
-    const next = (Math.floor(now / NEWS_INTERVAL) + 1) * NEWS_INTERVAL;
+    reloadNewsAtBoundary(now);
+    const boundary = Math.floor(now / NEWS_INTERVAL) * NEWS_INTERVAL;
+    const next = boundary + NEWS_INTERVAL;
+    const waiting = now - boundary >= 10000 &&
+      (!newsSchedule.last_success_at || Date.parse(newsSchedule.last_success_at) < boundary);
     const remaining = Math.max(0, Math.ceil((next - now) / 1000));
     const stamp = value => new Intl.DateTimeFormat('en-IN', {
       timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit',
@@ -862,7 +880,7 @@ function updateRefreshCountdown() {
     const status = !navigator.onLine ? 'Offline · showing saved news'
       : newsSchedule.status === 'running' ? 'Updating news…'
       : newsSchedule.status === 'failed' ? 'Last scheduled update failed · showing saved news'
-      : 'Next scheduled update: ' + stamp(next) + ' · ' + String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0') + ' remaining';
+      : (waiting ? 'Waiting for cron job to save new headlines · ' : '') + 'Next scheduled update: ' + stamp(next) + ' · ' + String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0') + ' remaining';
     label.textContent = 'Last updated: ' + last + ' · ' + status;
     return;
   }
