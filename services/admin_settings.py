@@ -10,6 +10,8 @@ from werkzeug.exceptions import ServiceUnavailable, BadRequest, Conflict, Unauth
 
 log=logging.getLogger(__name__)
 BOT_ORIGIN='https://telegram-bot-multi-user.onrender.com'
+# A sleeping Render Free bot can take about a minute to wake; other external calls stay capped at 8 seconds.
+ADMIN_BRIDGE_TIMEOUT=75
 # External photos wait for the persisted preference on a cold start.
 DEFAULT_SETTINGS={'name':'News 69','contact':'Kumar','email':'kommasvjc@gmail.com','telegram_url':'https://t.me/pikinava','theme':'dark',
  'news_seconds':300,'quotes_seconds':60,'telegram_seconds':10,'new_badge_seconds':5,
@@ -26,7 +28,8 @@ def bridge(config,path,*,method='GET',payload=None):
     if len(secret)<32:raise ServiceUnavailable('Owner administration is not configured')
     kwargs={'headers':{'Authorization':'Bearer '+secret}}
     if payload is not None:kwargs['json']=payload
-    try:return json.loads(fetch(BOT_ORIGIN+'/bridge/news69/'+path,method=method,timeout=8,**kwargs))
+    try:return json.loads(fetch(BOT_ORIGIN+'/bridge/news69/'+path,method=method,
+                                   timeout=ADMIN_BRIDGE_TIMEOUT,max_timeout=ADMIN_BRIDGE_TIMEOUT,**kwargs))
     except Exception as error:
         response=getattr(error,'response',None)
         status=getattr(response,'status_code',None)
