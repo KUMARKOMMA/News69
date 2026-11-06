@@ -1,0 +1,18 @@
+<section data-panel="publishing" hidden>
+ <div class="heading"><div><div class="eyebrow">RSS CHANNEL DELIVERY</div><h1>News → Telegram</h1><p class="sub">Publish new headlines after successful scheduled news refreshes.</p></div><button class="btn" id="publishing-reload" type="button">Reload status</button></div>
+ <p id="publishing-status" class="notice" role="status">Open this section to load publishing settings.</p>
+ <form id="publishing-form" class="card">
+  <label class="check"><input id="publishing-enabled" type="checkbox"> Enable automatic channel publishing</label>
+  <label class="label">Destination public channel<input class="field" id="publishing-channel" value="@news69k" maxlength="33" required></label>
+  <p class="note">The bot must be a channel administrator with permission to post. This destination is separate from your website import source.</p>
+  <div class="formrow"><label class="label">Post format<select id="publishing-format" class="field"><option value="individual">Individual news posts</option><option value="digest">Grouped digest · up to 10 stories</option></select></label>
+  <label class="label">Region<select id="publishing-region" class="field"><option>All</option><option>India</option><option>US</option><option>Europe</option><option>Asia</option><option>Macro</option></select></label></div>
+  <label class="label">Publishers<select id="publishing-source-mode" class="field"><option value="all">All enabled RSS publishers</option><option value="selected">Selected publishers</option></select></label>
+  <div id="publishing-sources" hidden></div>
+  <label class="check"><input id="publishing-brief" type="checkbox" checked> Include an available publisher brief</label>
+  <p class="note">First refresh after enabling or changing settings establishes a baseline; old stories are not sent. Subsequent new stories enter the queue. Pausing or saving settings cancels unsent work. Messages already in flight cannot be recalled.</p>
+  <div class="actions"><button id="publishing-check" class="btn" type="button">Check channel access</button><button id="publishing-preview" class="btn" type="button">Preview posts</button><button id="publishing-save" class="btn primary" type="submit">Save settings</button></div>
+ </form>
+ <div id="publishing-preview-panel" class="card" hidden><h2>Post preview · nothing is sent</h2><pre id="publishing-preview-text" class="preview-output"></pre></div>
+ <section class="card"><h2>Delivery queue</h2><p id="publishing-counts"></p><div id="publishing-history"></div><p class="note">Unconfirmed deliveries are not automatically resent, to avoid duplicate channel posts. Review the channel before taking manual action.</p></section>
+</section>
