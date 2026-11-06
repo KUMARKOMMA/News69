@@ -198,6 +198,9 @@ def init_admin(app):
     app.extensions['admin_login_limit']=[]
     app.extensions['admin_sessions']={}
     app.register_blueprint(admin)
+    from services.telegram_publishing import publishing
+    app.register_blueprint(publishing)
     from direct_admin import install_direct_admin
     install_direct_admin(app)
+
 

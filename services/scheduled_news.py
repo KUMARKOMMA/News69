@@ -123,6 +123,14 @@ class ScheduledNewsRefresh:
             result['cron_completed_at'] = now_iso()
             news.cache.set(news.key, result, news.ttl)
             self._finish('completed', archive_delivery='confirmed', archive_total=saved['total'], **counts)
+            try:
+                from services.telegram_publishing import enqueue_snapshot
+                queued=enqueue_snapshot(self.app,result)
+                with self.lock:self.state['telegram_publishing']=queued
+            except Exception:
+                # Publishing outages never discard a successfully refreshed news snapshot.
+                with self.lock:self.state['telegram_publishing']={'status':'unavailable'}
+                log.warning('Telegram publishing handoff unavailable; news refresh remains complete')
             log.info('Scheduled news refresh completed: %s headlines, %s unavailable sources',
                      counts['headline_count'], counts['unavailable_sources'])
         except Exception as error:
@@ -247,3 +255,4 @@ class ScheduledMarketDataRefresh:
         except Exception as error:
             log.warning('Scheduled %s refresh failed at %s (%s)', scope, stage, type(error).__name__)
             self._finish(scope, 'failed', error=stage)
+
