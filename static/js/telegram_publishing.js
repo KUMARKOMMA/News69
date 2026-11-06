@@ -23,7 +23,7 @@ async function loadPublishing(){
   pub('history').replaceChildren();for(const row of state.history){const p=document.createElement('p');p.className='note';p.textContent='@'+row.channel+' · '+row.status+' · '+new Date(row.created_at*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST'+(row.error?' · '+row.error:'');pub('history').append(p);}
  }catch(error){pub('status').textContent=error.message;}
 }
-document.addEventListener('click',event=>{if(event.target.closest('[data-screen="publishing"]'))loadPublishing();});
+document.addEventListener('click',event=>{if(event.target.closest('[data-screen="publishing"], [data-go="publishing"]'))loadPublishing();});
 pub('reload').addEventListener('click',loadPublishing);
 pub('source-mode').addEventListener('change',()=>{pub('sources').hidden=pub('source-mode').value==='all';});
 pub('form').addEventListener('submit',async event=>{
