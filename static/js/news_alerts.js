@@ -36,6 +36,8 @@
   const title = document.getElementById('news-alert-title');
   const details = document.getElementById('news-alert-details');
   if (!button || !panel || !toggle || !toast) return;
+  let siteEnabled = false;
+  try { siteEnabled = JSON.parse(document.body.dataset.site || '{}').news_alerts_enabled === true; } catch { /* Wait for confirmed settings. */ }
   try { toggle.checked = localStorage.getItem(key) === 'true'; } catch { /* Session-only preference. */ }
   function dismiss() {
     if (toast.contains(document.activeElement)) button.focus();
@@ -43,6 +45,12 @@
   }
   function closeSettings() { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); button.focus(); }
   function updateLabel() { button.textContent = toggle.checked ? '🔔 News alerts: On' : '🔔 News alerts'; }
+  function applyPolicy(enabled) {
+    siteEnabled = enabled === true; button.hidden = !siteEnabled;
+    if (!siteEnabled) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); toast.hidden = true; }
+  }
+  applyPolicy(siteEnabled);
+  document.addEventListener('news69:alerts-policy', event => applyPolicy(event.detail));
   updateLabel();
   button.addEventListener('click', () => {
     panel.hidden = !panel.hidden;
@@ -71,8 +79,9 @@
   document.addEventListener('news69:filters-changed', () => { tracker.reset(); dismiss(); });
   document.addEventListener('news69:snapshot', event => {
     const {data, scope, active} = event.detail;
+    if (!data.browser_cached && typeof data.news_alerts_enabled === 'boolean') applyPolicy(data.news_alerts_enabled);
     const added = tracker.observe(data, scope);
-    if (!toggle.checked || !active || document.hidden || !added.length) return;
+    if (!siteEnabled || !toggle.checked || !active || document.hidden || !added.length) return;
     title.textContent = added.length + (added.length === 1 ? ' new headline is ready' : ' new headlines are ready');
     details.textContent = 'In your current news filters · ' + added.slice(0, 2).map(item => item.headline).join(' · ');
     toast.hidden = false;

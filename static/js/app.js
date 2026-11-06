@@ -776,6 +776,7 @@ async function checkNewsVersion() {
     const response = await fetch('/api/news/version', {signal: controller.signal, cache:'no-store'});
     if (!response.ok) return;
     const data = await response.json();
+    document.dispatchEvent(new CustomEvent('news69:alerts-policy', {detail:data.news_alerts_enabled === true}));
     const photosChanged = typeof data.photos_enabled === 'boolean' && data.photos_enabled !== (siteConfig.rss_images_enabled !== false);
     if (typeof data.photos_enabled === 'boolean') siteConfig.rss_images_enabled = data.photos_enabled;
     if (photosChanged && state.news) drawNews();
