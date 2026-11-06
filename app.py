@@ -69,6 +69,7 @@ def news_version():
     """Cheap change detection for open dashboards; never fetch publishers."""
     metadata = current_app.extensions['market_cache'].inspect('news')
     return jsonify(version=metadata['updated_at'], photos_enabled=site_values().get('rss_images_enabled', True),
+                   news_alerts_enabled=site_values().get('news_alerts_enabled', False),
                    schedule=current_app.extensions['scheduled_news'].public_status())
 
 
@@ -161,6 +162,7 @@ def news():
         return jsonify(status='pending', refreshing=True, retry_after_seconds=2,
                        note='Loading saved headlines…')
     result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True, sector=sector)
+    result['news_alerts_enabled'] = site_values().get('news_alerts_enabled', False)
     result['photos_enabled'] = site_values().get('rss_images_enabled', True)
     if not result['photos_enabled']:
         result['items'] = [{**item, 'image_url': None} for item in result['items']]
@@ -342,6 +344,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
 if __name__ == '__main__':
     application = create_app()
     application.run(host=application.config['HOST'], port=application.config['PORT'], debug=False)
+
 
 
 
