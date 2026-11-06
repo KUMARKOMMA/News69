@@ -24,7 +24,7 @@ if (whatsappShare) {
 }
 const NEWS_PAGE_SIZE = 7;
 const state = {
-  region: "All", source: "all", query: "", news: null, quotes: null, events: null, weekly: null,
+  region: "All", sector: "All", source: "all", query: "", news: null, quotes: null, events: null, weekly: null,
   earningsRegion: "All", kind: "all", newsPage: 1, weeklyPage: 1, eventLimit: 6, requests: {}, sequences: {},
   lastPoll: {}, failures: {}, searchTimer: null
 };
@@ -444,6 +444,7 @@ function storyCard(item, historical = false) {
     const time = element("time", "story-time", historical ? formatTime(stamp, "Asia/Kolkata", true) : (updated ? 'Updated ' : '') + relativeTime(stamp));
     if (stamp) { time.dateTime = stamp; time.title = (updated ? 'Publisher updated: ' : '') + formatTime(stamp, "Asia/Kolkata", true); }
     meta.append(time);
+    for (const sector of (item.sectors || []).slice(0, 2)) meta.append(element('span', 'story-sector', sector));
     const title = element("h3");
     title.append(link(item.url, item.headline));
     const text = genuineSummary(item) ? item.summary : "Reading original article for a short brief…";
@@ -458,7 +459,7 @@ function storyCard(item, historical = false) {
 
 const NEWS_BROWSER_CACHE = 'news69:last-news:v1';
 function saveNewsPreview(data) {
-  if (siteConfig.saved_news === false || state.source !== 'all' || state.region !== 'All' || state.query || !data.items?.length || data.browser_cached) return;
+  if (siteConfig.saved_news === false || state.source !== 'all' || state.region !== 'All' || state.sector !== 'All' || state.query || !data.items?.length || data.browser_cached) return;
   try { localStorage.setItem(NEWS_BROWSER_CACHE, JSON.stringify({saved_at:Date.now(), data:{...data, refreshing:false}})); } catch { /* Optional bounded browser cache. */ }
 }
 function restoreNewsPreview() {
@@ -499,9 +500,9 @@ function updateSourceSelection() {
   }
   const selected = $('source-' + state.source);
   if (!historyView) $('source-news-panel').setAttribute('aria-labelledby', selected.id);
-  $('selected-news-source').textContent = selected.dataset.name + ' · ' + (state.region === 'All' ? 'All regions' : state.region);
+  $('selected-news-source').textContent = selected.dataset.name + ' · ' + (state.region === 'All' ? 'All regions' : state.region) + (state.sector === 'All' ? '' : ' · ' + state.sector);
   $('search').placeholder = 'Search ' + selected.dataset.name.toLowerCase() + '…';
-  $('clear-news-filters').hidden = state.region === 'All' && !state.query;
+  $('clear-news-filters').hidden = state.region === 'All' && state.sector === 'All' && !state.query;
 }
 function sourceStoryTime(value) {
   const time = typeof value === 'string' && value ? Date.parse(value) : NaN;
@@ -578,7 +579,8 @@ $('news-source-tabs').addEventListener('keydown', event => {
   if (next !== null) { event.preventDefault(); selectNewsSource(tabs[next].dataset.history ? 'history' : tabs[next].dataset.source, true); }
 });
 $('clear-news-filters').addEventListener('click', () => {
-  clearTimeout(state.searchTimer); state.region = 'All'; state.query = ''; $('search').value = '';
+  clearTimeout(state.searchTimer); state.region = 'All'; state.sector = 'All'; state.query = '';
+  for (const button of $('sector-filters').querySelectorAll('[data-sector]')) { const active = button.dataset.sector === 'All'; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); } $('search').value = '';
   for (const button of $('region-filters').querySelectorAll('[data-region]')) { const active = button.dataset.region === 'All'; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); }
   applyFilters();
 });
@@ -593,7 +595,7 @@ function drawNews() {
     } else if (state.source !== 'all' && (data.sources || []).some(s => s.id === state.source && s.status === 'unavailable')) {
       empty($('news-list'), 'This source is temporarily unavailable', 'Other sources are still available. Choose All sources or try again later.', () => selectNewsSource('all'));
     } else empty($("news-list"), data.status === "unavailable" ? "News sources unavailable" : "No matching headlines",
-      data.status === "unavailable" ? "The dashboard will retry automatically." : "Try another region or a broader search.");
+      data.status === "unavailable" ? "The dashboard will retry automatically." : "Try another sector, region or a broader search.");
   }
   const items = data.items || [];
   const pages = Math.max(1, Math.ceil(items.length / NEWS_PAGE_SIZE));
@@ -678,7 +680,7 @@ function updateConnection() {
 }
 function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuotes); }
 function refreshNews(replace = false) {
-  const query = new URLSearchParams({ region: state.region, source: state.source, q: state.query, limit: "200" });
+  const query = new URLSearchParams({ region: state.region, sector: state.sector, source: state.source, q: state.query, limit: "200" });
   return requestData("news", "/api/news?" + query.toString(), renderNews, 90000, replace);
 }
 function refreshEvents() { return requestData("events", "/api/events", renderEvents); }
@@ -717,9 +719,19 @@ $("region-filters").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-region]");
   if (!button) return;
   state.region = button.dataset.region;
-  document.querySelectorAll(".chip").forEach(n => {
+  $('region-filters').querySelectorAll('[data-region]').forEach(n => {
     n.classList.toggle("active", n === button); n.setAttribute("aria-pressed", String(n === button));
   });
+  applyFilters();
+});
+$('sector-filters').addEventListener('click', event => {
+  const button = event.target.closest('button[data-sector]');
+  if (!button || state.sector === button.dataset.sector) return;
+  state.sector = button.dataset.sector;
+  for (const chip of $('sector-filters').querySelectorAll('[data-sector]')) {
+    const active = chip === button;
+    chip.classList.toggle('active', active); chip.setAttribute('aria-pressed', String(active));
+  }
   applyFilters();
 });
 $("search").addEventListener("input", (event) => {
@@ -1017,7 +1029,9 @@ function renderTelegramPosts() {
     const posted = element('time', 'story-time', 'Posted ' + telegramPostTime(post.published_at));
     if (post.published_at) posted.dateTime = post.published_at;
     identity.append(posted);
-    meta.append(identity);
+    const avatar = element('span', 'telegram-avatar', channel.slice(0, 1).toUpperCase());
+    avatar.setAttribute('aria-hidden', 'true');
+    meta.append(avatar, identity);
     card.append(meta);
     if (post.expires_at) card.dataset.expiresAt = post.expires_at;
     if (text) {
@@ -1212,6 +1226,7 @@ function istDay(offset=0) {
 }
 function showNewsHistory() {
   historyView=true;
+  $('sector-filters').hidden=true;
   for(const tab of $('news-source-tabs').querySelectorAll('[role=tab]')) {const active=tab.id==='source-history';tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;}
   $('current-news-controls').hidden=false;$('current-news-controls').querySelector('.search-box').hidden=true;
   for(const button of $('region-filters').querySelectorAll('[data-region]')){button.classList.remove('active');button.setAttribute('aria-pressed','false');}
@@ -1221,6 +1236,7 @@ function showNewsHistory() {
   loadHistory();
 }
 function leaveNewsHistory() {
+  $('sector-filters').hidden=false;
   historyView=false;$('source-history').setAttribute('aria-pressed','false');$('source-history').classList.remove('active');
   $('current-news-controls').querySelector('.search-box').hidden=false;
   for(const button of $('region-filters').querySelectorAll('[data-region]')){const active=button.dataset.region===state.region;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}
@@ -1279,6 +1295,7 @@ $('history-search').addEventListener('input',()=>{clearTimeout(historySearchTime
 $('refresh-history').addEventListener('click',()=>loadHistory());for(const [id,step] of [['history-previous',-1],['history-next',1]])$(id).addEventListener('click',async()=>{await loadHistory(historyPage+step,true);$('history-count').scrollIntoView({block:'start'});});
 $('source-history').addEventListener('click',showNewsHistory);
 $('history-reset').addEventListener('click',()=>{clearTimeout(historySearchTimer);historyRange('week');$('history-source').value='all';$('history-region').value='All';$('history-search').value='';loadHistory();});
+
 
 
 

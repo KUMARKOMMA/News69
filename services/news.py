@@ -18,6 +18,7 @@ import feedparser
 from bs4 import BeautifulSoup
 
 from feeds import get_feeds
+from services.sectors import sectors_for
 from services.common import CachedService, now_iso, recent
 from services.http import fetch
 from services.feed_security import fetch_managed_feed
@@ -396,7 +397,7 @@ class NewsService(CachedService):
                     publish(combine(results, partial=True))
         return combine(results)
 
-    def filtered(self, region="", query="", limit=60, *, progressive=False, source="all", force=False, stored_only=False):
+    def filtered(self, region="", query="", limit=60, *, progressive=False, source="all", force=False, stored_only=False, sector="All"):
         result = self.cached_snapshot() if stored_only else self.fast_snapshot(force=True) if force else self.fast_snapshot() if progressive else self.snapshot()
         items = result["items"]
         # Compute before region/source/search/limit so tabs never lose publisher recency.
@@ -411,11 +412,16 @@ class NewsService(CachedService):
         if query:
             terms = query.casefold().split()
             items = [x for x in items if all(term in (x["headline"] + " " + x["summary"]).casefold() for term in terms)]
+        # Classify saved content at read time, including older cached snapshots.
+        items = [{**item, 'sectors': sectors_for(item)} for item in items]
+        if sector != 'All':
+            items = [item for item in items if sector in item['sectors']]
         counts = {feed.id: sum(x['source_id'] == feed.id for x in items) for feed in self.feeds}
         combined = prepared_unique(items)
         counts['all'] = len(combined)
         items = [x for x in items if x['source_id'] == source] if source != 'all' else combined
         return {**result, "items": [{k: v for k, v in item.items() if not k.startswith("_")} for item in items[:limit]], "total": len(items), "limit": limit,
-                "source": source, "source_counts": counts, "source_latest": source_latest}
+                "source": source, "sector": sector, "source_counts": counts, "source_latest": source_latest}
+
 
 

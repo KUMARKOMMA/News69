@@ -17,6 +17,7 @@ from services.bandwidth import optimize_response
 from services.common import now_iso
 from services.events import EventsService
 from services.news import NewsService, REGIONS
+from services.sectors import SECTORS
 from services.quotes import QuotesService
 from services.summary import SummaryService
 from services.weekly import WeeklyService
@@ -127,6 +128,11 @@ def news():
     region = regions.get(raw_region.lower()) if raw_region else 'All'
     if not region:
         raise BadRequest('region must be All, US, Europe, Asia, India, or Macro')
+    sector = request.args.get('sector', 'All').strip() or 'All'
+    sectors = {name.casefold(): name for name in ('All', *SECTORS)}
+    sector = sectors.get(sector.casefold())
+    if sector is None:
+        raise BadRequest('Unknown news sector')
     query = request.args.get('q', '').strip()
     if len(query) > 120:
         raise BadRequest('q must be at most 120 characters')
@@ -154,7 +160,7 @@ def news():
                 raise
         return jsonify(status='pending', refreshing=True, retry_after_seconds=2,
                        note='Loading saved headlines…')
-    result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True)
+    result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True, sector=sector)
     result['photos_enabled'] = site_values().get('rss_images_enabled', True)
     if not result['photos_enabled']:
         result['items'] = [{**item, 'image_url': None} for item in result['items']]
@@ -336,5 +342,6 @@ def create_app(test_config: Mapping | None = None) -> Flask:
 if __name__ == '__main__':
     application = create_app()
     application.run(host=application.config['HOST'], port=application.config['PORT'], debug=False)
+
 
 
