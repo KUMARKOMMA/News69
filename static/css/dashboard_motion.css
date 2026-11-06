@@ -1,0 +1,30 @@
+/* Theme-aware motion and a quieter public channel feed. */
+.dashboard-tabs button,.news-source-tabs [role=tab],.chip,.page-number-buttons button{
+  transition:background-color .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease;
+}
+#telegram-posts.news-list{background:transparent;border:0;overflow:visible}
+#telegram-posts .telegram-card,#telegram-posts .telegram-card:last-child{
+  margin-bottom:14px;border:1px solid var(--border);border-radius:13px;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--panel) 96%,var(--accent)),var(--panel));
+  box-shadow:0 6px 18px #0000000a;padding:24px;isolation:isolate;
+}
+#telegram-posts .telegram-card:before{content:'';position:absolute;left:0;top:25px;width:3px;height:28px;border-radius:0 3px 3px 0;background:var(--accent);opacity:.8}
+#telegram-posts .telegram-identity{flex-direction:row;justify-content:space-between;align-items:baseline;flex:1;gap:10px;flex-wrap:wrap}
+#telegram-posts .telegram-channel{font-size:12px;font-weight:600}
+#telegram-posts .story-time{font-size:11px}
+#telegram-posts .telegram-text{color:var(--text);margin-right:0}
+#telegram-posts .telegram-read-more{margin-top:12px}
+#telegram-posts .telegram-attachment{margin-top:12px}
+#telegram-updated{display:none}
+#telegram-notice:empty{display:none}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+  #telegram-posts .telegram-card,.index-grid .quote-card,.weekly-market-card{transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+  #telegram-posts .telegram-card:hover{transform:translateY(-2px);border-color:var(--accent);box-shadow:0 10px 24px #00000014}
+  .index-grid .quote-card:hover,.weekly-market-card:hover{transform:translateY(-2px);border-color:var(--accent)}
+  .news-source-tabs [role=tab]:hover,.page-number-buttons button:hover:not(:disabled){box-shadow:0 0 0 1px var(--border)}
+}
+@media(max-width:560px){#telegram-posts .telegram-card{padding:20px}#telegram-posts .telegram-identity{gap:6px}}
+@media(prefers-reduced-motion:reduce){
+  .dashboard-tabs button,.news-source-tabs [role=tab],.chip,.page-number-buttons button,
+  #telegram-posts .telegram-card,.index-grid .quote-card,.weekly-market-card{transition:none!important;animation:none!important}
+}

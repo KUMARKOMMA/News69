@@ -1012,7 +1012,6 @@ function renderTelegramPosts() {
     const id = String(post.id);
     const text = String(post.text || '');
     const meta = element('div', 'news-meta telegram-post-header');
-    meta.append(element('span', 'telegram-avatar', '✈'));
     const identity = element('div', 'telegram-identity');
     identity.append(link('https://t.me/' + channel, '@' + channel, 'telegram-channel'));
     const posted = element('time', 'story-time', 'Posted ' + telegramPostTime(post.published_at));
@@ -1020,17 +1019,7 @@ function renderTelegramPosts() {
     identity.append(posted);
     meta.append(identity);
     card.append(meta);
-    const details = element('div', 'telegram-post-details');
-    if (post.message_id) details.append(element('span', '', 'Post #' + post.message_id));
-    if (post.edited_at) {
-      const edited = element('time', '', 'Edited ' + telegramPostTime(post.edited_at));
-      edited.dateTime = post.edited_at; details.append(edited);
-    }
-    if (post.expires_at) {
-      card.dataset.expiresAt = post.expires_at;
-      details.append(element('span', '', 'Auto-delete ' + telegramPostTime(post.expires_at)));
-    }
-    if (details.childNodes.length) card.append(details);
+    if (post.expires_at) card.dataset.expiresAt = post.expires_at;
     if (text) {
       const body = telegramPostText(text);
       body.id = 'telegram-text-' + id.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -1055,14 +1044,13 @@ function renderTelegramPosts() {
     } else if (!post.has_media) card.append(element('p', 'telegram-text', 'This post has no text.'));
     if (post.has_media) {
       const attachment = element('div', 'telegram-attachment');
-      attachment.append(element('span', '', 'Media attached'),
-        link(post.url, 'View attachment on Telegram ↗', 'telegram-inline-link'));
+      attachment.append(link(post.url, 'View attachment on Telegram ↗', 'telegram-inline-link'));
       card.append(attachment);
     }
     return card;
   });
   $('telegram-posts').replaceChildren(...cards);
-  $('telegram-notice').textContent = telegramNote || (!telegramItems.length ? 'No active posts. Posts follow the owner’s auto-delete settings.' : telegramItems.length + ' active posts · 10 per page.');
+  $('telegram-notice').textContent = telegramNote || (!telegramItems.length ? 'No active posts.' : '');
   $('telegram-pagination').hidden = !telegramItems.length;
   $('telegram-previous').disabled = telegramPage <= 1;
   $('telegram-next').disabled = telegramPage >= pages;
@@ -1291,6 +1279,7 @@ $('history-search').addEventListener('input',()=>{clearTimeout(historySearchTime
 $('refresh-history').addEventListener('click',()=>loadHistory());for(const [id,step] of [['history-previous',-1],['history-next',1]])$(id).addEventListener('click',async()=>{await loadHistory(historyPage+step,true);$('history-count').scrollIntoView({block:'start'});});
 $('source-history').addEventListener('click',showNewsHistory);
 $('history-reset').addEventListener('click',()=>{clearTimeout(historySearchTimer);historyRange('week');$('history-source').value='all';$('history-region').value='All';$('history-search').value='';loadHistory();});
+
 
 
 
