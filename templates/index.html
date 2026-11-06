@@ -10,7 +10,9 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='sectors-twitter-1') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_motion.css', v='motion-1') }}">
   <script src="{{ url_for('static', filename='js/pagination.js', v='numbered-pages-1') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='sectors-twitter-1') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
+  <script src="{{ url_for('static', filename='js/news_alerts.js', v='1') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='news-alerts-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
@@ -51,7 +53,12 @@
     </section>
     <div id="panel-news" role="tabpanel" aria-labelledby="tab-news" class="content-grid">
       <section id="news-section" class="news-section" aria-labelledby="news-title">
-        <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">Latest news</h2><span id="news-count" class="count-label">Connecting</span></div><div class="news-actions"><span id="cron-news-countdown" class="cron-news-countdown" role="timer" aria-label="Cron refresh countdown"><span id="cron-news-ring" class="cron-news-ring" aria-hidden="true"><span id="cron-news-seconds">30</span></span><span class="cron-news-label"><strong id="cron-news-title">Next update in</strong><small id="cron-news-clock">05:00</small></span></span><button id="refresh-news" class="refresh-button" type="button">↻ Reload saved news</button><button id="email-subscribe-open" class="refresh-button email-subscribe-trigger" type="button">📧 Get daily news by email</button></div></div>
+        <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">Latest news</h2><span id="news-count" class="count-label">Connecting</span></div><div class="news-actions"><span id="cron-news-countdown" class="cron-news-countdown" role="timer" aria-label="Cron refresh countdown"><span id="cron-news-ring" class="cron-news-ring" aria-hidden="true"><span id="cron-news-seconds">30</span></span><span class="cron-news-label"><strong id="cron-news-title">Next update in</strong><small id="cron-news-clock">05:00</small></span></span><button id="refresh-news" class="refresh-button" type="button">↻ Reload saved news</button><button id="news-alerts-open" class="refresh-button" type="button" aria-expanded="false" aria-controls="news-alerts-settings">🔔 News alerts</button><button id="email-subscribe-open" class="refresh-button email-subscribe-trigger" type="button">📧 Get daily news by email</button></div></div>
+        <div id="news-alerts-settings" class="news-alert-settings" hidden>
+          <label><input id="news-alerts-enabled" type="checkbox">Notify me about new headlines</label>
+          <p>One alert when a scheduled update adds headlines to your current filters. Alerts appear while Latest News is open. This setting is saved on this browser; it does not enable phone or browser push notifications.</p>
+          <button id="news-alerts-close" class="refresh-button" type="button">Close</button>
+        </div>
         <p id="source-order-note" class="source-order-note" role="status" aria-live="polite">Publisher tabs · latest story update first</p>
         <div id="news-source-tabs" class="news-source-tabs" role="tablist" aria-label="News sources">
           <button id="source-all" type="button" role="tab" aria-selected="true" aria-controls="source-news-panel" tabindex="0" data-source="all" data-name="All sources"><span class="source-tab-label">All sources <span class="source-tab-count">—</span></span><small class="source-tab-time">Pinned · all publishers</small></button>
@@ -155,9 +162,14 @@
     {% include 'partials/footer.html' %}
   </main>
   <div id="announcement" class="sr-only" role="status" aria-live="polite"></div>
+  <aside id="news-alert-toast" class="news-alert-toast" aria-label="News update" hidden>
+    <div role="status" aria-live="polite" aria-atomic="true"><strong id="news-alert-title"></strong><p id="news-alert-details"></p></div>
+    <div class="news-alert-actions"><button id="news-alert-view" class="refresh-button" type="button">View new headlines</button><button id="news-alert-dismiss" class="refresh-button" type="button">Dismiss</button></div>
+  </aside>
   <noscript><p class="notice">JavaScript is required to load quotes, headlines and the event calendar.</p></noscript>
 {% include 'partials/analytics-controls.html' %}{% include 'email/subscription_form.html' %}</body>
 </html>
+
 
 
 

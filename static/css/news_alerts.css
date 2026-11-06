@@ -1,0 +1,11 @@
+/* Compact alerts inherit the site's theme and glass button styling. */
+.news-alert-settings {margin:0 0 1rem;padding:1rem;border:1px solid var(--border, #576273);border-radius:14px;background:var(--panel, #18212d);color:var(--text, #f4f1eb)}
+.news-alert-settings label {display:flex;align-items:center;gap:.65rem;font-weight:600}
+.news-alert-settings input {width:20px;height:20px;accent-color:#b73539}
+.news-alert-settings p {font-size:.85rem;line-height:1.5;margin:.7rem 0}
+.news-alert-toast {position:fixed;bottom:max(1rem,env(safe-area-inset-bottom));right:1rem;z-index:1500;width:min(390px,calc(100vw - 2rem));box-sizing:border-box;padding:1rem;border:1px solid #c5a151;border-radius:16px;background:var(--panel, #18212d);color:var(--text, #f4f1eb);box-shadow:0 12px 40px #0006;animation:news-alert-enter .25s ease-out}
+.news-alert-toast p {font-size:.85rem;line-height:1.5;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.news-alert-actions {display:flex;gap:.5rem;flex-wrap:wrap}
+.news-alert-toast[hidden],.news-alert-settings[hidden] {display:none}
+@keyframes news-alert-enter {from {transform:translateY(12px);opacity:0}to {transform:translateY(0);opacity:1}}
+@media(prefers-reduced-motion:reduce) {.news-alert-toast {animation:none}}
