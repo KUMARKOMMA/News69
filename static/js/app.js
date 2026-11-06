@@ -478,6 +478,10 @@ function restoreNewsPreview() {
 let historyView = false;
 let newsProgressTimer;
 function renderNews(data) {
+  document.dispatchEvent(new CustomEvent('news69:snapshot', {detail: {
+    data, scope: JSON.stringify([state.region, state.sector, state.source, state.query]),
+    active: !historyView && !$('panel-news').hidden
+  }}));
   if (!data.browser_cached && typeof data.photos_enabled === 'boolean') siteConfig.rss_images_enabled = data.photos_enabled;
   clearTimeout(newsProgressTimer);
   if (data.refreshing) newsProgressTimer = setTimeout(() => refreshNews(), 1500);
@@ -692,6 +696,7 @@ async function refreshAll(forceNews = false) {
   if ($("summary-panel")) requestData("summary", "/api/summary", renderSummary);
 }
 function applyFilters() {
+  document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   if (historyView) leaveNewsHistory();
   clearTimeout(newsProgressTimer);
   updateSourceSelection();
@@ -771,6 +776,7 @@ async function checkNewsVersion() {
     const response = await fetch('/api/news/version', {signal: controller.signal, cache:'no-store'});
     if (!response.ok) return;
     const data = await response.json();
+    document.dispatchEvent(new CustomEvent('news69:alerts-policy', {detail:data.news_alerts_enabled === true}));
     const photosChanged = typeof data.photos_enabled === 'boolean' && data.photos_enabled !== (siteConfig.rss_images_enabled !== false);
     if (typeof data.photos_enabled === 'boolean') siteConfig.rss_images_enabled = data.photos_enabled;
     if (photosChanged && state.news) drawNews();
@@ -892,6 +898,7 @@ setInterval(() => { setToday(); if (state.news) drawNews(); }, 60000);
 // Accessible section tabs with arrow-key navigation.
 const dashboardTabs = Array.from(document.querySelectorAll('.dashboard-tabs [role="tab"]'));
 function activateTab(button) {
+  if (button.id !== 'tab-news') document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   for (const tab of dashboardTabs) {
     const selected = tab === button;
     tab.setAttribute('aria-selected', String(selected));
@@ -1225,6 +1232,7 @@ function istDay(offset=0) {
   const value=new Date(day+'T12:00:00Z');value.setUTCDate(value.getUTCDate()+offset);return value.toISOString().slice(0,10);
 }
 function showNewsHistory() {
+  document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   historyView=true;
   $('sector-filters').hidden=true;
   for(const tab of $('news-source-tabs').querySelectorAll('[role=tab]')) {const active=tab.id==='source-history';tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;}
@@ -1300,3 +1308,15 @@ $('history-reset').addEventListener('click',()=>{clearTimeout(historySearchTimer
 
 
 
+
+
+// The saved stories are already rendered; viewing an alert needs no network call.
+document.addEventListener('news69:view-alert', () => {
+  if (historyView) leaveNewsHistory();
+  $('tab-news').click();
+  state.newsPage = 1;
+  drawNews();
+  $('news-title').setAttribute('tabindex', '-1');
+  $('news-title').focus({preventScroll:true});
+  $('news-title').scrollIntoView({block:'start', behavior:'auto'});
+});
