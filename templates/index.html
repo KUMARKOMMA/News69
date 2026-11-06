@@ -7,10 +7,10 @@
   <meta name="color-scheme" content="light dark">
   <title>{{ site.name }}</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='motion-1') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='sectors-twitter-1') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_motion.css', v='motion-1') }}">
   <script src="{{ url_for('static', filename='js/pagination.js', v='numbered-pages-1') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='motion-1') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='sectors-twitter-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
@@ -58,6 +58,12 @@
           {% set names = {'reuters':'Reuters', 'cnbc':'CNBC', 'et':'Economic Times', 'moneycontrol':'Moneycontrol', 'mint':'Livemint', 'yahoo':'Yahoo Finance', 'nikkei':'Nikkei Asia', 'investing':'Investing.com', 'axios':'Axios', 'guardian':'The Guardian', 'bbc':'BBC Business', 'fed':'Federal Reserve'} %}
           {% for feed in news_feeds if feed.tab and feed.enabled %}
           <button id="source-{{ feed.id }}" type="button" role="tab" aria-selected="false" aria-controls="source-news-panel" tabindex="-1" data-source="{{ feed.id }}" data-name="{{ names.get(feed.id, feed.name) }}"><span class="source-tab-label">{{ names.get(feed.id, feed.name) }} <span class="source-tab-count">—</span><span class="source-tab-newest" hidden>Newest</span></span><small class="source-tab-time">Waiting for story time</small></button>
+          {% endfor %}
+        </div>
+        <div id="sector-filters" class="sector-filters" role="group" aria-label="Filter news by sector">
+          <span class="sector-filter-label">Sector:</span>
+          {% for sector in ['All', 'Banking', 'IT', 'Energy', 'Auto', 'Pharma', 'FMCG', 'Metals', 'Realty'] %}
+          <button type="button" class="sector-chip{% if sector == 'All' %} active{% endif %}" data-sector="{{ sector }}" aria-pressed="{{ 'true' if sector == 'All' else 'false' }}">{{ sector }}</button>
           {% endfor %}
         </div>
         <div id="current-news-controls" class="news-controls">
@@ -134,7 +140,7 @@
       <p class="section-footnote">Headlines provide context alongside observed market moves. They do not establish what caused a price change. News coverage is a selected sample, not a complete archive.</p>
       <details class="source-panel"><summary>Weekly report sources</summary><ul id="weekly-sources"></ul></details>
     </section>
-    <section id="panel-telegram" role="tabpanel" aria-labelledby="tab-telegram" hidden>
+    <section id="panel-telegram" class="twitter-feed" role="tabpanel" aria-labelledby="tab-telegram" hidden>
       <div class="section-heading"><div><div class="eyebrow">NEWS 69 ON TELEGRAM</div><h2>@news69k</h2></div><a class="refresh-button" href="https://t.me/news69k" target="_blank" rel="noopener noreferrer">Join Channel ↗</a></div>
       <div class="section-heading"><span id="telegram-updated" class="section-note">Updates every 10 seconds while this tab is open</span><button id="refresh-telegram" class="refresh-button" type="button">↻ Refresh posts</button></div>
       <p id="telegram-notice" class="inline-notice" role="status"></p>
@@ -152,6 +158,7 @@
   <noscript><p class="notice">JavaScript is required to load quotes, headlines and the event calendar.</p></noscript>
 {% include 'partials/analytics-controls.html' %}{% include 'email/subscription_form.html' %}</body>
 </html>
+
 
 
 
