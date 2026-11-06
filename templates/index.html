@@ -7,8 +7,9 @@
   <meta name="color-scheme" content="light dark">
   <title>{{ site.name }}</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='rss-images-1') }}">
-  <script src="{{ url_for('static', filename='js/app.js', v='rss-images-1') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='numbered-pages-1') }}">
+  <script src="{{ url_for('static', filename='js/pagination.js', v='numbered-pages-1') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='numbered-pages-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
 <link rel="stylesheet" href="{{ url_for('static',filename='css/email_digest.css',v='email-1') }}"><script src="{{ url_for('static',filename='js/email_subscription.js',v='email-1') }}" defer></script></head>
@@ -70,7 +71,7 @@
         <div class="news-source-heading"><span id="selected-news-source">All sources · All regions</span><button id="clear-news-filters" type="button" hidden>Clear filters</button></div>
         <p id="news-notice" class="inline-notice" role="status"></p>
         <div id="news-list" class="news-list" aria-busy="true"></div>
-        <nav id="news-pagination" class="news-pagination" aria-label="News pages" hidden><button id="news-previous" class="refresh-button" type="button">← Previous</button><span id="news-page-label" role="status" aria-live="polite"></span><button id="news-next" class="refresh-button" type="button">Next page →</button></nav>
+        <nav id="news-pagination" class="news-pagination" aria-label="News pages" hidden><button id="news-previous" class="refresh-button" type="button">← Previous</button><div id="news-page-numbers" class="page-number-buttons" role="group" aria-label="Page numbers"></div><span id="news-page-label" role="status" aria-live="polite"></span><button id="news-next" class="refresh-button" type="button">Next page →</button></nav>
         <div id="news-footer" class="section-footnote"></div>
         </div>
         <section id="history-news-panel" role="region" aria-labelledby="source-history" hidden>
@@ -80,7 +81,7 @@
           <div class="history-filters"><label>From<input id="history-from" type="date"></label><label>Through<input id="history-to" type="date"></label><label>Publisher<select id="history-source"><option value="all">All publishers</option></select></label><label>Region<select id="history-region">{% for region in ['All', 'US', 'Europe', 'Asia', 'India', 'Macro'] %}<option>{{ region }}</option>{% endfor %}</select></label></div>
           <div class="history-search"><input id="history-search" type="search" maxlength="120" placeholder="Search archived headlines and summaries…" aria-label="Search history"><button id="history-reset" class="refresh-button" type="button">Reset filters</button></div>
           <p id="history-notice" class="inline-notice" role="status">History begins collecting when feeds are checked. Earlier stories appear only if the feeds still provide them.</p>
-          <p id="history-count" class="section-note" role="status" aria-live="polite"></p><div id="history-list" class="news-list"></div><nav id="history-pagination" class="news-pagination" aria-label="News history pages" hidden><button id="history-previous" class="refresh-button" type="button">← Previous</button><span id="history-page-label" role="status" aria-live="polite"></span><button id="history-next" class="refresh-button" type="button">Next page →</button></nav>
+          <p id="history-count" class="section-note" role="status" aria-live="polite"></p><div id="history-list" class="news-list"></div><nav id="history-pagination" class="news-pagination" aria-label="News history pages" hidden><button id="history-previous" class="refresh-button" type="button">← Previous</button><div id="history-page-numbers" class="page-number-buttons" role="group" aria-label="Page numbers"></div><span id="history-page-label" role="status" aria-live="polite"></span><button id="history-next" class="refresh-button" type="button">Next page →</button></nav>
           <p class="section-footnote">Full articles are not stored. Records older than seven days are excluded automatically. Original publisher links remain available.</p>
         </section>
       </section>
@@ -136,7 +137,7 @@
       <p class="subtitle">Posts from @news69k follow the owner’s auto-delete settings. Media opens in Telegram.</p>
       <div class="section-heading"><span id="telegram-updated" class="section-note">Updates every 10 seconds while this tab is open</span><button id="refresh-telegram" class="refresh-button" type="button">↻ Refresh posts</button></div>
       <p id="telegram-notice" class="inline-notice" role="status"></p>
-      <div id="telegram-posts" class="news-list" aria-live="polite"></div><nav id="telegram-pagination" class="news-pagination" aria-label="Telegram post pages" hidden><button id="telegram-previous" class="refresh-button" type="button">← Previous</button><span id="telegram-page-label" role="status"></span><button id="telegram-next" class="refresh-button" type="button">Next →</button></nav>
+      <div id="telegram-posts" class="news-list" aria-live="polite"></div><nav id="telegram-pagination" class="news-pagination" aria-label="Telegram post pages" hidden><button id="telegram-previous" class="refresh-button" type="button">← Previous</button><div id="telegram-page-numbers" class="page-number-buttons" role="group" aria-label="Page numbers"></div><span id="telegram-page-label" role="status"></span><button id="telegram-next" class="refresh-button" type="button">Next →</button></nav>
       <p class="panel-footnote">Posts appear after the bot receives them. Older channel history is not imported. Channel deletions are not automatically synchronized.</p>
     </section>
     <section id="panel-contact" class="panel contact-panel" role="tabpanel" aria-labelledby="tab-contact" hidden>
@@ -151,4 +152,5 @@
   <noscript><p class="notice">JavaScript is required to load quotes, headlines and the event calendar.</p></noscript>
 {% include 'partials/analytics-controls.html' %}{% include 'email/subscription_form.html' %}</body>
 </html>
+
 
