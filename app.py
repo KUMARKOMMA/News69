@@ -70,6 +70,7 @@ def news_version():
     metadata = current_app.extensions['market_cache'].inspect('news')
     return jsonify(version=metadata['updated_at'], photos_enabled=site_values().get('rss_images_enabled', True),
                    news_alerts_enabled=site_values().get('news_alerts_enabled', False),
+                   tab_themes_enabled=site_values().get('tab_themes_enabled', True),
                    schedule=current_app.extensions['scheduled_news'].public_status())
 
 
@@ -81,6 +82,7 @@ def market_data_version():
     now = now_iso()
     return jsonify(
         server_time=now,
+        tab_themes_enabled=site_values().get('tab_themes_enabled', True),
         quotes={'version': cache.inspect('quotes')['updated_at'],
                 'schedule': scheduler.public_status('quotes')},
         events={'version': cache.inspect('events')['updated_at'],
@@ -344,6 +346,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
 if __name__ == '__main__':
     application = create_app()
     application.run(host=application.config['HOST'], port=application.config['PORT'], debug=False)
+
 
 
 
