@@ -12,11 +12,11 @@
   <script src="{{ url_for('static', filename='js/pagination.js', v='numbered-pages-1') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
   <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='tab-themes-1') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='clean-filters-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='css/email_digest.css',v='email-1') }}"><script src="{{ url_for('static',filename='js/email_subscription.js',v='email-1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/tab_themes.css', v='1') }}"><script src="{{ url_for('static', filename='js/tab_themes.js', v='1') }}" defer></script></head>
+<link rel="stylesheet" href="{{ url_for('static',filename='css/email_digest.css',v='email-1') }}"><script src="{{ url_for('static',filename='js/email_subscription.js',v='email-1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/tab_themes.css', v='1') }}"><script src="{{ url_for('static', filename='js/tab_themes.js', v='1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/news_filters.css', v='1') }}"><script src="{{ url_for('static', filename='js/news_filters.js', v='1') }}" defer></script></head>
 <body class="{{ 'tab-themes' if site.tab_themes_enabled else '' }}" data-tab-theme="news" data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
   <a class="skip-link" href="#news-section">Skip to headlines</a>
   <header class="masthead">
@@ -59,7 +59,7 @@
           <p>One alert when a scheduled update adds headlines to your current filters. Alerts appear while Latest News is open. This setting is saved on this browser; it does not enable phone or browser push notifications.</p>
           <button id="news-alerts-close" class="refresh-button" type="button">Close</button>
         </div>
-        <p id="source-order-note" class="source-order-note" role="status" aria-live="polite">Publisher tabs · latest story update first</p>
+        <p id="source-order-note" class="source-order-note" role="status" aria-live="polite">Sources · latest story update first</p>
         <div id="news-source-tabs" class="news-source-tabs" role="tablist" aria-label="News sources">
           <button id="source-all" type="button" role="tab" aria-selected="true" aria-controls="source-news-panel" tabindex="0" data-source="all" data-name="All sources"><span class="source-tab-label">All sources <span class="source-tab-count">—</span></span><small class="source-tab-time">Pinned · all publishers</small></button>
           {% set names = {'reuters':'Reuters', 'cnbc':'CNBC', 'et':'Economic Times', 'moneycontrol':'Moneycontrol', 'mint':'Livemint', 'yahoo':'Yahoo Finance', 'nikkei':'Nikkei Asia', 'investing':'Investing.com', 'axios':'Axios', 'guardian':'The Guardian', 'bbc':'BBC Business', 'fed':'Federal Reserve'} %}
@@ -169,6 +169,7 @@
   <noscript><p class="notice">JavaScript is required to load quotes, headlines and the event calendar.</p></noscript>
 {% include 'partials/analytics-controls.html' %}{% include 'email/subscription_form.html' %}</body>
 </html>
+
 
 
 

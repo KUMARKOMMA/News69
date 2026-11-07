@@ -105,7 +105,7 @@ def flow(tmp_path,monkeypatch):
 
 def test_button_consent_and_owner_access(flow):
     home=flow.client.get('/',base_url=ORIGIN);soup=BeautifulSoup(home.data,'html.parser')
-    assert soup.select_one('#refresh-news').find_next_sibling('button')['id']=='email-subscribe-open'
+    assert soup.select_one('#email-subscribe-open') in soup.select_one('#refresh-news').parent.select('button')
     assert not soup.select_one('#email-consent').has_attr('checked')
     assert soup.select_one('#email-address')['type']=='email'
     for path in ('/admin/api/email','/admin/api/email/preview'):
@@ -135,7 +135,7 @@ def test_full_flow_schedule_duplicate_and_no_new_news(flow):
     with flow.app.app_context():assert fresh.run()['processed']==0
     flow.clock[0]+=timedelta(days=1)
     assert flow.run()['processed']==0
-    assert flow.rows('editions')[-1]['status']=='empty'
+    assert flow.rows('slot_editions')[-1]['status']=='empty'
 
 
 def test_confirmation_expiry_and_no_enumeration(flow):
@@ -148,7 +148,7 @@ def test_confirmation_expiry_and_no_enumeration(flow):
 
 
 def test_unsubscribe_immediate_and_before_claimed_send(flow):
-    flow.add_news();flow.signup();flow.run();flow.confirm();flow.enable('00:00')
+    flow.add_news();flow.signup();flow.run();flow.confirm();flow.enable('19:00')
     flow.storage('prepare',{'brand':flow.svc.brand()})
     message=flow.storage('claim')['message'];assert message['kind']=='digest'
     sub=flow.rows('subscribers')[0]
@@ -232,6 +232,9 @@ def test_owner_csrf_schedule_preview_and_test_gate(flow):
     preview=flow.client.get('/admin/api/email/preview',base_url=ORIGIN)
     assert preview.status_code==200 and b'Preview only' in preview.data and len(flow.svc.provider.posted)==count
     assert "frame-ancestors 'self'" in preview.headers['Content-Security-Policy']
+    complete=flow.client.get('/admin/api/email/preview?slot=evening&format=text',base_url=ORIGIN)
+    assert complete.status_code==200 and complete.mimetype=='text/plain'
+    assert 'Example Publisher' in complete.get_data(as_text=True) and len(flow.svc.provider.posted)==count
     flow.app.config['EMAIL_DELIVERY_ENABLED']=False
     response=flow.client.post('/admin/api/email/test',base_url=ORIGIN,json={'request_id':str(uuid4())},headers=headers)
     assert response.status_code==503 and len(flow.svc.provider.posted)==count
@@ -284,7 +287,7 @@ def test_rolling_quota_and_parallel_reservations(flow):
 def test_large_digest_short_selection_and_no_invented_briefs(flow):
     flow.add_news(25)
     with flow.app.app_context():html,data=flow.svc.preview()
-    assert len(data['items'])==20 and data['total']==25 and 'more stories' in html
+    assert len(data['items'])==25 and data['total']==25 and 'attached text file' in html
     data['items'][0]['summary']=''
     data['items'][0]['published_at']=None
     data['items'][0]['headline']='<script>alert(1)</script> Market story'
@@ -293,6 +296,10 @@ def test_large_digest_short_selection_and_no_invented_briefs(flow):
     assert 'Publication time unavailable' in payload['htmlContent']
     assert 'Summary unavailable' not in payload['htmlContent']
     assert len(payload['htmlContent'].encode())<=65000
+    import base64
+    complete=base64.b64decode(payload['attachment'][0]['content']).decode()
+    assert all(item['url'] in complete for item in data['items'])
+    assert len(BeautifulSoup(payload['htmlContent'],'html.parser').select('h2'))==20
 
 
 @pytest.mark.parametrize('event,state',[('hard_bounce','bounced'),('invalid_email','bounced'),('soft_bounce','confirmed'),('unsubscribed','unsubscribed')])
@@ -354,3 +361,117 @@ def test_owner_test_cap_is_durable_and_idempotent(flow):
     assert flow.storage('test',{'recipient':'owner@example.com','request_id':first,'payload':{}})['ok']
     with pytest.raises(ValueError):flow.storage('test',{'recipient':'owner@example.com','request_id':str(uuid4()),'payload':{}})
     assert len(flow.rows('messages'))==3
+
+
+
+def configure_two_slots(flow, *, morning=True, evening=True, morning_start='00:00', evening_start='00:00'):
+    settings=flow.storage('status')['settings']
+    return flow.storage('settings',{'revision':settings['revision'],'enabled':True,'timezone':'Asia/Kolkata',
+        'slots':[{'id':'morning','enabled':morning,'send_time':'08:00','start_time':morning_start,'end_time':'08:00'},
+                 {'id':'evening','enabled':evening,'send_time':'20:00','start_time':evening_start,'end_time':'20:00'}]})
+
+
+def add_published_story(flow, title, published, *, collected=None):
+    source=next(feed.id for feed in flow.app.extensions['market_services']['news'].feeds if feed.enabled)
+    url='https://example.com/'+str(uuid4())
+    with flow.store.engine.begin() as conn:
+        conn.execute(insert(flow.store.news_history).values(key=fingerprint(url),source_id=source,source='Example Publisher',
+            headline=title,summary='A factual publisher brief about the latest company announcement and business results.',url=url,
+            region='India',published_at=published.isoformat() if published else None,
+            collected_at=(collected or flow.clock[0]-timedelta(minutes=1)).isoformat(),
+            sort_at=(published or flow.clock[0]).isoformat()))
+    return url
+
+
+def test_two_slots_use_midnight_windows_and_send_once_each(flow):
+    flow.signup();flow.run();flow.confirm();configure_two_slots(flow)
+    flow.clock[0]=datetime(2026,11,6,2,31,tzinfo=timezone.utc) # 08:01 IST
+    early=add_published_story(flow,'Early market announcement',datetime(2026,11,5,19,0,tzinfo=timezone.utc))
+    boundary=add_published_story(flow,'At eight oclock announcement',datetime(2026,11,6,2,30,tzinfo=timezone.utc))
+    yesterday=add_published_story(flow,'Previous day report collected today',datetime(2026,11,5,18,0,tzinfo=timezone.utc))
+    add_published_story(flow,'Missing publication timestamp',None)
+    assert flow.run()['processed']==1
+    first=flow.svc.provider.posted[-1]
+    assert early in first['htmlContent'] and boundary not in first['htmlContent'] and yesterday not in first['htmlContent']
+    assert flow.run()['processed']==0
+    flow.clock[0]=datetime(2026,11,6,14,31,tzinfo=timezone.utc) # 20:01 IST
+    afternoon=add_published_story(flow,'Afternoon company earnings statement',datetime(2026,11,6,7,0,tzinfo=timezone.utc))
+    assert flow.run()['processed']==1
+    second=flow.svc.provider.posted[-1]
+    assert all(url in second['htmlContent'] for url in (early,boundary,afternoon))
+    assert all('items' not in json.loads(row['payload']) for row in flow.rows('messages') if row['kind']=='digest')
+    assert flow.run()['processed']==0
+    assert len([r for r in flow.rows('messages') if r['kind']=='digest'])==2
+    # A changed clock time does not change the stable edition key.
+    state=flow.storage('status')['settings'];state['slots'][1]['send_time']='20:30'
+    flow.storage('settings',state);flow.clock[0]+=timedelta(minutes=35)
+    assert flow.run()['processed']==0
+
+
+def test_each_slot_pause_is_checked_again_before_submission(flow):
+    flow.signup();flow.run();flow.confirm();configure_two_slots(flow)
+    flow.clock[0]=datetime(2026,11,6,2,31,tzinfo=timezone.utc)
+    add_published_story(flow,'Morning policy update',datetime(2026,11,6,1,0,tzinfo=timezone.utc))
+    flow.storage('prepare',{'brand':flow.svc.brand()});message=flow.storage('claim')['message']
+    configure_two_slots(flow,morning=False)
+    guard=flow.storage('guard',{'id':message['id'],'lease':message['lease'],'body_hash':'a'*64,
+        'provider_remaining':300,'unsubscribe_hash':'b'*64})
+    assert not guard['allowed'] and len(flow.rows('quota'))==1 # confirmation only
+    assert flow.run()['processed']==0
+
+
+def test_overnight_custom_range_uses_publication_not_collection_time(flow):
+    configure_two_slots(flow,morning_start='20:00')
+    flow.clock[0]=datetime(2026,11,6,2,31,tzinfo=timezone.utc)
+    included=add_published_story(flow,'Overnight Asian market development',datetime(2026,11,5,16,0,tzinfo=timezone.utc)) #21:30 IST
+    excluded=add_published_story(flow,'Yesterday before twenty hours',datetime(2026,11,5,13,0,tzinfo=timezone.utc))
+    boundary=add_published_story(flow,'Exactly at range end',datetime(2026,11,6,2,30,tzinfo=timezone.utc))
+    with flow.app.app_context():_,preview=flow.svc.preview(slot_id='morning')
+    assert [n['url'] for n in preview['items']]==[included]
+    assert excluded not in str(preview) and boundary not in str(preview)
+
+
+def test_slot_configuration_rejects_invalid_values_and_old_clients_keep_one_slot(flow):
+    original=flow.storage('status')['settings']
+    for field,value in [('enabled','false'),('start_time','25:00'),('end_time',None),('id',[])]:
+        settings=json.loads(json.dumps(original));settings['slots'][0][field]=value
+        with pytest.raises(ValueError):flow.storage('settings',settings)
+    flow.enable(time='21:00')
+    settings=flow.storage('status')['settings']
+    assert settings['slots'][0]['enabled'] is False
+    assert settings['slots'][1]['send_time']=='21:00'
+
+
+def test_empty_or_identical_cumulative_evening_digest_does_not_send(flow):
+    flow.signup();flow.run();flow.confirm();configure_two_slots(flow)
+    flow.clock[0]=datetime(2026,11,6,2,31,tzinfo=timezone.utc)
+    add_published_story(flow,'Single overnight market headline',datetime(2026,11,6,1,0,tzinfo=timezone.utc))
+    assert flow.run()['processed']==1
+    flow.clock[0]=datetime(2026,11,6,14,31,tzinfo=timezone.utc)
+    assert flow.run()['processed']==0
+    assert flow.rows('slot_editions')[-1]['status']=='empty'
+
+
+def test_complete_daily_selection_is_not_limited_to_twenty_or_one_thousand(flow):
+    flow.add_news(1005)
+    with flow.app.app_context():
+        _,data=flow.svc.preview()
+        payload,_=flow.svc.render_job({'id':str(uuid4()),'kind':'test','recipient':'owner@example.com','payload':data})
+    assert len(data['items'])==1005
+    import base64
+    text=base64.b64decode(payload['attachment'][0]['content']).decode()
+    assert all(item['url'] in text for item in data['items'])
+    assert len(payload['htmlContent'].encode())<=65000
+
+
+def test_legacy_saved_schedule_is_preserved_until_owner_saves_two_slots(flow):
+    from sqlalchemy import update
+    legacy={'enabled':True,'send_time':'21:15','timezone':'Asia/Kolkata','revision':8}
+    with flow.store.engine.begin() as conn:
+        conn.execute(update(flow.store.email_tables['config']).values(payload=json.dumps(legacy)))
+    settings=flow.storage('status')['settings']
+    assert settings['enabled'] is True and settings['revision']==8
+    assert settings['slots'][0]['enabled'] is False
+    assert settings['slots'][1]['enabled'] is True and settings['slots'][1]['send_time']=='21:15'
+    configure_two_slots(flow)
+    assert [slot['send_time'] for slot in flow.storage('status')['settings']['slots']]==['08:00','20:00']

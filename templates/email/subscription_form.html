@@ -1,12 +1,13 @@
 <dialog id="email-subscribe-dialog" class="email-dialog" aria-labelledby="email-subscribe-title">
-  <div class="email-dialog-heading"><h2 id="email-subscribe-title">Daily news, once a day</h2><button id="email-close" class="refresh-button" type="button" aria-label="Close subscription form">Close</button></div>
-  <p>Get multiple headlines and original article links in one daily email. Confirm your address to start. Unsubscribe at any time.</p>
+  <div class="email-dialog-heading"><h2 id="email-subscribe-title">News briefings, up to twice a day</h2><button id="email-close" class="refresh-button" type="button" aria-label="Close subscription form">Close</button></div>
+  <p>Get multiple headlines and original article links in up to two emails per day. Confirm your address to start. Unsubscribe at any time.</p>
   <form id="email-subscribe-form">
     <label for="email-address">Email address</label><input id="email-address" type="email" name="email" maxlength="254" autocomplete="email" required placeholder="you@example.com">
     <div class="email-honeypot" aria-hidden="true"><label>Leave empty<input id="email-website" name="website" type="text" tabindex="-1" autocomplete="off"></label></div>
-    <label class="email-consent"><input id="email-consent" type="checkbox" required> <span>I agree to receive the daily {{ site.name }} news digest by email.</span></label>
+    <label class="email-consent"><input id="email-consent" type="checkbox" required> <span>I agree to receive up to two daily {{ site.name }} news digests by email.</span></label>
     <p class="email-data-note">We store your address, consent, subscription status and delivery records in our database. Brevo processes email delivery. Read our <a href="/email/privacy">email privacy information</a>.</p>
     <button id="email-subscribe-submit" class="refresh-button" type="submit" disabled>Subscribe</button>
     <p id="email-subscribe-status" role="status" aria-live="polite">Checking availability…</p>
   </form>
 </dialog>
+

@@ -152,7 +152,19 @@ def owner_check():
 def owner_preview():
     owner();kind=request.args.get('kind','digest')
     if kind not in ('digest','confirmation'):raise BadRequest('Invalid preview type')
-    html,_=service().preview(kind)
+    slot=request.args.get('slot','evening')
+    if slot not in ('morning','evening'):raise BadRequest('Invalid digest slot')
+    output=request.args.get('format','html')
+    if output not in ('html','text'):raise BadRequest('Invalid preview format')
+    html,data=service().preview(kind,slot_id=slot)
+    if output=='text' and kind=='digest':
+        from services.email_digest import formatted_time
+        zone=data.get('timezone','Asia/Kolkata')
+        lines=['Complete '+slot+' digest preview — no email sent',
+               'Published from '+formatted_time(data.get('window_start'),zone)+' to '+formatted_time(data.get('window_end'),zone)+' (end exclusive)', '']
+        for item in data.get('items',[]):
+            lines.extend([item['headline'],item['source']+' · '+formatted_time(item.get('published_at'),zone),item.get('summary',''),item['url'],''])
+        return '\n'.join(lines),200,{'Content-Type':'text/plain; charset=utf-8'}
     return html,200,{'Content-Type':'text/html; charset=utf-8'}
 
 
@@ -164,9 +176,9 @@ def owner_test():
     except EmailConfigurationError as error:return jsonify(ok=False,note=str(error)),409
     request_id=data.get('request_id')
     if not isinstance(request_id,str):raise BadRequest('Invalid test request')
-    _,payload=svc.preview('digest')
-    if not payload.get('items'):raise BadRequest('No news is available for a test digest')
-    queued=svc.storage('test',{'recipient':current_app.config['EMAIL_OWNER_EMAIL'],'request_id':request_id,'payload':payload})
+    slot=data.get('slot_id','evening')
+    if slot not in ('morning','evening'):raise BadRequest('Invalid digest slot')
+    queued=svc.storage('test',{'recipient':current_app.config['EMAIL_OWNER_EMAIL'],'request_id':request_id,'brand':svc.brand(),'slot_id':slot})
     svc.start()
     return jsonify(**queued,note='Owner test queued. It counts against the sending allowance.'),202
 
@@ -174,3 +186,4 @@ def owner_test():
 def install_email(app):
     app.extensions['email_digest']=EmailDigestService(app)
     app.register_blueprint(email)
+
