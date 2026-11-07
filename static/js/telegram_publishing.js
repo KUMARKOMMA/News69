@@ -5,12 +5,13 @@ function publishingValues(){
  const publishers=pub('source-mode').value==='all'?[]:[...pub('sources').querySelectorAll('input:checked')].map(n=>n.value);
  if(pub('source-mode').value==='selected'&&!publishers.length)throw Error('Select at least one publisher.');
  return {revision:publishingRevision,enabled:pub('enabled').checked,channel:pub('channel').value.trim(),
-   format:pub('format').value,region:pub('region').value,include_brief:pub('brief').checked,publishers};
+   interval_minutes:Number(pub('interval').value||0),format:pub('format').value,region:pub('region').value,include_brief:pub('brief').checked,publishers};
 }
 async function loadPublishing(){
  try{
   const state=await api('publishing'),settings=state.config;publishingRevision=settings.revision;
   pub('enabled').checked=settings.enabled;pub('channel').value='@'+settings.channel;
+  pub('interval').value=String(settings.interval_minutes||0);
   pub('format').value=settings.format;pub('region').value=settings.region;pub('brief').checked=settings.include_brief;
   pub('source-mode').value=settings.publishers.length?'selected':'all';pub('sources').replaceChildren();
   for(const source of config.sources.filter(s=>s.enabled)){
@@ -32,4 +33,24 @@ pub('form').addEventListener('submit',async event=>{
  catch(error){pub('status').textContent=error.message;}finally{button.disabled=false;}
 });
 pub('check').addEventListener('click',async()=>{const button=pub('check');button.disabled=true;try{const value=await api('publishing',{method:'POST',body:JSON.stringify({action:'check',channel:pub('channel').value})});pub('status').textContent=value.note;}catch(error){pub('status').textContent=error.message;}finally{button.disabled=false;}});
-pub('preview').addEventListener('click',async()=>{try{const value=await api('publishing',{method:'POST',body:JSON.stringify({action:'preview',config:publishingValues()})});pub('preview-panel').hidden=false;pub('preview-text').textContent=value.text;}catch(error){pub('status').textContent=error.message;}});
+pub('preview').addEventListener('click',async()=>{try{const value=await api('publishing',{method:'POST',body:JSON.stringify({action:'preview',config:publishingValues()})});pub('preview-panel').hidden=false;const output=pub('preview-text');
+ output.textContent=value.text;
+ if(value.posts?.length){
+   output.replaceChildren();
+   const digest=pub('format').value==='digest';
+   let photoShown=false;
+   for(const post of value.posts){
+     if(post.image_url && (!digest || !photoShown)){
+       const image=document.createElement('img');
+       image.src=post.image_url;image.width=240;image.alt='Publisher RSS photo';
+       image.referrerPolicy='no-referrer';image.onerror=()=>image.remove();
+       output.append(image);photoShown=true;
+     }
+     const body=document.createElement('p');body.textContent=post.text;
+     const link=document.createElement('a');link.className='btn';link.textContent=post.label;
+     link.href=post.url;link.target='_blank';link.rel='noopener noreferrer';
+     output.append(body,link);
+     if(!digest) output.append(document.createTextNode('\nNews69 RSS · #N69RSS\n\n'));
+   }
+   if(digest) output.append(document.createTextNode('\nNews69 RSS · #N69RSS'));
+ }}catch(error){pub('status').textContent=error.message;}});
