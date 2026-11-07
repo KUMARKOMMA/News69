@@ -39,7 +39,7 @@ class PublishingRoutesTests(unittest.TestCase):
     def test_preview_uses_saved_headlines_and_never_calls_sender_or_bridge(self):
         result=self.client.post('/admin/api/publishing',json={'action':'preview','config':{'region':'India','include_brief':True,'format':'digest'}})
         self.assertEqual(result.status_code,200);self.assertIn('Original brief',result.json['text'])
-        self.assertIn('https://publisher.example/story',result.json['text']);self.bridge.assert_not_called()
+        self.assertEqual('https://publisher.example/story',result.json['posts'][0]['url']);self.bridge.assert_not_called()
     def test_scheduled_refresh_handoff_only_after_archive_confirmation(self):
         import threading
         common=ModuleType('services.common');common.now_iso=lambda:'2026-11-06T00:00:00+00:00'
