@@ -777,6 +777,7 @@ async function checkNewsVersion() {
     if (!response.ok) return;
     const data = await response.json();
     document.dispatchEvent(new CustomEvent('news69:alerts-policy', {detail:data.news_alerts_enabled === true}));
+    if (typeof data.tab_themes_enabled === 'boolean') document.dispatchEvent(new CustomEvent('news69:tab-themes', {detail:data.tab_themes_enabled}));
     const photosChanged = typeof data.photos_enabled === 'boolean' && data.photos_enabled !== (siteConfig.rss_images_enabled !== false);
     if (typeof data.photos_enabled === 'boolean') siteConfig.rss_images_enabled = data.photos_enabled;
     if (photosChanged && state.news) drawNews();
@@ -802,6 +803,7 @@ async function checkMarketDataVersion() {
     const response = await fetch('/api/market-data/version', {signal: controller.signal, cache:'no-store'});
     if (!response.ok) return;
     const data = await response.json();
+    if (typeof data.tab_themes_enabled === 'boolean') document.dispatchEvent(new CustomEvent('news69:tab-themes', {detail:data.tab_themes_enabled}));
     marketDataMeta = data;
     marketServerOffset = Date.parse(data.server_time) - Date.now();
     for (const scope of ['quotes', 'events']) {
@@ -1320,3 +1322,4 @@ document.addEventListener('news69:view-alert', () => {
   $('news-title').focus({preventScroll:true});
   $('news-title').scrollIntoView({block:'start', behavior:'auto'});
 });
+

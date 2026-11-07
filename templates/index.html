@@ -12,12 +12,12 @@
   <script src="{{ url_for('static', filename='js/pagination.js', v='numbered-pages-1') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
   <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='news-alerts-2') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='tab-themes-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='css/email_digest.css',v='email-1') }}"><script src="{{ url_for('static',filename='js/email_subscription.js',v='email-1') }}" defer></script></head>
-<body data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/email_digest.css',v='email-1') }}"><script src="{{ url_for('static',filename='js/email_subscription.js',v='email-1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/tab_themes.css', v='1') }}"><script src="{{ url_for('static', filename='js/tab_themes.js', v='1') }}" defer></script></head>
+<body class="{{ 'tab-themes' if site.tab_themes_enabled else '' }}" data-tab-theme="news" data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
   <a class="skip-link" href="#news-section">Skip to headlines</a>
   <header class="masthead">
     <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div>{{ site.name }}<span class="brand-caption">GLOBAL MARKET INTELLIGENCE</span></div></div>
@@ -169,6 +169,7 @@
   <noscript><p class="notice">JavaScript is required to load quotes, headlines and the event calendar.</p></noscript>
 {% include 'partials/analytics-controls.html' %}{% include 'email/subscription_form.html' %}</body>
 </html>
+
 
 
 
