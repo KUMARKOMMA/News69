@@ -10,7 +10,12 @@
   <label class="label">Publishers<select id="publishing-source-mode" class="field"><option value="all">All enabled RSS publishers</option><option value="selected">Selected publishers</option></select></label>
   <div id="publishing-sources" hidden></div>
   <label class="check"><input id="publishing-brief" type="checkbox" checked> Include an available publisher brief</label>
-  <p class="note">First refresh after enabling or changing settings establishes a baseline; old stories are not sent. Subsequent new stories enter the queue. Pausing or saving settings cancels unsent work. Messages already in flight cannot be recalled.</p>
+  <p class="note">First refresh after enabling or changing settings establishes a baseline; old stories are not sent. Subsequent new stories enter the queue. Changing only the sending interval keeps queued posts. Pausing or changing delivery filters cancels unsent work. Messages already in flight cannot be recalled.</p>
+  <details><summary class="btn">Sending interval</summary>
+  <label class="label">Time between sends<select class="field" id="publishing-interval">
+   <option value="0">As soon as available</option><option value="5">5 minutes</option>
+   <option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option>
+  </select></label><p class="note">Individual posts are spaced apart. Digests collect new stories during the interval. Choose Save settings to apply.</p></details>
   <div class="actions"><button id="publishing-check" class="btn" type="button">Check channel access</button><button id="publishing-preview" class="btn" type="button">Preview posts</button><button id="publishing-save" class="btn primary" type="submit">Save settings</button></div>
  </form>
  <div id="publishing-preview-panel" class="card" hidden><h2>Post preview · nothing is sent</h2><pre id="publishing-preview-text" class="preview-output"></pre></div>
