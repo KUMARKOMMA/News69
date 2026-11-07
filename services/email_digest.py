@@ -1,5 +1,6 @@
 """Digest composition, opaque links, and bounded workers using private bridge storage."""
 from datetime import datetime, timezone, timedelta
+import base64
 import hashlib
 import hmac
 import json
@@ -16,7 +17,7 @@ from services.news import plain_text
 from services.articles import useful_excerpt
 
 log=logging.getLogger(__name__)
-CONSENT_VERSION='news69-daily-v1'
+CONSENT_VERSION='news69-twice-daily-v2'
 
 
 def email_address(value):
@@ -58,7 +59,7 @@ def opaque_token(secret,purpose,generation,expires=''):
 
 def safe_items(items):
     result=[]
-    for item in items[:20]:
+    for item in items:
         parsed=urlsplit(item.get('url',''))
         if parsed.scheme not in ('https','http') or not parsed.hostname or parsed.username or parsed.password:
             continue
@@ -67,7 +68,6 @@ def safe_items(items):
         if not headline:continue
         if not useful_excerpt(brief,headline):brief=''
         result.append({**item,'headline':headline,'summary':brief,'source':plain_text(item.get('source'),120,20)})
-    while len(json.dumps(result))>30000 and len(result)>1:result.pop()
     return result
 
 
@@ -115,9 +115,14 @@ class EmailDigestService:
         site=self.config['EMAIL_SITE_URL'];zone=data.get('timezone','Asia/Kolkata')
         expiry=data.get('confirmation_expires')
         confirmation=opaque_token(secret,'confirm',generation,int(datetime.fromisoformat(expiry).timestamp()) if expiry else 'preview')
-        values={'name':data.get('name','News 69'),'site_url':site,'items':safe_items(data.get('items',[])),
-                'total':data.get('total',0),'notice':data.get('notice','Not investment advice.'),
+        all_items=safe_items(data.get('items',[]))
+        values={'name':data.get('name','News 69'),'site_url':site,'items':all_items[:20],
+                'total':len(all_items),'notice':data.get('notice','Not investment advice.'),
                 'cutoff':formatted_time(data.get('cutoff'),zone),'zone':zone,'send_time':data.get('send_time','20:00'),
+                'window_start':formatted_time(data.get('window_start'),zone),
+                'window_end':formatted_time(data.get('window_end'),zone),
+                'slot_label':data.get('slot_id','evening').title(),
+                'schedule_times':', '.join(slot.get('send_time','') for slot in data.get('slots',[])) or data.get('send_time','08:00 and 20:00'),
                 'published':lambda value:formatted_time(value,zone),
                 'unsubscribe_url':site+'/email/unsubscribe#token='+quote(unsubscribe),
                 'confirmation_url':site+'/email/confirm#token='+quote(confirmation),
@@ -132,7 +137,7 @@ class EmailDigestService:
             subject=values['name']+' — confirm your daily news subscription'
             text='Confirm your '+values['name']+' subscription: '+values['confirmation_url']+'\nThis link expires in 24 hours. Ignore this email if you did not request it.'
         else:
-            subject=('[TEST] ' if kind=='test' else '')+values['name']+' — daily news · '+values['cutoff']
+            subject=('[TEST] ' if kind=='test' else '')+values['name']+' — '+values['slot_label'].lower()+' news · '+values['cutoff']
             lines=[subject,'']
             for item in values['items']:
                 lines.extend([item['headline'],item['source']+' · '+values['published'](item.get('published_at'))])
@@ -146,10 +151,23 @@ class EmailDigestService:
                  'headers':{'idempotencyKey':message['id'],
                             'List-Unsubscribe':'<'+site+'/api/email/unsubscribe?token='+quote(unsubscribe)+'>',
                             'List-Unsubscribe-Post':'List-Unsubscribe=One-Click'}}
+        if kind!='confirmation' and len(all_items)>len(values['items']):
+            lines=[values['name']+' — '+values['slot_label']+' digest',
+                   'Publication range: '+values['window_start']+' to '+values['window_end'],
+                   'Times are in '+zone+'; the end time is exclusive.', '']
+            for item in all_items:
+                lines.extend([item['headline'],item['source']+' · '+values['published'](item.get('published_at'))])
+                if item['summary']:lines.append(item['summary'])
+                lines.extend([item['url'],''])
+            lines.extend([site,values['notice']])
+            full='\n'.join(lines).encode('utf-8')
+            if len(full)>12000000:raise EmailConfigurationError('The complete digest exceeds the safe email attachment size')
+            payload['attachment']=[{'name':'news69-'+data.get('slot_id','evening')+'-all-stories.txt',
+                                    'content':base64.b64encode(full).decode('ascii')}]
         return payload,fingerprint(unsubscribe)
 
-    def preview(self,kind='digest'):
-        data=self.storage('preview',{'brand':self.brand()}) if kind!='confirmation' else self.brand()
+    def preview(self,kind='digest',slot_id='evening'):
+        data=self.storage('preview',{'brand':self.brand(),'slot_id':slot_id}) if kind!='confirmation' else self.brand()
         if kind=='confirmation':data['confirmation_expires']=(datetime.now(timezone.utc)+timedelta(hours=24)).isoformat()
         if kind!='confirmation':data['items']=safe_items(data.get('items',[]))
         payload,_=self.render_job({'id':'00000000-0000-0000-0000-000000000000','kind':kind,
@@ -210,3 +228,4 @@ class EmailDigestService:
         return {**value,'setup':{'live_enabled':self.config['EMAIL_DELIVERY_ENABLED'],'missing':self.requirements(),
                 'provider_verified':remaining is not None,'owner_verified':bool(checked and checked.get('owner_verified')),
                 'remaining':remaining},'worker':self.worker_state}
+

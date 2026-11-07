@@ -437,3 +437,21 @@ website clients). Deploy this small schema extension before the website UI.
 It does not change Telegram forwarding, moderation, credentials or other bot
 settings. Existing archive records may have no image URL; photos appear where
 the current RSS snapshot provides them.
+
+
+
+### Compact filters and two scheduled email digests
+
+Latest News uses Source, Sector and Region dropdowns with search, Clear filters and a separate News History control. Publisher order/counts, seven-story pagination, history, filters and the news-refresh scheduler retain their existing data paths.
+
+Owner → Email digest provides a global sending switch plus independent Morning and Evening switches, editable send times and publication start/end times. New schedule defaults are 08:00 and 20:00 in Asia/Kolkata, covering 00:00–08:00 and 00:00–20:00. Existing saved one-digest schedules retain their current evening time and enabled state until the owner saves the two-slot configuration; the new morning slot starts off. Explicitly set the desired times and enable each slot, then Save schedules.
+
+Story windows use publisher publication timestamps, not collection/import timestamps. The start is inclusive and the end exclusive. For a scheduled send, the latest complete range ending no later than that send is selected. A start later than the end spans midnight; equal start/end times cover the preceding 24 hours. Missing publication timestamps and disabled publishers are excluded. An empty range or a range containing no newly available stories produces no email. Overlapping ranges repeat earlier stories when new stories are also present, so use 08:00–20:00 for evening if you want disjoint morning/evening windows.
+
+All matching archived stories are selected and duplicates removed. Up to twenty appear in the email body; when longer, a UTF-8 text attachment contains the complete matching list with original links, publisher, publication time and usable publisher briefs. There is no twenty-story or one-thousand-story selection cap. The attachment guard fails closed above 12 MB of raw text rather than silently omitting stories. Previewing an email sends nothing. Tests send only to the configured verified owner after the existing explicit confirmation.
+
+The bridge adds `news69_email_slot_editions` through the existing metadata/create_all initialization; it does not drop or alter existing email, subscriber or bot tables. The complete story list is stored once per edition; subscriber outbox rows reference it rather than duplicating the full list. Stable date+slot edition keys and per-subscriber outbox keys prevent repeats even when a send time is edited. A slot is checked again at claim and immediately before submission, so pausing it blocks pending work. Existing confirmation, unsubscribe, bounce/complaint, lease/retry, provider idempotency and 300-send rolling allowance checks apply to both slots. Confirmations and owner tests share that allowance. No paid upgrades or overages are enabled.
+
+Deploy the bridge before the website. Keep the existing news-refresh cron unchanged. The separate email scheduler must call `POST /api/tasks/send-digest` with its existing `Authorization: Bearer <EMAIL_TASK_SECRET>` header every five minutes (or at both configured send times, with retries within four hours). Do not put the secret in the URL. The website evaluates the saved timezone and two schedules; it does not require a browser to be open. This change does not create or modify the external scheduler, change credentials, enable live delivery, or send development emails.
+
+Validation uses a fake Brevo provider and an isolated SQLite store. To run the coordinated email tests, set `NEWS69_EMAIL_BRIDGE_PATH` to the companion bot repository's `k69-telegram-bot/app` and run `python -m pytest tests/test_email_digest.py`. Run `node tests/js/email_schedule.test.cjs` for the owner-control test and `node tests/js/email_forms.test.cjs` for consent/confirmation/unsubscribe browser logic.

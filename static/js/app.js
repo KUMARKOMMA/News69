@@ -546,7 +546,7 @@ function orderSourceTabs(data) {
     const badge = button.querySelector('.source-tab-newest');
     if (badge) badge.hidden = button !== newest;
   }
-  const note = 'Publisher tabs · latest story update first' + (newest ? ' · Latest: ' + newest.dataset.name : '');
+  const note = 'Sources · latest story update first' + (newest ? ' · Latest: ' + newest.dataset.name : '');
   if ($('source-order-note').textContent !== note) $('source-order-note').textContent = note;
 }
 function renderSourceTabs(data) {
@@ -1322,4 +1322,5 @@ document.addEventListener('news69:view-alert', () => {
   $('news-title').focus({preventScroll:true});
   $('news-title').scrollIntoView({block:'start', behavior:'auto'});
 });
+
 
