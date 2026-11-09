@@ -1,6 +1,8 @@
 <section data-panel="publishing" hidden>
  <div class="heading"><div><div class="eyebrow">RSS CHANNEL DELIVERY</div><h1>News → Telegram</h1><p class="sub">Publish new headlines after successful scheduled news refreshes.</p></div><button class="btn" id="publishing-reload" type="button">Reload status</button></div>
  <p id="publishing-status" class="notice" role="status">Open this section to load publishing settings.</p>
+ <label class="label">Channel settings<select id="publishing-target" class="field"><option value="primary">Channel 1 · existing destination</option><option value="secondary">Channel 2 · additional destination</option></select></label>
+ <p class="note">Each channel has its own switch, filters, interval and delivery history. Save changes before switching channels. Channel 2 starts paused and empty; it does not change your Telegram imports.</p>
  <form id="publishing-form" class="card">
   <label class="check"><input id="publishing-enabled" type="checkbox"> Enable automatic channel publishing</label>
   <label class="label">Destination public channel<input class="field" id="publishing-channel" value="@news69k" maxlength="33" required></label>
@@ -21,3 +23,4 @@
  <div id="publishing-preview-panel" class="card" hidden><h2>Post preview · nothing is sent</h2><pre id="publishing-preview-text" class="preview-output"></pre></div>
  <section class="card"><h2>Delivery queue</h2><p id="publishing-counts"></p><div id="publishing-history"></div><p class="note">Unconfirmed deliveries are not automatically resent, to avoid duplicate channel posts. Review the channel before taking manual action.</p></section>
 </section>
+

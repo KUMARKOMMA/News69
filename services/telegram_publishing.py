@@ -46,9 +46,11 @@ def change():
 
 def enqueue_snapshot(app,result):
     control=bridge(app.config,'publishing')
-    if not control.get('delivery_unlocked') or not control.get('config',{}).get('enabled'):
+    enabled = control.get('enabled_any', control.get('config',{}).get('enabled'))
+    if not control.get('delivery_unlocked') or not enabled:
         return {'queued':0,'reason':'paused'}
     items=[]
     for row in result.get('items',[]):
         items.append({k:row.get(k) for k in ('headline','url','source','source_id','region','summary','summary_kind','image_url')})
     return bridge(app.config,'publishing',method='POST',payload={'action':'enqueue','items':items})
+
