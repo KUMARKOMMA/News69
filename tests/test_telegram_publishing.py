@@ -69,3 +69,10 @@ class PublishingRoutesTests(unittest.TestCase):
         self.assertEqual(result['queued'],1)
         payload=self.bridge.call_args.kwargs['payload'];self.assertEqual(payload['action'],'enqueue')
         self.assertNotIn('_internal',payload['items'][0])
+
+
+    def test_secondary_only_enabled_still_receives_scheduled_snapshot(self):
+        self.bridge.side_effect=[{'delivery_unlocked':True,'enabled_any':True,'config':{'enabled':False}}, {'queued':1}]
+        result=self.module.enqueue_snapshot(self.app,{'items':[{'headline':'x'}]})
+        self.assertEqual(result['queued'],1)
+        self.assertEqual(self.bridge.call_args.kwargs['payload']['action'],'enqueue')

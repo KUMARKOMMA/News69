@@ -29,3 +29,17 @@ Pausing cancels pending messages. Pausing the existing destination remains possi
 ## Validation
 
 Targeted tests cover default/server gates, baseline and duplicate persistence, publisher/region filtering, safe message composition and length, optimistic revisions, concurrent claims, durable SQL storage and rollback, retries/uncertain sends, source-loop suppression, existing channel expiry, owner/CSRF route guards and scheduled archive-confirmation ordering. Telegram responses are mocked. No production configuration, destination, channel permissions or live posts were changed. Real PostgreSQL and live posting are not exercised by the local SQLite tests.
+
+
+## Two independent delivery channels
+
+The owner News → Telegram section has Channel 1 and Channel 2. Channel 1 retains its existing settings, baseline, queue and delivery records. Channel 2 starts blank and paused. Each channel has its own publishers, region, format, brief switch, sending interval, revision, baseline, queue, history and deduplication state. Identical destination usernames or verified chat IDs are rejected.
+
+Deploy the coordinated bot bridge update first, wait for the previous bot instance to drain (at least two minutes after the new deployment is live), then deploy the website. Do not save second-channel settings during overlap with an older publisher process: older versions do not understand its stored state. Old websites continue using Channel 1 during rollout; the new website supports an old bridge for Channel 1 and disables Channel 2 until supported.
+
+In owner administration, choose Channel 2, enter its public @username, add @Pikinavbot as a channel administrator with posting permission, and use Check channel access. Choose its filters and interval, preview, then enable and Save settings when you want real delivery. Saving one channel never edits the other. Configuration is stored in the existing publisher cache row in PostgreSQL; no database migration or credentials are required. The existing NEWS69_PUBLISH_ENABLED gate and scheduled news job remain unchanged. No new channel is subscribed or enabled by the deployment.
+
+The first scheduled snapshot after enabling or changing filters establishes that channel's baseline without replaying old news. An interval-only edit preserves that channel's pending jobs. Pausing cancels only its unsent work; already-sending messages cannot be recalled. Ambiguous delivery remains uncertain instead of automatically retrying. The worker alternates ready channels, preserving individual rate limits. One channel with no ready jobs does not prevent delivery to the other.
+
+Rollback: pause Channel 2 and drain all sending work before reverting the bot to a pre-two-channel version. Those versions do not preserve the additional state on write; export the publisher cache row privately if retaining its records is required. Website-only rollback is compatible with the updated bridge, but an old UI only controls Channel 1; pause Channel 2 before doing so if desired.
+
