@@ -43,3 +43,14 @@ The first scheduled snapshot after enabling or changing filters establishes that
 
 Rollback: pause Channel 2 and drain all sending work before reverting the bot to a pre-two-channel version. Those versions do not preserve the additional state on write; export the publisher cache row privately if retaining its records is required. Website-only rollback is compatible with the updated bridge, but an old UI only controls Channel 1; pause Channel 2 before doing so if desired.
 
+
+
+## Group and supergroup destinations
+
+Either destination now accepts a public channel/supergroup username or a negative numeric chat ID, for example `@publicgroup` or `-1001234567890`. Basic/private groups use their actual negative chat ID; an invite link is not a chat ID and is rejected. Positive IDs/private-user chats are not supported. Add @Pikinavbot to the intended group first. Access checks use Telegram getChat/getMe/getChatMember only and never send a message.
+
+Channels still require administrator posting rights. Group administrators can publish; ordinary and restricted bot memberships must have explicit effective permission to send messages. Left, removed, banned or muted bots are rejected. If group photo permission is unavailable, publishing uses text with the original article buttons. Existing Telegram import-source configuration still supports its original channel rules; publishing group support does not change imports.
+
+The persisted destination ID is checked again before every send. A username resolving to a different chat will not redirect queued messages. Duplicate destinations are rejected by verified chat ID even when entered once by username and once numerically. After a group upgrades to a supergroup and its ID changes, recheck and save the new ID; old queued messages are never silently moved. Forum groups use the default/general topic; selecting a specific topic is outside this release.
+
+Deploy the coordinated bot update before the website. Existing saved channel settings continue to work. Deployment does not enable any new group or issue a real test post. Then Owner → News → Telegram → Destination 1 or 2 → enter the group username/ID → Check destination access → choose settings → enable and Save when ready for real delivery.
