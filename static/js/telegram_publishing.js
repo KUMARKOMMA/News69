@@ -19,7 +19,7 @@ async function loadPublishing(){
   if(target==='secondary'&&!supported)throw Error('Deploy the updated bot bridge before configuring channel 2.');
   const state={...(overall.destinations?.[target]||overall),delivery_unlocked:overall.delivery_unlocked};
   const settings=state.config;publishingRevision=settings.revision;
-  pub('enabled').checked=settings.enabled;pub('channel').value=settings.channel?'@'+settings.channel:'';
+  pub('enabled').checked=settings.enabled;pub('channel').value=settings.channel?(settings.channel.startsWith('-')?settings.channel:'@'+settings.channel):'';
   pub('interval').value=String(settings.interval_minutes||0);
   pub('format').value=settings.format;pub('region').value=settings.region;pub('brief').checked=settings.include_brief;
   pub('source-mode').value=settings.publishers.length?'selected':'all';pub('sources').replaceChildren();
@@ -30,16 +30,16 @@ async function loadPublishing(){
   pub('sources').hidden=pub('source-mode').value==='all';
   pub('status').textContent=!state.delivery_unlocked?'Delivery is locked on the server. Nothing can be posted.':!settings.enabled?'Publishing is paused.':state.baseline_pending?'Enabled. Waiting for the baseline refresh; no old stories will be sent.':'Publishing is enabled for new scheduled headlines.';
   pub('counts').textContent=Object.entries(state.counts).map(([k,v])=>k+': '+v).join(' · ')||'No queued posts.';
-  pub('history').replaceChildren();for(const row of state.history){const p=document.createElement('p');p.className='note';p.textContent='@'+row.channel+' · '+row.status+' · '+new Date(row.created_at*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST'+(row.error?' · '+row.error:'');pub('history').append(p);}
+  pub('history').replaceChildren();for(const row of state.history){const p=document.createElement('p');p.className='note';p.textContent=(row.channel.startsWith('-')?row.channel:'@'+row.channel)+' · '+row.status+' · '+new Date(row.created_at*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST'+(row.error?' · '+row.error:'');pub('history').append(p);}
   publishingDirty=false;publishingReady=true;
  }catch(error){pub('status').textContent=error.message;}
  finally{if(serial===publishingLoadSerial){publishingLoading=false;pub('save').disabled=!publishingReady;}}
 }
 document.addEventListener('click',event=>{if(event.target.closest('[data-screen="publishing"], [data-go="publishing"]'))loadPublishing();});
-pub('reload').addEventListener('click',()=>{if(!publishingDirty||window.confirm('Discard unsaved channel settings?'))loadPublishing();});
+pub('reload').addEventListener('click',()=>{if(!publishingDirty||window.confirm('Discard unsaved destination settings?'))loadPublishing();});
 pub('form').addEventListener('input',()=>{publishingDirty=true;});
 pub('target').addEventListener('change',()=>{
- if(publishingSaving||(publishingDirty&&!window.confirm('Discard unsaved channel settings?'))){pub('target').value=publishingTarget;return;}
+ if(publishingSaving||(publishingDirty&&!window.confirm('Discard unsaved destination settings?'))){pub('target').value=publishingTarget;return;}
  publishingTarget=pub('target').value;pub('preview-panel').hidden=true;loadPublishing();
 });
 pub('source-mode').addEventListener('change',()=>{pub('sources').hidden=pub('source-mode').value==='all';});
@@ -71,4 +71,5 @@ pub('preview').addEventListener('click',async()=>{const target=publishingTarget;
    }
    if(digest) output.append(document.createTextNode('\nNews69 RSS · #N69RSS'));
  }}catch(error){pub('status').textContent=error.message;}});
+
 
