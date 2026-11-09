@@ -130,6 +130,12 @@ async function conditionalFeed(path, signal) {
   return {response, data, unchanged};
 }
 
+// Shared guard for delayed retries after a visitor switches tabs.
+function dataPanelVisible(name) {
+  const panels = {news:['news'], quotes:['markets','assets'], events:['horizon'], weekly:['weekly'], summary:['news']};
+  return (panels[name] || []).some(panel => !$('panel-' + panel).hidden);
+}
+
 async function requestData(name, path, render, timeout = 90000, replace = false) {
   if (state.requests[name] && !replace) return state.requests[name].promise;
   if (replace && state.requests[name]) state.requests[name].controller.abort();
@@ -143,6 +149,7 @@ async function requestData(name, path, render, timeout = 90000, replace = false)
       do {
         ({response, data, unchanged} = await conditionalFeed(path, controller.signal));
         if (data.status !== 'pending') break;
+        if (document.hidden || !dataPanelVisible(name)) return;
         const notice = $(name + '-notice');
         if (notice) notice.textContent = data.note || 'Loading latest data…';
         await new Promise((resolve, reject) => {
@@ -164,7 +171,7 @@ async function requestData(name, path, render, timeout = 90000, replace = false)
         notice.textContent += (notice.textContent ? ' ' : '') + 'You’re up to date with saved headlines.';
       }
       if (data.refreshing && ['quotes','events','weekly','summary'].includes(name)) {
-        setTimeout(() => { if (sequence === state.sequences[name] && !document.hidden) requestData(name, path, render, timeout); }, 3000);
+        setTimeout(() => { if (sequence === state.sequences[name] && !document.hidden && dataPanelVisible(name)) requestData(name, path, render, timeout); }, 3000);
       }
     } catch (error) {
       if (sequence !== state.sequences[name]) return;
@@ -248,12 +255,6 @@ function restorePanelPreviews() {
     } catch { /* Ignore invalid or unavailable browser storage. */ }
   }
 }
-function preloadPanels() {
-  if (!navigator.onLine || document.hidden) return;
-  // Keep the main price/calendar panels ready. Weekly and Telegram load when opened.
-  Promise.allSettled([refreshQuotes(), refreshEvents()]);
-}
-
 function renderQuotes(data) {
   state.quotes = data;
   savePanelPreview('quotes', data);
@@ -484,7 +485,7 @@ function renderNews(data) {
   }}));
   if (!data.browser_cached && typeof data.photos_enabled === 'boolean') siteConfig.rss_images_enabled = data.photos_enabled;
   clearTimeout(newsProgressTimer);
-  if (data.refreshing) newsProgressTimer = setTimeout(() => refreshNews(), 1500);
+  if (data.refreshing) newsProgressTimer = setTimeout(() => { if (!document.hidden && dataPanelVisible('news')) refreshNews(); }, 1500);
   state.news = data;
   $('refresh-news').disabled = Boolean(data.refreshing);
   $('refresh-news').textContent = data.refreshing ? 'Refreshing feeds…' : '↻ Reload saved news';
@@ -691,9 +692,9 @@ function refreshEvents() { return requestData("events", "/api/events", renderEve
 async function refreshAll(forceNews = false) {
   if (!navigator.onLine) { updateConnection(); return; }
   $("refresh").disabled = true;
-  await Promise.allSettled([refreshNews(forceNews === true), ...((!$('panel-markets').hidden || !$('panel-assets').hidden) ? [refreshQuotes()] : []), ...(!$('panel-horizon').hidden ? [refreshEvents()] : []), ...(!$('panel-weekly').hidden ? [refreshWeekly()] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
+  await Promise.allSettled([...(!$('panel-news').hidden ? [historyView ? loadHistory(historyPage) : refreshNews(forceNews === true)] : []), ...((!$('panel-markets').hidden || !$('panel-assets').hidden) ? [refreshQuotes()] : []), ...(!$('panel-horizon').hidden ? [refreshEvents()] : []), ...(!$('panel-weekly').hidden ? [refreshWeekly()] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
   $("refresh").disabled = false;
-  if ($("summary-panel")) requestData("summary", "/api/summary", renderSummary);
+  if (!$("panel-news").hidden && $("summary-panel")) requestData("summary", "/api/summary", renderSummary);
 }
 function applyFilters() {
   document.dispatchEvent(new CustomEvent('news69:filters-changed'));
@@ -764,7 +765,7 @@ document.addEventListener("keydown", event => {
 });
 window.addEventListener("online", refreshAll);
 window.addEventListener("offline", updateConnection);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { poll(); if (!$('panel-telegram').hidden) refreshTelegram(false); } });
 let newsVersionPending = false;
 async function checkNewsVersion() {
   if (document.hidden || !navigator.onLine || $('panel-news').hidden || historyView ||
@@ -870,7 +871,7 @@ function poll() {
   if (!$('panel-markets').hidden || !$('panel-assets').hidden || !$('panel-horizon').hidden) checkMarketDataVersion();
   if (!$('panel-news').hidden && Date.now() - (state.lastPoll.news || 0) >= NEWS_INTERVAL) refreshNews();
   if (!$('panel-weekly').hidden && Date.now() - (state.lastPoll.weekly || 0) >= 3600000) refreshWeekly();
-  if ($("summary-panel") && Date.now() - (state.lastPoll.summary || 0) >= 3600000) {
+  if (!$('panel-news').hidden && $("summary-panel") && Date.now() - (state.lastPoll.summary || 0) >= 3600000) {
     requestData("summary", "/api/summary", renderSummary);
   }
 }
@@ -893,7 +894,7 @@ loading($("news-list"), 5, "news"); loading($("events"), 3, "news");
 restoreNewsPreview();
 restorePanelPreviews();
 refreshAll();
-setTimeout(preloadPanels, 800);
+// Inactive panels load only when selected.
 setInterval(poll, 10000);
 setInterval(() => { setToday(); if (state.news) drawNews(); }, 60000);
 
@@ -908,7 +909,7 @@ function activateTab(button) {
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   }
   watchArticleSummaries();
-  if (button.id === 'tab-telegram' && Date.now() - telegramLastPoll >= TELEGRAM_INTERVAL) refreshTelegram(false);
+  if (button.id === 'tab-telegram' && (!telegramVersion || Date.now() - telegramLastPoll >= TELEGRAM_INTERVAL)) refreshTelegram(false);
   if (button.id === 'tab-news') checkNewsVersion();
   if (['tab-markets','tab-assets','tab-horizon'].includes(button.id)) checkMarketDataVersion();
   if (['tab-markets','tab-assets'].includes(button.id) && (!state.quotes || Date.now() - (state.lastPoll.quotes || 0) >= QUOTE_INTERVAL)) refreshQuotes();
@@ -998,6 +999,7 @@ $("refresh-weekly").addEventListener("click", async () => {
 let telegramPending = false;
 let telegramLastPoll = 0;
 let telegramItems = [], telegramPage = 1, telegramNote = '';
+let telegramTotal = null, telegramVersion = null;
 // Keep expanded posts open across automatic refreshes without retaining deleted copies.
 const telegramExpanded = new Set();
 function telegramPostTime(value) {
@@ -1025,9 +1027,9 @@ function renderTelegramPosts() {
   telegramItems = telegramItems.filter(post => !post.expires_at || Date.parse(post.expires_at) > Date.now());
   const activeIds = new Set(telegramItems.map(post => String(post.id)));
   for (const id of telegramExpanded) if (!activeIds.has(id)) telegramExpanded.delete(id);
-  const pages = Math.max(1,Math.ceil(telegramItems.length/10));
+  const pages = Math.max(1,Math.ceil((telegramTotal ?? telegramItems.length)/10));
   telegramPage = Math.min(pages,Math.max(1,telegramPage));
-  const cards = telegramItems.slice((telegramPage-1)*10,telegramPage*10).map(post => {
+  const cards = (telegramTotal === null ? telegramItems.slice((telegramPage-1)*10,telegramPage*10) : telegramItems).map(post => {
     const card = element('article', 'news-card telegram-card');
     const channel = post.channel || 'news69k';
     const id = String(post.id);
@@ -1074,17 +1076,19 @@ function renderTelegramPosts() {
   });
   $('telegram-posts').replaceChildren(...cards);
   $('telegram-notice').textContent = telegramNote || (!telegramItems.length ? 'No active posts.' : '');
-  $('telegram-pagination').hidden = !telegramItems.length;
+  $('telegram-pagination').hidden = !(telegramTotal ?? telegramItems.length);
   $('telegram-previous').disabled = telegramPage <= 1;
   $('telegram-next').disabled = telegramPage >= pages;
   $('telegram-page-label').textContent = 'Page '+telegramPage+' of '+pages+' · 10 posts per page';
   globalThis.News69Pagination?.render('telegram-page-numbers', telegramPage, pages, page => {
-    telegramPage = page; renderTelegramPosts(); $('telegram-posts').scrollIntoView({block:'start'});
+    if (telegramTotal === null) { telegramPage = page; renderTelegramPosts(); }
+    else refreshTelegram(true, page);
+    $('telegram-posts').scrollIntoView({block:'start'});
   });
 }
-$('telegram-previous').addEventListener('click',()=>{telegramPage--;renderTelegramPosts();});
-$('telegram-next').addEventListener('click',()=>{telegramPage++;renderTelegramPosts();});
-async function refreshTelegram(force = false) {
+$('telegram-previous').addEventListener('click',()=>{if (telegramTotal === null) {telegramPage--;renderTelegramPosts();} else refreshTelegram(true, telegramPage-1);});
+$('telegram-next').addEventListener('click',()=>{if (telegramTotal === null) {telegramPage++;renderTelegramPosts();} else refreshTelegram(true, telegramPage+1);});
+async function refreshTelegram(force = false, page = telegramPage) {
   if (telegramPending) return;
   telegramPending = true;
   updateTelegramCountdown();
@@ -1096,7 +1100,17 @@ async function refreshTelegram(force = false) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
-    const {response, data} = await conditionalFeed('/api/telegram' + (force ? '?refresh=1' : ''), controller.signal);
+    if (!force && telegramVersion) {
+      const check = await fetch('/api/telegram/version', {signal:controller.signal, cache:'no-store'});
+      const meta = await check.json();
+      if (!check.ok || meta.status === 'unavailable') throw new Error('Telegram verification failed');
+      if (!meta.refreshing && meta.version === telegramVersion) {
+        $('telegram-notice').textContent = telegramNote;
+        $('telegram-updated').textContent = 'Last checked: ' + telegramPostTime(meta.updated_at) + ' · No new changes';
+        return;
+      }
+    }
+    const {response, data} = await conditionalFeed('/api/telegram?page=' + page, controller.signal);
     if (!response.ok && response.status !== 304) throw new Error(data.note || 'Telegram feed unavailable');
     if (!Array.isArray(data.items)) throw new Error('Invalid response');
     if (typeof data.channel === 'string' && /^[a-z][a-z0-9_]{4,31}$/.test(data.channel)) {
@@ -1106,12 +1120,15 @@ async function refreshTelegram(force = false) {
       if (description) description.textContent = 'New posts come from @' + data.channel + '. Retained copies show their original channel and follow the owner’s auto-delete settings.';
     }
     telegramItems = data.items;
+    telegramTotal = Number.isInteger(data.total) ? data.total : null;
+    telegramPage = data.page || page;
+    telegramVersion = data.refreshing ? null : data.version;
     telegramNote = data.note || '';
     renderTelegramPosts();
     $('telegram-updated').textContent = data.updated_at ? 'Last checked: ' + new Date(data.updated_at).toLocaleTimeString('en-IN', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', second:'2-digit'}) + ' IST' + ' · refreshes every ' + TELEGRAM_INTERVAL / 1000 + ' sec' : 'Waiting for channel posts';
   } catch {
     // Do not keep an unverified copy of a post the owner may have deleted.
-    telegramItems = []; renderTelegramPosts();
+    telegramItems = []; telegramTotal = 0; telegramVersion = null; renderTelegramPosts();
     $('telegram-updated').textContent = 'Latest posts could not be verified';
     $('telegram-notice').textContent = 'Refresh failed. Old posts are hidden because they may have been deleted. Please try Refresh posts again.';
   } finally {
@@ -1322,5 +1339,6 @@ document.addEventListener('news69:view-alert', () => {
   $('news-title').focus({preventScroll:true});
   $('news-title').scrollIntoView({block:'start', behavior:'auto'});
 });
+
 
 
