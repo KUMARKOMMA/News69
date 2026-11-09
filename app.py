@@ -13,7 +13,7 @@ from config import load_config
 from providers.fyers_provider import FyersProvider
 from providers.yfinance_provider import YFinanceProvider
 from services.cache import MemoryTTLCache
-from services.bandwidth import optimize_response
+from services.bandwidth import optimize_response, snapshot_signature
 from services.common import now_iso
 from services.events import EventsService
 from services.news import NewsService, REGIONS
@@ -217,9 +217,36 @@ def weekly():
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
+def telegram_snapshot():
+    """Share the verified TTL snapshot across page and version requests."""
+    result = service('telegram').snapshot()
+    return {**result, 'version': snapshot_signature(result)}
+
+
+@api.get('/telegram/version')
+def telegram_version():
+    result = telegram_snapshot()
+    return jsonify({key: result.get(key) for key in
+                    ('status', 'version', 'updated_at', 'refreshing', 'note')}), 503 if result['status'] == 'unavailable' else 200
+
+
 @api.get('/telegram')
 def telegram():
-    result = service('telegram').refresh_now() if request.args.get('refresh') == '1' else service('telegram').snapshot()
+    # Legacy callers remain compatible; paged readers never bypass the shared TTL.
+    paged = 'page' in request.args
+    if paged:
+        try:
+            page = max(1, int(request.args['page']))
+        except (TypeError, ValueError):
+            raise BadRequest('Invalid page') from None
+        result = telegram_snapshot()
+        items = result.get('items', [])
+        total = len(items)
+        page = min(page, max(1, (total + 9) // 10))
+        result = {**result, 'items': items[(page - 1) * 10:page * 10],
+                  'page': page, 'page_size': 10, 'total': total}
+    else:
+        result = service('telegram').refresh_now() if request.args.get('refresh') == '1' else service('telegram').snapshot()
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
@@ -346,6 +373,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
 if __name__ == '__main__':
     application = create_app()
     application.run(host=application.config['HOST'], port=application.config['PORT'], debug=False)
+
 
 
 

@@ -405,7 +405,7 @@ Public news, quotes, events, weekly and Telegram responses support weak ETags.
 The client retains at most 24 exact-URL responses and sends If-None-Match on later
 reads. A 304 updates check/version metadata without transferring the unchanged
 feed. Changed/expired/deleted Telegram posts still return a new list, and failed
-verification hides posts. Manual Telegram refresh continues to verify upstream.
+verification hides posts. Paged Telegram reloads reuse the shared TTL snapshot; they do not force a bot read for each visitor. The legacy unpaged refresh endpoint remains compatible.
 
 Public text/JSON responses over 1 KB are gzip-compressed when accepted and
 smaller after compression. Versioned CSS/JS is cached for a year; bump its query
@@ -414,7 +414,18 @@ authenticated task responses retain no-store and are excluded from compression.
 
 News remains scheduled every five minutes; quotes every minute and events every
 six hours. The website still restores available browser previews. Weekly and
-Telegram network reads start when their tabs open. No bot settings are changed.
+Telegram, markets and events network reads start when their tabs open. No bot settings are changed.
+
+Telegram browsers use `/api/telegram/version` for small update checks, then
+`/api/telegram?page=N` for at most ten posts when changed or navigating. Edits,
+deletions, expiry and channel changes affect the version. Verification failures
+still hide unverified posts. Version checks share the existing upstream TTL and
+lock, so more visitors do not each cause a bot fetch. The bot-to-website
+verification itself still reads the existing public feed (up to 50 records);
+this release does not introduce a new bot bridge protocol or CDN.
+Delayed news/provider retries stop when their panel is inactive or the browser
+is hidden. Returning to Telegram checks its version immediately. Owner settings
+show the active protections; the existing polling intervals remain editable.
 
 ### RSS headline photos and owner switch
 
@@ -455,3 +466,4 @@ The bridge adds `news69_email_slot_editions` through the existing metadata/creat
 Deploy the bridge before the website. Keep the existing news-refresh cron unchanged. The separate email scheduler must call `POST /api/tasks/send-digest` with its existing `Authorization: Bearer <EMAIL_TASK_SECRET>` header every five minutes (or at both configured send times, with retries within four hours). Do not put the secret in the URL. The website evaluates the saved timezone and two schedules; it does not require a browser to be open. This change does not create or modify the external scheduler, change credentials, enable live delivery, or send development emails.
 
 Validation uses a fake Brevo provider and an isolated SQLite store. To run the coordinated email tests, set `NEWS69_EMAIL_BRIDGE_PATH` to the companion bot repository's `k69-telegram-bot/app` and run `python -m pytest tests/test_email_digest.py`. Run `node tests/js/email_schedule.test.cjs` for the owner-control test and `node tests/js/email_forms.test.cjs` for consent/confirmation/unsubscribe browser logic.
+
