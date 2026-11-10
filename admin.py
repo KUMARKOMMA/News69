@@ -54,7 +54,7 @@ def composed(value):
 @admin.get('')
 @admin.get('/')
 def page():
-    return render_template('admin.html',login_url=BOT_ORIGIN+'/owner/news69-login')
+    return render_template('admin.html',login_url=current_app.config.get('NEWS69_BOT_ORIGIN',BOT_ORIGIN)+'/owner/news69-login')
 
 
 @admin.post('/api/session')
@@ -202,5 +202,6 @@ def init_admin(app):
     app.register_blueprint(publishing)
     from direct_admin import install_direct_admin
     install_direct_admin(app)
+
 
 

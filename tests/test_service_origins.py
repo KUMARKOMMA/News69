@@ -21,3 +21,9 @@ class ServiceOriginTests(unittest.TestCase):
   with patch('services.telegram.fetch',return_value=b'{"channel":"news69k","status":"ok","items":[]}') as fetch:
    self.assertEqual(svc.load(None)['status'],'ok')
    self.assertEqual(fetch.call_args.args[0],'https://newbot.example/public/news69-channel')
+
+ def test_owner_login_link_uses_new_bot(self):
+  app=create_app({'TESTING':True,'NEWS69_BOT_ORIGIN':'https://newbot.example'})
+  page=app.test_client().get('/admin').text
+  self.assertIn('https://newbot.example/owner/news69-login',page)
+  self.assertNotIn('https://telegram-bot-multi-user.onrender.com/owner/news69-login',page)
