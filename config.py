@@ -3,6 +3,7 @@
 import logging
 import os
 import re
+from urllib.parse import urlsplit
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -18,6 +19,15 @@ def _integer(name: str, default: int, minimum: int = 1, maximum: int = 86400) ->
         raise ValueError(f"{name} must be an integer") from error
     if not minimum <= value <= maximum:
         raise ValueError(f"{name} must be between {minimum} and {maximum}")
+    return value
+
+
+def _https_origin(name, default):
+    value=os.getenv(name, default).strip().rstrip('/')
+    parsed=urlsplit(value)
+    if (parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password
+            or parsed.path or parsed.query or parsed.fragment or parsed.port not in (None,443)):
+        raise ValueError(name + ' must be a canonical HTTPS origin without credentials or a path')
     return value
 
 
@@ -72,7 +82,8 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
     values = {
         "NEWS69_ADMIN_BRIDGE_SECRET": os.getenv("NEWS69_ADMIN_BRIDGE_SECRET", ""),
         "NEWS69_ADMIN_PASSWORD_HASH": os.getenv("NEWS69_ADMIN_PASSWORD_HASH", "").strip(),
-        "ADMIN_ORIGIN": os.getenv("ADMIN_ORIGIN", "https://news69.onrender.com").rstrip("/"),
+        "ADMIN_ORIGIN": _https_origin("ADMIN_ORIGIN", "https://news69.onrender.com"),
+        "NEWS69_BOT_ORIGIN": _https_origin("NEWS69_BOT_ORIGIN", "https://telegram-bot-multi-user.onrender.com"),
         "GOOGLE_ANALYTICS_ID": measurement_id,
         "NEWS_REFRESH_SECRET": refresh_secret,
         "HOST": host,
@@ -101,3 +112,4 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
     from services.email_digest import load_email_config
     load_email_config(values, os.environ)
     return values
+

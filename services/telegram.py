@@ -32,7 +32,8 @@ def parse_posts(raw):
 
 
 class TelegramService(CachedService):
-    def __init__(self, cache, timeout=8):
+    def __init__(self, cache, timeout=8, bot_origin='https://telegram-bot-multi-user.onrender.com'):
+        self.bot_origin = bot_origin.rstrip('/')
         super().__init__(cache, 'telegram', 10)
         self.timeout = timeout
 
@@ -73,7 +74,7 @@ class TelegramService(CachedService):
 
     def load(self, old):
         try:
-            payload = json.loads(fetch('https://telegram-bot-multi-user.onrender.com/public/news69-channel', timeout=self.timeout))
+            payload = json.loads(fetch(self.bot_origin+'/public/news69-channel', timeout=self.timeout))
             channel = payload.get('channel', '')
             if not isinstance(channel,str) or not re.fullmatch(r'[a-z][a-z0-9_]{4,31}',channel) or payload.get('status') != 'ok' or not isinstance(payload.get('items'), list):
                 raise ValueError('Bot channel feed unavailable')
@@ -98,5 +99,6 @@ class TelegramService(CachedService):
             return {'status': 'unavailable', 'items': [], 'channel': CHANNEL,
                     'channel_url': CHANNEL_URL, 'updated_at': None,
                     'note': 'Could not verify the current posts. Cached posts are hidden because they may have been deleted. Please retry.'}
+
 
 

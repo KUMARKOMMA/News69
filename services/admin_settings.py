@@ -28,7 +28,7 @@ def bridge(config,path,*,method='GET',payload=None):
     if len(secret)<32:raise ServiceUnavailable('Owner administration is not configured')
     kwargs={'headers':{'Authorization':'Bearer '+secret}}
     if payload is not None:kwargs['json']=payload
-    try:return json.loads(fetch(BOT_ORIGIN+'/bridge/news69/'+path,method=method,
+    try:return json.loads(fetch(config.get('NEWS69_BOT_ORIGIN',BOT_ORIGIN)+'/bridge/news69/'+path,method=method,
                                    timeout=ADMIN_BRIDGE_TIMEOUT,max_timeout=ADMIN_BRIDGE_TIMEOUT,**kwargs))
     except Exception as error:
         response=getattr(error,'response',None)
@@ -86,6 +86,7 @@ class SettingsService:
                         self.feed_revision=value['revision']
                     finally:
                         if not news_lock_held:news.lock.release()
+
 
 
 

@@ -287,7 +287,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         'events': EventsService(cache, yahoo, app.config['EVENTS_CACHE_TTL'], timeout, app.config['EARNINGS_SYMBOLS']),
         'summary': SummaryService(cache, news_service, app.config),
         'weekly': WeeklyService(cache, yahoo, timeout),
-        'telegram': TelegramService(cache, timeout),
+        'telegram': TelegramService(cache, timeout, app.config['NEWS69_BOT_ORIGIN']),
         'article_summaries': ArticleSummaryService(timeout, ai=ArticleAI(app.config)),
     }
     from services.background import BackgroundReads
@@ -373,6 +373,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
 if __name__ == '__main__':
     application = create_app()
     application.run(host=application.config['HOST'], port=application.config['PORT'], debug=False)
+
 
 
 
