@@ -47,6 +47,12 @@ def index():
     return render_template('index.html', summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'], news_feeds=service('news').feeds)
 
 
+@web.get('/googleb49f8518abba544b.html')
+def google_site_verification():
+    """Serve the owner's exact Search Console proof at its required root URL."""
+    return current_app.send_static_file('googleb49f8518abba544b.html')
+
+
 @web.get('/privacy', defaults={'page': 'privacy'})
 @web.get('/terms', defaults={'page': 'terms'})
 @web.get('/disclaimer', defaults={'page': 'disclaimer'})
