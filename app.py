@@ -300,6 +300,8 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     app.extensions['background_reads'] = BackgroundReads(app.extensions['market_services'])
     app.register_blueprint(web)
     app.register_blueprint(api)
+    from seo import seo
+    app.register_blueprint(seo)
     app.extensions['site_settings'] = SettingsService(app)
     init_admin(app)
     from services.email_routes import install_email
