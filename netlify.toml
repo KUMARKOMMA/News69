@@ -11,6 +11,12 @@
   node_bundler = "esbuild"
 
 [[redirects]]
+  from = "/admin/api/password-session"
+  to = "/.netlify/functions/password-login"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/admin/api/*"
   to = "/.netlify/functions/admin/:splat"
   status = 200

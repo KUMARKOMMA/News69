@@ -101,20 +101,9 @@ async function sourceTest(data) {
 }
 function errStatus(error) { return Number.isInteger(error?.status) ? error.status : 400; }
 
-export default async (request) => {
-  const url = new URL(request.url);
-  const pathname = url.pathname.replace(/^\/.netlify\/functions\/admin\/?/, "").replace(/^\/admin\/api\/?/, "");
-  const method = request.method.toUpperCase();
+
+export async function ownerPasswordSession(request) {
   try {
-    if (method === "GET" && pathname === "login-config") {
-      if (secret().length < 32) return responseError("Owner sign-in is not configured", 503);
-      const csrf = randomBytes(32).toString("base64url");
-      const payload = b64url(JSON.stringify({ purpose: "password-login", csrf, exp: Date.now() + 600000 }));
-      return jsonResponse({ csrf, available: Boolean(process.env.NEWS69_ADMIN_PASSWORD_HASH) }, 200, {
-        "Set-Cookie": `__Host-news69_login=${payload}.${sign(payload)}; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Strict`
-      });
-    }
-    if (method === "POST" && pathname === "password-session") {
       if (!originMatches(request)) return responseError("Origin rejected", 403);
       if (!process.env.NEWS69_ADMIN_PASSWORD_HASH || secret().length < 32) return responseError("Password sign-in is not configured", 503);
       const rawCookie = (request.headers.get("cookie") || "").split(";").map(x => x.trim()).find(x => x.startsWith("__Host-news69_login="));
@@ -136,6 +125,22 @@ export default async (request) => {
         const payload = b64url(JSON.stringify({ sid, exp: expiry }));
         return jsonResponse({ ok: true, redirect: "/admin" }, 200, { "Set-Cookie": cookieHeader(`${payload}.${sign(payload)}`) });
       } finally { passwordBusy = false; }
+    
+  } catch (error) { return responseError(error?.message || "Sign-in failed", errStatus(error)); }
+}
+
+export default async (request) => {
+  const url = new URL(request.url);
+  const pathname = url.pathname.replace(/^\/.netlify\/functions\/admin\/?/, "").replace(/^\/admin\/api\/?/, "");
+  const method = request.method.toUpperCase();
+  try {
+    if (method === "GET" && pathname === "login-config") {
+      if (secret().length < 32) return responseError("Owner sign-in is not configured", 503);
+      const csrf = randomBytes(32).toString("base64url");
+      const payload = b64url(JSON.stringify({ purpose: "password-login", csrf, exp: Date.now() + 600000 }));
+      return jsonResponse({ csrf, available: Boolean(process.env.NEWS69_ADMIN_PASSWORD_HASH) }, 200, {
+        "Set-Cookie": `__Host-news69_login=${payload}.${sign(payload)}; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Strict`
+      });
     }
     if (method === "POST" && pathname === "session") {
       if (!originMatches(request)) return responseError("Origin rejected", 403);
