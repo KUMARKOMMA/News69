@@ -4,14 +4,14 @@
 const $ = (id) => document.getElementById(id);
 let siteConfig = {};
 try { siteConfig = JSON.parse(document.body.dataset.site || '{}'); } catch { /* Defaults remain usable. */ }
-const NEWS_INTERVAL = 300000;
+let NEWS_INTERVAL = Number(siteConfig.news_seconds || 300) * 1000;
 let newsSchedule = null;
 let newsServerOffset = 0;
 let newsBoundary = null;
 let newsReloadAt = null;
 let newsReloadTriggered = false;
-const QUOTE_INTERVAL = Number(siteConfig.quotes_seconds || 60) * 1000;
-const TELEGRAM_INTERVAL = Number(siteConfig.telegram_seconds || 10) * 1000;
+let QUOTE_INTERVAL = Number(siteConfig.quotes_seconds || 60) * 1000;
+let TELEGRAM_INTERVAL = Number(siteConfig.telegram_seconds || 10) * 1000;
 const whatsappShare = document.getElementById('whatsapp-share');
 if (whatsappShare) {
   const shareText = (document.title || 'News 69') + ' — ' + window.location.href;
@@ -684,7 +684,17 @@ setInterval(setClock, 1000);
 loading($("indices"), 10, "quote"); loading($("assets"), 3, "news");
 loading($("news-list"), 5, "news"); loading($("events"), 3, "news");
 restoreNewsPreview();
-refreshAll();
+fetch('/api/site', {cache:'no-store'}).then(response=>response.ok?response.json():null).then(data=>{
+  if(!data?.settings)return;
+  siteConfig={...siteConfig,...data.settings};
+  NEWS_INTERVAL=Number(siteConfig.news_seconds||300)*1000;
+  QUOTE_INTERVAL=Number(siteConfig.quotes_seconds||60)*1000;
+  TELEGRAM_INTERVAL=Number(siteConfig.telegram_seconds||10)*1000;
+  const savedTheme=(()=>{try{return localStorage.getItem('k69-news-theme');}catch{return null;}})();
+  if(!savedTheme&&['dark','light','system'].includes(siteConfig.theme))applyTheme(siteConfig.theme);
+  if(data.policies)window.news69Policies=data.policies;
+  if(data.ai_available)document.body.dataset.articleAi=String(siteConfig.ai_summary!==false);
+}).catch(()=>{}).finally(()=>refreshAll());
 setInterval(poll, 10000);
 setInterval(() => { setToday(); if (state.news) drawNews(); }, 60000);
 

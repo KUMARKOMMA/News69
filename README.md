@@ -2,6 +2,8 @@
 
 A complete single-page Flask dashboard with vanilla HTML/CSS/JavaScript. No frontend framework, build step, paid API key, or database is needed for the default setup. All seven implementation phases are included. FYERS and Gemini are optional and disabled by default.
 
+**Netlify migration:** The separate Netlify deployment path, required environment settings, data import, and owner-bot coordination are documented in [NETLIFY_MIGRATION.md](NETLIFY_MIGRATION.md). The existing Render setup remains documented in [DEPLOY.md](DEPLOY.md).
+
 ## Quick start: Windows PowerShell
 
 Extract the ZIP and open PowerShell in the extracted `market-dashboard` folder. Install Python 3.11 or newer first if necessary (`py -3 --version`).
