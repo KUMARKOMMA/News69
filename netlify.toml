@@ -11,6 +11,18 @@
   node_bundler = "esbuild"
 
 [[redirects]]
+  from = "/admin/poch/tickets"
+  to = "/.netlify/functions/poch-login/tickets"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/admin/poch/session"
+  to = "/.netlify/functions/poch-login/session"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/admin/api/password-session"
   to = "/.netlify/functions/password-login"
   status = 200
@@ -19,6 +31,12 @@
 [[redirects]]
   from = "/admin/api/*"
   to = "/.netlify/functions/admin/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/email/*"
+  to = "/.netlify/functions/email-public/:splat"
   status = 200
   force = true
 

@@ -1,7 +1,10 @@
 /* Run with node --test tests/news_alerts.test.cjs; no server or network needed. */
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {createTracker} = require('../static/js/news_alerts.js');
+const fs = require('node:fs'), path = require('node:path');
+const loaded = {exports:{}};
+new Function('module', fs.readFileSync(path.join(__dirname,'../static/js/news_alerts.js'),'utf8'))(loaded);
+const {createTracker} = loaded.exports;
 const snapshot = (minute, ids, extra = {}) => ({cron_completed_at:`2026-11-06T08:${minute}:00Z`, items:ids.map(id=>({id,headline:id})),...extra});
 test('first load, repeated refresh, unchanged news and older responses do not alert', () => {
  const t=createTracker();
@@ -29,3 +32,4 @@ test('filter changes reset baseline and returning old stories do not count twice
  t.reset();
  assert.deepEqual(t.observe(snapshot('20',['x','y']), 'banking'), []);
 });
+

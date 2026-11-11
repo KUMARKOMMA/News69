@@ -1,3 +1,5 @@
+import { enqueuePublishing } from "./publishing.mjs";
+import { sectorsFor, SECTOR_RULES } from "./sectors.mjs";
 import { createHash } from "node:crypto";
 import { XMLParser } from "fast-xml-parser";
 import { DEFAULT_SOURCES } from "./feeds.mjs";
@@ -72,9 +74,11 @@ export function itemsFromXml(raw, source, { publishedAfter = null, publishedBefo
     const excerpt = source.via_google ? "" : text(entry.description || entry.summary || entry["content:encoded"]).slice(0, 220);
     const summary = excerpt && excerpt.split(/\s+/).length >= 7 && excerpt.toLowerCase() !== headline.toLowerCase() ? excerpt : "";
     const domain = source.publisher_domain || new URL(articleUrl).hostname.toLowerCase().replace(/^www\./, "");
+    const media = [...array(entry["media:content"]), ...array(entry["media:thumbnail"]), ...array(entry.enclosure)].find(value => value?.["@_url"] && (!value["@_type"] || String(value["@_type"]).startsWith("image/")));
+    const imageUrl = urlSafe(media?.["@_url"] || entry.image?.url || entry.image);
     const id = createHashId(articleUrl);
     items.push({
-      id, headline, summary, summary_kind: summary ? "publisher_excerpt" : "unavailable",
+      id, headline, image_url: imageUrl, summary, summary_kind: summary ? "publisher_excerpt" : "unavailable",
       publisher_domain: domain, url: articleUrl, source: source.name, source_id: source.id,
       region: storyRegion(headline, headline.includes("/us-stocks/") ? "US" : source.region),
       published_at: published, updated_at: updated, stale: false,
@@ -147,11 +151,11 @@ export async function refreshNews() {
   const good = results.filter((result) => result.status.status === "ok").length;
   const payload = { items, sources: results.map((result) => result.status), updated_at: good ? new Date().toISOString() : old?.updated_at || null, status: good === enabled.length ? "ok" : items.length ? "degraded" : "unavailable", refreshing: false, last_attempt_at: new Date().toISOString() };
   await writeJSON("news:current", payload);
-  if (items.length) await archive(items);
+  if (items.length) { await archive(items); await enqueuePublishing(items); }
   return payload;
 }
 
-export async function getNews({ region = "All", query = "", source = "all", limit = 60, refresh = false, noRefresh = false } = {}) {
+export async function getNews({ region = "All", sector = "All", query = "", source = "all", limit = 60, refresh = false, noRefresh = false } = {}) {
   let payload = await readJSON("news:current", null);
   if (!noRefresh && (refresh || !payload || Date.now() - Date.parse(payload.updated_at || 0) > 300_000)) {
     if (!refreshInProcess) refreshInProcess = refreshNews().finally(() => { refreshInProcess = null; });
@@ -160,13 +164,14 @@ export async function getNews({ region = "All", query = "", source = "all", limi
   }
   payload ||= { items: [], sources: [], updated_at: null, status: "unavailable", refreshing: false };
   const sources = await configuredSources();
-  let items = payload.items || [];
+  let items = (payload.items || []).map(item => ({...item, sectors: sectorsFor(item)}));
   const sourceLatest = Object.fromEntries(sources.map((item) => [item.id, null]));
   for (const item of items) {
     const stamp = storyTime(item);
     if (stamp && (!sourceLatest[item.source_id] || stamp > sourceLatest[item.source_id])) sourceLatest[item.source_id] = stamp;
   }
   if (region && region !== "All") items = items.filter((item) => item.region === region);
+  if (sector !== "All") items = items.filter(item => item.sectors.includes(sector));
   const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   if (terms.length) items = items.filter((item) => terms.every((term) => `${item.headline} ${item.summary || ""}`.toLocaleLowerCase().includes(term)));
   const sourceCounts = Object.fromEntries(sources.map((item) => [item.id, items.filter((story) => story.source_id === item.id).length]));

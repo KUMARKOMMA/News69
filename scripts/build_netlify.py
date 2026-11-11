@@ -22,7 +22,7 @@ DEFAULT_SETTINGS = {
     "quotes_seconds": 60, "telegram_seconds": 10, "new_badge_seconds": 5,
     "tab_labels": {"news": "Latest news", "markets": "Markets & indices", "assets": "COMMODITIES",
                     "horizon": "EVENTS", "weekly": "Last Week", "telegram": "Telegram", "contact": "Contact Us"},
-    "saved_news": True, "ai_summary": True, "news_alerts_enabled": True, "dashboard_motion_enabled": True, "tab_themes_enabled": True,
+    "saved_news": True, "ai_summary": True, "rss_images_enabled": False, "news_alerts_enabled": False, "dashboard_motion_enabled": True, "tab_themes_enabled": True,
     "notice": "Not investment advice. Market information is for education and general information only. Verify sources before making financial decisions.",
 }
 
@@ -81,7 +81,34 @@ def main() -> None:
         login_dir.mkdir(parents=True, exist_ok=True)
         (login_dir / "index.html").write_text(render_template("admin_password_login.html", site=defaults, login_csrf="", configured=False), encoding="utf-8")
 
+        poch_dir = PUBLIC / "admin" / "poch"
+        poch_dir.mkdir(parents=True, exist_ok=True)
+        (poch_dir / "index.html").write_text(render_template("poch_login.html"), encoding="utf-8")
+
+        for action in ("confirm", "unsubscribe", "privacy"):
+            email_dir = PUBLIC / "email" / action
+            email_dir.mkdir(parents=True, exist_ok=True)
+            template = "email/privacy.html" if action == "privacy" else "email/action.html"
+            (email_dir / "index.html").write_text(render_template(template, site=defaults, action=action, csrf_token=""), encoding="utf-8")
+
     shutil.copytree(ROOT / "static", PUBLIC / "static", dirs_exist_ok=True)
+    app_js = PUBLIC / "static" / "js" / "app.js"
+    bootstrap = (ROOT / "static" / "js" / "netlify_bootstrap.js").read_text(encoding="utf-8")
+    app_js.write_text(bootstrap + "\n(async () => { await news69NetlifySettings();\n" + app_js.read_text(encoding="utf-8") + "\n})();\n", encoding="utf-8")
+    canonical = os.getenv("NEWS69_PUBLIC_URL", os.getenv("URL", "https://news69-netlify-preview.netlify.app")).rstrip("/")
+    from urllib.parse import urlsplit
+    parsed = urlsplit(canonical)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+        raise ValueError("NEWS69_PUBLIC_URL must be a canonical HTTPS origin")
+    from xml.etree.ElementTree import Element, SubElement, tostring
+    root = Element("urlset", xmlns="http://www.sitemaps.org/schemas/sitemap/0.9")
+    for path in ("/", "/privacy", "/terms", "/disclaimer"):
+        SubElement(SubElement(root, "url"), "loc").text = canonical + path
+    (PUBLIC / "sitemap.xml").write_bytes(tostring(root, encoding="utf-8", xml_declaration=True))
+    (PUBLIC / "robots.txt").write_text("User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /email/confirm\nDisallow: /email/unsubscribe\n\nSitemap: " + canonical + "/sitemap.xml\n", encoding="utf-8")
+    if (ROOT / "static" / "googleb49f8518abba544b.html").exists():
+        shutil.copyfile(ROOT / "static" / "googleb49f8518abba544b.html", PUBLIC / "googleb49f8518abba544b.html")
+
     (PUBLIC / "_headers").write_text(
         "/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n"
         "  X-Frame-Options: DENY\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n\n"

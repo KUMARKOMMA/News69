@@ -1,3 +1,6 @@
+import { importMigration } from "./lib/migration.mjs";
+import { runEmail } from "./lib/email.mjs";
+import { runPublishing } from "./lib/publishing.mjs";
 import { consumeBackgroundToken } from "./lib/background.mjs";
 import { refreshNews } from "./lib/news.mjs";
 import { getQuotes, getWeekly } from "./lib/market.mjs";
@@ -23,12 +26,25 @@ export default async (request) => {
         const result = await refreshNews();
         await writeJSON("jobs:news-refresh", { status: result.status, started_at: started, finished_at: new Date().toISOString(), updated_at: result.updated_at, stories: result.items.length, sources: result.sources.length });
       }
+      else if (task === "deliveries") {
+        await runEmail();
+        for (let i = 0; i < 10; i++) {
+          const result = await runPublishing();
+          if (!result.processed) break;
+          await new Promise(resolve => setTimeout(resolve, 1150));
+        }
+      }
       else if (task === "quotes") await getQuotes();
       else if (task === "events") await getEvents(true);
       else if (task === "weekly") await getWeekly();
       else if (task === "summary") {
         const admin = await readJSON("admin:state", null);
         await buildDailySummary(admin?.settings || {});
+      }
+      else if (task?.type === "migration" && /^[a-f0-9]{64}$/.test(task.id)) {
+        const packageData = await readJSON("migration:package:" + task.id, null);
+        if (!packageData) throw new Error("Migration package unavailable");
+        await importMigration(packageData);
       }
       else if (task?.type === "article" && typeof task.id === "string") {
         const latest = await readJSON("news:current", null);
@@ -49,3 +65,4 @@ export default async (request) => {
   }
   return new Response(null, { status: 200 });
 };
+

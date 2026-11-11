@@ -1,49 +1,65 @@
-# News69 Netlify migration
+# News69 full Netlify migration
 
-This branch keeps the existing Render service and `main` branch unchanged. The Netlify version serves the existing HTML/CSS/JavaScript as static files, runs the public API and owner dashboard as Netlify Functions, and stores News69 settings, cache snapshots, article briefs, Telegram website copies, and rolling news history in the `news69-primary` Netlify Blobs store.
+The candidate branch `codex/netlify-full-move` starts from the latest deployed website branch `codex/poch69-admin-login`, including commit `bd362081f739fe948cb0068d9137affe7c936ed2`. It retains those updates and adds the Netlify runtime. Recheck the source branch before final merge; do not replace it with an older main-based snapshot.
 
-## Deploy preview
+## Runtime
 
-1. Create a Netlify site from the `codex/netlify-migration` branch of `KUMARKOMMA/News69`.
-2. Use the repository's `netlify.toml`; the build renders the existing Jinja templates into `public/` and bundles the Node functions.
-3. Add the environment values below before using the owner dashboard or bot bridge. Mark credentials as secrets.
-4. Check `/api/health`, `/api/news`, `/api/quotes`, `/api/events`, `/api/weekly`, `/api/telegram`, and the `/admin` login page on the Netlify deploy-preview URL.
-5. Do not point the owner bot at the preview. Netlify deploy previews share the site's Blobs store with production deployments; use preview builds for read-only checks until cutover.
+The existing pages are rendered during the build. Public APIs, owner controls, email and Telegram publishing run in Node 22 Netlify Functions. Sources, settings, policies, Telegram website copies, subscriber consent/suppression records, queues and news history use private Netlify Blobs. No Supabase or database connection variable is needed by the new website.
 
-## Netlify environment
+Queues use conditional writes and durable worker leases. Before external submission, a job is marked as sending. An interrupted or ambiguous submission becomes `uncertain` and is not automatically repeated. Telegram destination revisions cancel obsolete pending jobs; a new destination begins with a baseline so old RSS stories are not replayed.
 
-Copy values from the existing Render service without displaying them in chat or committing them:
+The RSS scheduler runs every five minutes. The delivery scheduler runs every minute only after production delivery is unlocked. Email keeps the two owner-selected slots, publication windows and timezone. A digest shows up to 20 stories and attaches the complete matching list when longer. The Brevo free plan and verified sender are checked before every submission; local reservations are capped conservatively at 300 over a rolling 24 hours. Preview builds never send emails or Telegram posts.
 
-- `NEWS69_ADMIN_BRIDGE_SECRET`: the existing shared secret used by the owner bot's `/bridge/news69/session` endpoint.
-- `NEWS69_BOT_BRIDGE_SECRET`: a secret shared with the bot for authenticated Telegram state synchronization. It may reuse the existing bridge secret.
-- `NEWS69_ADMIN_BRIDGE_URL`: optional; defaults to `https://telegram-bot-multi-user.onrender.com`.
-- `NEWS_REFRESH_SECRET`: optional. Only needed if the external cron job will call `/api/tasks/refresh-news`; Netlify also schedules a news refresh every 10 minutes.
-- `GOOGLE_ANALYTICS_ID`: defaults to the current public ID `G-X67QQ3T58D`.
-- `GEMINI_ENABLED`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ARTICLE_AI_ENABLED`, `ARTICLE_AI_MODEL`, `ARTICLE_AI_DAILY_LIMIT`: copy the existing opt-in AI settings only if summaries should run on Netlify.
-- `EARNINGS_SYMBOLS`: optional; defaults to the existing US earnings list.
-- `REUTERS_RSS_URL`: optional direct-feed override.
-- `QUOTE_PROVIDER`, `FYERS_CLIENT_ID`, `FYERS_ACCESS_TOKEN`: optional FYERS configuration. The default provider remains Yahoo Finance.
+## Configuration
 
-Do not add Supabase or database connection variables to this site.
+Transfer existing values through hosting secret settings. Never put values in GitHub, chat, URLs or screenshots.
 
-## Required owner-bot coordination
+- `NEWS69_ADMIN_BRIDGE_SECRET`: existing owner-bridge/session signing secret.
+- `NEWS69_ADMIN_PASSWORD_HASH`: existing Werkzeug scrypt/PBKDF2 password hash. This is a hash, not a new plaintext password.
+- `NEWS69_BOT_BRIDGE_SECRET`: authenticated Telegram website-copy synchronization; may reuse the existing bridge secret.
+- `NEWS69_PUBLIC_URL`: final canonical Netlify/custom HTTPS origin. Defaults to Netlify's `URL`.
+- `NEWS69_ADMIN_BRIDGE_URL`: existing @Pikinavbot service, for its optional one-use login exchange.
+- `POCH_NEWS69_SECRET`, `POCH_NEWS69_OWNER_ID`: existing optional @poch69bot one-use login issuer settings. The `/admin/poch` page and authenticated ticket/session endpoints are preserved.
+- `NEWS69_TELEGRAM_BOT_TOKEN`: the existing publishing bot's `TELEGRAM_BOT_TOKEN`. Used only for destination checks and sending. The website does not reset its webhook, poll `getUpdates`, or change other bot commands.
+- `NEWS69_PUBLISH_ENABLED`: delivery switch. Keep false until cutover.
+- `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`, `EMAIL_OWNER_EMAIL`, `EMAIL_POSTAL_ADDRESS`, `EMAIL_TOKEN_SECRET`, `EMAIL_TASK_SECRET`, `EMAIL_WEBHOOK_SECRET`: existing email configuration. Preserve `EMAIL_TOKEN_SECRET` so old consent links remain compatible.
+- `EMAIL_DELIVERY_ENABLED`: keep false until cutover.
+- `NEWS69_DELIVERY_CUTOVER_READY`: default false. Set true only after data import is verified and old website email/publishing workers are paused.
+- `NEWS_REFRESH_SECRET`: existing optional external refresh-job secret. Built-in Netlify scheduling does not require it.
+- Existing opt-in Gemini/FYERS settings can be copied when those features are in use. Keep existing provider timeouts and disabled defaults. The public Google Analytics ID remains G-X67QQ3T58D; actual collection needs separate verification.
 
-The bot stays in its separate repository and remains on its current Render service. The website migration needs a coordinated bot update before owner sign-in and Telegram copies can work on Netlify:
+## Preserve existing private data
 
-1. Change `/owner/news69-login` to redirect the existing one-use, 60-second ticket to `${NEWS69_PUBLIC_URL}/admin#ticket=...`. Keep the existing ticket memory, expiry, one-use behavior, and authenticated `POST /bridge/news69/session` exchange. Netlify calls that endpoint using `NEWS69_ADMIN_BRIDGE_SECRET`; this keeps the current one-use bridge check intact.
-2. Add `NEWS69_PUBLIC_URL` to the bot's environment after the Netlify production URL exists.
-3. Have the bot read `GET ${NEWS69_PUBLIC_URL}/api/telegram/config` with `Authorization: Bearer <NEWS69_ADMIN_BRIDGE_SECRET>` and apply the returned source and moderation settings. Poll on startup and after changes; a periodic poll can recover from missed updates.
-4. Have the bot publish website-copy snapshots with `POST ${NEWS69_PUBLIC_URL}/api/telegram/ingest`, authenticated by `NEWS69_BOT_BRIDGE_SECRET`. Send the selected source, moderation state, feed pause state, and up to 50 published website copies with their original publish and expiry times. Preserve bot-side moderation and Telegram actions.
-5. Before cutover, export the existing saved owner settings, Telegram copy/moderation state, and seven-day archive from the bot bridge and send one package to `POST ${NEWS69_PUBLIC_URL}/api/migrate/import` with the same bearer authentication. The endpoint accepts that import only once. This avoids starting Netlify with default settings or an empty history.
+A complete export is required; do not infer an empty subscriber list from an unavailable service.
 
-The bot's existing `/bridge/news69/state`, `/bridge/news69/telegram`, and `/bridge/news69/history` endpoints remain available for the migration/export step. Do not remove them until the Netlify state and owner login have been verified.
+`scripts/export_legacy_news69.py` reads only the News69 cache keys, seven-day history and News69 email tables from the existing bot database. It uses an existing `DATABASE_URL` environment setting, opens a read-only transaction, and writes a new private file with mode 0600. It does not export connection strings, tokens, passwords or unrelated bot-user data. Run it in an authorized environment that already has access to that original database:
 
-## Cutover checklist
+```
+python scripts/export_legacy_news69.py news69-private-migration.json
+```
 
-- Verify the Netlify preview against the current public site and imported settings/history.
-- Update the bot redirect and synchronization URL to the final Netlify URL.
-- Confirm owner sign-in, source edits, moderation, post timers, and a fresh channel snapshot.
-- Confirm scheduled refresh completion in `/api/tasks/refresh-news/status` and validate the affected pages.
-- Only then change the public domain or promote the Netlify site. Keep Render running until that check is complete so it remains a rollback target.
+Keep the output out of GitHub, public links and chat. If it exceeds the 4.5 MB single-upload limit, do not truncate it; a sectioned import is required before cutover. The current importer deliberately refuses oversized packages.
 
-Netlify Blobs are key/value storage rather than a relational database. Each value is capped at 5 MB; history is stored by UTC day and the archive prunes old days. The migration uses strong consistency for site state and cache reads.
+In the Netlify owner dashboard, open Activity & status → Move saved News69 data. Select the private export, review the record counts, and import it. The upload queues a background job; status is available at `/admin/api/migration/status`. Only an authenticated owner with a valid CSRF token can queue it. The authenticated service-to-service `/api/migrate/import` endpoint accepts the same v2 package.
+
+The importer preserves consent, confirmation/suppression states, legacy unsubscribe token hashes, original post deadlines including cancelled timers, publisher-scoped story IDs/timestamps, destination configuration and pending jobs. Existing `sending` jobs become uncertain to prevent replay. Existing target configuration is backed up before replacement. Retrying an identical package is idempotent; a different package cannot silently replace a completed import. No successful-import marker is written until all parts complete.
+
+## Separate bot coordination
+
+The existing bots stay in their repositories. Website-side compatibility endpoints remain, but suspended bot services cannot forward new channel updates or exchange their own login tickets.
+
+- @Pikinavbot's actual redirect configuration is `NEWS69_WEBSITE_ORIGIN`; point it to the final Netlify origin in the separate bot work.
+- Keep its authenticated `POST /bridge/news69/session` one-use exchange intact.
+- For website copies, the bot should read authenticated `GET /api/telegram/config` and forward current channel/moderation snapshots to authenticated `POST /api/telegram/ingest`. Keep `NEWS69_BOT_BRIDGE_SECRET` matched. Do not alter the bot's webhook or other commands from the website migration.
+- The @poch69bot companion should target the same Netlify origin for `/admin/poch/tickets` and `/admin/poch#ticket`; retain its existing owner-only command gate.
+- Before enabling direct Netlify delivery, pause only the old News69 email/publishing workers to avoid two services sending the same posts. Do not stop unrelated bot features.
+
+## Checks before production
+
+1. Compare the candidate with all latest `codex/poch69-admin-login` updates.
+2. Build the pages; run the migration/security and existing frontend checks.
+3. Verify direct owner login, settings/source read/write, email settings/preview, two Telegram destinations/preview, policies, sector/source filters, images, pagination, NEW expiry, motion, sitemap and crawler discovery.
+4. Import and compare counts for saved settings, history, subscriber status and Telegram state. Confirm the source was paused and the target import marker completed.
+5. Transfer the required runtime credentials securely, verify provider/destination permissions, and then enable the final delivery switches on production only.
+6. Verify a completed scheduled RSS run and delivery activity. Do not send an owner test email without the owner's explicit test action.
+7. Merge to main, configure Netlify production to main, wait for a successful deployment and verify the final website. Retain the original service/data as a rollback source; never delete it as part of this move.

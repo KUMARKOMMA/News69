@@ -1040,9 +1040,7 @@ function renderTelegramPosts() {
     const posted = element('time', 'story-time', 'Posted ' + telegramPostTime(post.published_at));
     if (post.published_at) posted.dateTime = post.published_at;
     identity.append(posted);
-    const avatar = element('span', 'telegram-avatar', channel.slice(0, 1).toUpperCase());
-    avatar.setAttribute('aria-hidden', 'true');
-    meta.append(avatar, identity);
+    meta.append(identity);
     card.append(meta);
     if (post.expires_at) card.dataset.expiresAt = post.expires_at;
     if (text) {
@@ -1339,6 +1337,7 @@ document.addEventListener('news69:view-alert', () => {
   $('news-title').focus({preventScroll:true});
   $('news-title').scrollIntoView({block:'start', behavior:'auto'});
 });
+
 
 
 

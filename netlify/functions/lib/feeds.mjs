@@ -21,7 +21,7 @@ if (reutersFeed) {
 export const DEFAULT_SETTINGS = {
   name: "News 69", contact: "Kumar", email: "kommasvjc@gmail.com", telegram_url: "https://t.me/pikinava",
   theme: "dark", news_seconds: 300, quotes_seconds: 60, telegram_seconds: 10, saved_news: true,
-  ai_summary: true, new_badge_seconds: 5,
+  ai_summary: true, new_badge_seconds: 5, rss_images_enabled: false, news_alerts_enabled: false, tab_themes_enabled: true,
   tab_labels: { news: "Latest news", markets: "Markets & indices", assets: "COMMODITIES", horizon: "EVENTS", weekly: "Last Week", telegram: "Telegram", contact: "Contact Us" },
   notice: "Not investment advice. Market information is for education and general information only. Verify sources before making financial decisions.",
 };

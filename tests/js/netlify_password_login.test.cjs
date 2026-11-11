@@ -9,9 +9,13 @@ const util = require('node:util');
   const hash = 'scrypt:16384:8:1$fixture-salt$' + crypto.scryptSync(password, 'fixture-salt', 64, {N:16384,r:8,p:1}).toString('hex');
   const env = {NEWS69_ADMIN_BRIDGE_SECRET:'local-test-signing-secret-at-least-32-characters',NEWS69_ADMIN_PASSWORD_HASH:hash};
   const storage = new Map();
-  const context = vm.createContext({Buffer,URL,Response,Date,console,process:{env}});
+  const context = vm.createContext({Buffer,URL,Response,Date,console,structuredClone,process:{env}});
   const mocks = {
     'node:crypto':crypto, 'node:util':util,
+    './lib/atomic.mjs':{mutateJSON:async(k,f,fn)=>{const value=storage.has(k)?storage.get(k):f;const out=fn(value);storage.set(k,value);return out;}},
+    './lib/email.mjs':{emailAdmin:()=>{}},
+    './lib/publishing.mjs':{publishingStatus:()=>{},publishingAction:()=>{}},
+    './lib/migration.mjs':{migrationStatus:()=>{},queueMigration:()=>{},pullLegacy:()=>{}},
     './lib/default-policies.json':{default:{}},
     './lib/feeds.mjs':{DEFAULT_SETTINGS:{},defaultAdminState:()=>({})},
     './lib/feed-fetch.mjs':{fetchFeed:()=>{},validatePublicUrl:()=>{}},
