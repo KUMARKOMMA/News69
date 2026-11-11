@@ -31,8 +31,11 @@ function requestPinned(parsed, address, timeoutMs, extraHeaders = {}) {
       protocol: "https:", hostname: parsed.hostname, port: 443,
       path: `${parsed.pathname || "/"}${parsed.search}`, method: "GET", servername: parsed.hostname,
       agent: false, timeout: timeoutMs,
-      lookup(_hostname, _options, callback) {
-        callback(null, address.address, address.family);
+      lookup(_hostname, options, callback) {
+        // Node 22 may request all addresses for automatic family selection.
+        // Return only the validated, pinned address in the requested shape.
+        if (options?.all) callback(null, [{ address: address.address, family: address.family }]);
+        else callback(null, address.address, address.family);
       },
       headers: { "User-Agent": "News69FeedReader/2.0", Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml", "Accept-Encoding": "identity", ...extraHeaders },
     }, (res) => {
