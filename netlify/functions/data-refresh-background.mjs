@@ -1,3 +1,4 @@
+import { importLegacyDatabase } from "./lib/legacy-database.mjs";
 import { importMigration } from "./lib/migration.mjs";
 import { runEmail } from "./lib/email.mjs";
 import { runPublishing } from "./lib/publishing.mjs";
@@ -41,6 +42,7 @@ export default async (request) => {
         const admin = await readJSON("admin:state", null);
         await buildDailySummary(admin?.settings || {});
       }
+      else if (task?.type === "legacy-database" && task.id === "news69") await importLegacyDatabase();
       else if (task?.type === "migration" && /^[a-f0-9]{64}$/.test(task.id)) {
         const packageData = await readJSON("migration:package:" + task.id, null);
         if (!packageData) throw new Error("Migration package unavailable");

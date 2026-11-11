@@ -78,7 +78,25 @@ export async function emailPublic(request,path,context){
  if(path==='email/webhook'){
   if(!process.env.EMAIL_WEBHOOK_SECRET||!equal(request.headers.get('authorization'),'Bearer '+process.env.EMAIL_WEBHOOK_SECRET))throw error('Unauthorized',401);
   const raw=await request.text();if(Buffer.byteLength(raw)>65536)throw error('Request too large',413);let events;try{events=JSON.parse(raw);}catch{throw error('Invalid provider events');}if(!Array.isArray(events))events=[events];if(events.length>100)throw error('Too many events');
-  await mutateJSON(KEY,emptyEmail(),s=>{for(const event of events){if(!event||typeof event!=='object')continue;const kind=String(event.event||'').toLowerCase();if(!['hard_bounce','blocked','spam','complaint','unsubscribe','unsubscribed'].includes(kind))continue;const sub=s.subscribers.find(x=>x.email===String(event.email||'').toLowerCase());if(sub){sub.status=['spam','complaint'].includes(kind)?'complaint':['unsubscribe','unsubscribed'].includes(kind)?'unsubscribed':'bounced';sub.updated_at=iso();cancelFor(s,sub);}}});return jsonResponse({ok:true});
+  await mutateJSON(KEY,emptyEmail(),s=>{
+    s.events||=[];
+    for(const event of events){
+      if(!event||typeof event!=="object")continue;
+      const kind=String(event.event||"").toLowerCase().replace(/_/g,"");
+      const states={request:"accepted",sent:"accepted",delivered:"delivered",hardbounce:"bounced",invalid:"bounced",invalidemail:"bounced",softbounce:"deferred",blocked:"bounced",spam:"complaint",complaint:"complaint",unsubscribe:"unsubscribed",unsubscribed:"unsubscribed",error:"failed",deferred:"deferred"};
+      if(!states[kind])continue;
+      const providerId=event["message-id"]||event.messageId;
+      const rawTags=event.tags||event.tag||[],tags=Array.isArray(rawTags)?rawTags:[rawTags];
+      const job=s.jobs.find(j=>providerId&&j.provider_id===providerId||tags.includes("news69-"+j.id));
+      if(!job||job.recipient!==String(event.email||"").toLowerCase())continue;
+      const id=hash(JSON.stringify([kind,providerId,event.id,event.ts_event,event.ts_epoch,event.email]));if(s.events.includes(id))continue;s.events.push(id);
+      const terminal=["bounced","complaint","unsubscribed"],state=states[kind];
+      if(!terminal.includes(job.status)&&(job.status!=="delivered"||terminal.includes(state)))Object.assign(job,{status:state,updated_at:iso(),error:terminal.includes(state)?kind:null});
+      const sub=job.subscriber_id&&s.subscribers.find(x=>x.id===job.subscriber_id);
+      if(sub&&terminal.includes(state)){if(!["bounced","complaint"].includes(sub.status))sub.status=state;sub.updated_at=iso();cancelFor(s,sub);}
+    }
+    s.events=s.events.slice(-3000);
+  });return jsonResponse({ok:true});
  }
  const oneClick=path==='email/unsubscribe'&&url.searchParams.has('token');if(!oneClick)csrf(request);
  const data=oneClick?{token:url.searchParams.get('token')}:await body(request);

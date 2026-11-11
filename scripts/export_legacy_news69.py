@@ -28,7 +28,7 @@ def export(connection):
         table=Table('news69_news_history',meta,autoload_with=connection)
         history=[dict(row) for row in connection.execute(select(table).where(table.c.collected_at>=cutoff)).mappings()]
     email={}
-    for name in ('config','subscribers','tokens','messages','quota','slot_editions','editions'):
+    for name in ('config','subscribers','tokens','messages','quota','slot_editions','editions','events','attempts'):
         full='news69_email_'+name
         if full in tables:
             table=Table(full,meta,autoload_with=connection)
@@ -39,13 +39,13 @@ def export(connection):
     config=json.loads(email['config'][0]['payload']) if email['config'] else {'enabled':False,'send_time':'20:00','timezone':'Asia/Kolkata','revision':0}
     feed=cache.get('public-channel:news69k:v1',{})
     rules=cache.get('news69:moderation:rules:v1',{})
-    moderation={**rules,'default_expiry_minutes':cache.get('news69:telegram:retention:v1',{}).get('minutes',30),'pending':feed.get('pending',[]),'log':list(reversed(feed.get('moderation_log',[])))}
+    moderation={'rules':{'photo':True,'video':False,'document':False,'forwarded':False,'links':False,'words':False,'duplicate':True,'review':False},'words':'guaranteed profit, join vip','revision':0,**rules,'default_expiry_minutes':cache.get('news69:telegram:retention:v1',{}).get('minutes',30),'pending':feed.get('pending',[]),'log':list(reversed(feed.get('moderation_log',[])))}
     source=cache.get('news69:telegram:source:v1',{'channel':'news69k','revision':0})
     return {'format':'news69-migration-v2','exported_at':datetime.now(timezone.utc).isoformat(),
             'site_state':cache.get('news69:control:v1'),
             'telegram':{'feed':{**feed,'channel':source['channel'],'channel_url':'https://t.me/'+source['channel'],'items':feed.get('items',[])},'moderation':moderation,'source':source},
             'history':history,'publishing':cache.get('news69:rss-publishing:v1',{}),
-            'email':{'settings':config,'subscribers':email['subscribers'],'tokens':email['tokens'],'messages':email['messages'],'quota':email['quota'],'editions':email['slot_editions']+email['editions']}}
+            'email':{'settings':config,'subscribers':email['subscribers'],'tokens':email['tokens'],'messages':email['messages'],'quota':email['quota'],'editions':email['slot_editions']+email['editions'],'events':email['events'],'attempts':email['attempts']}}
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('output');args=parser.parse_args()

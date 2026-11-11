@@ -7,7 +7,7 @@ import {emptyEmail,emailAddress,DEFAULT_EMAIL} from './email.mjs';
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const fail=message=>{throw new Error(message);};
 function object(v){return v&&typeof v==='object'&&!Array.isArray(v);}
-export async function migrationStatus(){return {complete:await readJSON('migration:legacy-import-complete',null),attempt:await readJSON('migration:attempt',null),cutover_ready:process.env.NEWS69_DELIVERY_CUTOVER_READY==='true',note:'Import a private News69 migration export. Existing subscriber consent and suppression states are preserved. Delivery stays paused until cutover is enabled.'};}
+export async function migrationStatus(){return {complete:await readJSON('migration:legacy-import-complete',null),attempt:await readJSON('migration:attempt',null),cutover_ready:process.env.NEWS69_DELIVERY_CUTOVER_READY==='true',database_configured:Boolean(process.env.NEWS69_LEGACY_DATABASE_URL),note:'Import a private News69 migration export. Existing subscriber consent and suppression states are preserved. Delivery stays paused until cutover is enabled.'};}
 export async function importMigration(body){
  if(!object(body)||body.format!=='news69-migration-v2'||!Array.isArray(body.history)||!object(body.email)||!Array.isArray(body.email.subscribers)||!Array.isArray(body.email.tokens)||!Array.isArray(body.email.messages))fail('Supply a complete News69 migration v2 export');
  if(process.env.NEWS69_DELIVERY_CUTOVER_READY==='true')fail('Pause delivery before importing legacy data');
@@ -21,6 +21,8 @@ export async function importMigration(body){
  const ids=new Set(),addresses=new Set();
  for(const row of body.email.subscribers){if(!object(row)||!row.id||!row.generation||!['pending','confirmed','unsubscribed','bounced','complaint'].includes(row.status)||!row.consent_at||!row.consent_version)fail('Invalid subscriber consent record');const address=emailAddress(row.email);if(ids.has(row.id)||addresses.has(address))fail('Duplicate subscriber records');ids.add(row.id);addresses.add(address);email.subscribers.push({...row,email:address});}
  for(const token of body.email.tokens){if(!/^[a-f0-9]{64}$/.test(token.hash||'')||!ids.has(token.subscriber_id)||!token.generation)fail('Invalid unsubscribe token record');email.tokens[token.hash]={subscriber_id:token.subscriber_id,generation:token.generation};}
+ email.attempts=(body.email.attempts||[]).map(x=>({actor:x.actor_hash||x.actor,at:typeof x.at==='number'?x.at:Date.parse(x.at)})).filter(x=>x.actor&&x.at>Date.now()-3600000);
+ email.events=(body.email.events||[]).map(x=>x.id).slice(-3000);
  const editions=[];
  for(const row of body.email.messages){if(!object(row)||!row.id||!['confirmation','digest','test'].includes(row.kind))fail('Invalid delivery record');const payload=typeof row.payload==='string'?JSON.parse(row.payload):row.payload||{};const editionId='legacy-'+row.id;editions.push([editionId,payload]);
   const status=['queued','retry','claimed'].includes(row.status)?'pending':['sending','submitting'].includes(row.status)?'uncertain':row.status;
@@ -42,9 +44,10 @@ export async function importMigration(body){
   await writeJSON('migration:attempt',{package_id:id,status:'running',started_at:new Date().toISOString()});
   for(const [key,value]of writes){const backupKey='migration:backup:'+id+':'+key;await mutateJSON(backupKey,{saved:false},b=>{if(!b.saved){b.saved=true;b.value=null;}});const saved=await readJSON(key,null);await mutateJSON(backupKey,{saved:false},b=>{if(!b.captured){b.captured=true;b.value=saved;}});await writeJSON(key,value);}
   for(let i=0;i<editions.length;i+=12)await Promise.all(editions.slice(i,i+12).map(([editionId,value])=>writeJSON('email:edition:'+editionId,value)));
+  for(let i=0;i<(body.email.events||[]).length;i+=300)await writeJSON('email:legacy-events:'+id+':'+i,body.email.events.slice(i,i+300));
   for(let i=0;i<archiveJobs.length;i+=300)await writeJSON('email:legacy-deliveries:'+id+':'+i,archiveJobs.slice(i,i+300));
   for(const [day,rows]of groups)await mutateJSON('history:'+day,[],existing=>{const merged=new Map(existing.map(x=>[x.key||x.id,x]));for(const row of rows)merged.set(row.key,row);existing.splice(0,existing.length,...merged.values());});
-  const result={package_id:id,imported_at:new Date().toISOString(),site_settings:true,telegram_state:true,history_items:body.history.length,subscribers:email.subscribers.length,delivery_records:body.email.messages.length,publishing_destinations:2,source_exported_at:body.exported_at||null};
+  const result={package_id:id,imported_at:new Date().toISOString(),site_settings:true,telegram_state:true,history_items:body.history.length,subscribers:email.subscribers.length,delivery_records:body.email.messages.length,webhook_events:(body.email.events||[]).length,publishing_destinations:2,source_exported_at:body.exported_at||null};
   await writeJSON('migration:legacy-import-complete',result);await writeJSON('migration:attempt',{...result,status:'completed'});return {ok:true,...result};
  }catch(e){await writeJSON('migration:attempt',{package_id:id,status:'failed',error:'Import incomplete; delivery remains paused. Retry the same export.',at:new Date().toISOString()});throw e;}finally{await release();}
 }
@@ -64,4 +67,14 @@ export async function queueMigration(request,body) {
  const queued=await triggerBackground(request,[{type:"migration",id}]);
  if(!queued)throw Object.assign(new Error("Migration could not be queued. Retry shortly."),{status:503});
  return {accepted:true,status:"queued",package_id:id};
+}
+
+export async function queueLegacyDatabase(request) {
+ const done=await readJSON("migration:legacy-import-complete",null);if(done)return {ok:true,...done};
+ if(!process.env.NEWS69_LEGACY_DATABASE_URL)throw Object.assign(new Error("Temporary legacy database connection is not configured"),{status:503});
+ if(process.env.NEWS69_DELIVERY_CUTOVER_READY==="true")throw new Error("Pause delivery before migrating data");
+ const queued=await triggerBackground(request,[{type:"legacy-database",id:"news69"}]);
+ if(!queued)throw Object.assign(new Error("Migration could not be queued. Retry shortly."),{status:503});
+ await writeJSON("migration:attempt",{status:"queued",source:"legacy-database",at:new Date().toISOString()});
+ return {accepted:true,status:"queued"};
 }

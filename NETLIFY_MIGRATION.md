@@ -24,13 +24,16 @@ Transfer existing values through hosting secret settings. Never put values in Gi
 - `NEWS69_PUBLISH_ENABLED`: delivery switch. Keep false until cutover.
 - `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`, `EMAIL_OWNER_EMAIL`, `EMAIL_POSTAL_ADDRESS`, `EMAIL_TOKEN_SECRET`, `EMAIL_TASK_SECRET`, `EMAIL_WEBHOOK_SECRET`: existing email configuration. Preserve `EMAIL_TOKEN_SECRET` so old consent links remain compatible.
 - `EMAIL_DELIVERY_ENABLED`: keep false until cutover.
+- `NEWS69_LEGACY_DATABASE_URL`: optional, temporary copy of the original bot’s PostgreSQL `DATABASE_URL` for the one-time read-only import. Remove it from Netlify after verifying the import. It is not used by the ongoing website.
 - `NEWS69_DELIVERY_CUTOVER_READY`: default false. Set true only after data import is verified and old website email/publishing workers are paused.
 - `NEWS_REFRESH_SECRET`: existing optional external refresh-job secret. Built-in Netlify scheduling does not require it.
 - Existing opt-in Gemini/FYERS settings can be copied when those features are in use. Keep existing provider timeouts and disabled defaults. The public Google Analytics ID remains G-X67QQ3T58D; actual collection needs separate verification.
 
 ## Preserve existing private data
 
-A complete export is required; do not infer an empty subscriber list from an unavailable service.
+A complete read of the original records is required; do not infer an empty subscriber list from an unavailable service.
+
+Preferred when the original PostgreSQL database is reachable: temporarily configure `NEWS69_LEGACY_DATABASE_URL` in Netlify’s secret settings, then use Activity & status → Move saved News69 data → Import from original database. The background reader opens an explicitly read-only transaction, verifies the expected News69 tables, reads only the scoped cache/history/email tables, and imports the same v2 package. Certificate verification stays enabled. Render’s web service can remain suspended while the database itself is reachable. If the database is also paused or unavailable, restore access or use a private export. Remove the temporary connection setting after count verification. No source records are modified.
 
 `scripts/export_legacy_news69.py` reads only the News69 cache keys, seven-day history and News69 email tables from the existing bot database. It uses an existing `DATABASE_URL` environment setting, opens a read-only transaction, and writes a new private file with mode 0600. It does not export connection strings, tokens, passwords or unrelated bot-user data. Run it in an authorized environment that already has access to that original database:
 

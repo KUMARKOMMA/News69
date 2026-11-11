@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { verifyPassword } from "./lib/password.mjs";
 import { mutateJSON } from "./lib/atomic.mjs";
-import { migrationStatus, queueMigration, pullLegacy } from "./lib/migration.mjs";
+import { migrationStatus, queueMigration, queueLegacyDatabase, pullLegacy } from "./lib/migration.mjs";
 import { emailAdmin } from "./lib/email.mjs";
 import { publishingStatus, publishingAction } from "./lib/publishing.mjs";
 import defaultPolicies from "./lib/default-policies.json" with { type: "json" };
@@ -153,9 +153,9 @@ export default async (request) => {
       if (!await requireOwner(request)) return responseError("Sign in to continue", 401);
       return jsonResponse(await migrationStatus());
     }
-    if (method === "POST" && ["migration/import", "migration/check"].includes(pathname)) {
+    if (method === "POST" && ["migration/import", "migration/check", "migration/database"].includes(pathname)) {
       await requireCsrf(request);
-      return jsonResponse(pathname === "migration/check" ? await pullLegacy() : await queueMigration(request, await readBody(request, 4500000)));
+      return jsonResponse(pathname === "migration/check" ? await pullLegacy() : pathname === "migration/database" ? await queueLegacyDatabase(request) : await queueMigration(request, await readBody(request, 4500000)));
     }
     if (pathname === "publishing" && ["GET", "POST"].includes(method)) {
       if (method === "GET") { if (!await requireOwner(request)) return responseError("Sign in to continue", 401); return jsonResponse(await publishingStatus()); }

@@ -15,7 +15,7 @@ const util = require('node:util');
     './lib/atomic.mjs':{mutateJSON:async(k,f,fn)=>{const value=storage.has(k)?storage.get(k):f;const out=fn(value);storage.set(k,value);return out;}},
     './lib/email.mjs':{emailAdmin:()=>{}},
     './lib/publishing.mjs':{publishingStatus:()=>{},publishingAction:()=>{}},
-    './lib/migration.mjs':{migrationStatus:()=>{},queueMigration:()=>{},pullLegacy:()=>{}},
+    './lib/migration.mjs':{migrationStatus:()=>{},queueMigration:()=>{},queueLegacyDatabase:()=>{},pullLegacy:()=>{}},
     './lib/default-policies.json':{default:{}},
     './lib/feeds.mjs':{DEFAULT_SETTINGS:{},defaultAdminState:()=>({})},
     './lib/feed-fetch.mjs':{fetchFeed:()=>{},validatePublicUrl:()=>{}},

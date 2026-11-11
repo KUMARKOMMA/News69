@@ -25,8 +25,8 @@ const fs=require('node:fs');const path=require('node:path');const vm=require('no
   if(modules.has(file))return modules.get(file);
   let m;
   const specific=Object.entries(special).find(([ending])=>file.endsWith(ending))?.[1];
-  if(specific||file==='@netlify/blobs'||file.startsWith('node:')||file.endsWith('/lib/store.mjs')||file.endsWith('/functions/admin.mjs')){
-   const values=specific||(file==='@netlify/blobs'?{getStore:()=>backend}:file.endsWith('/lib/store.mjs')?store:file.endsWith('/functions/admin.mjs')?{createOwnerSession:async()=>Response.json({ok:true})}:require(file));
+  if(specific||file==='pg'||file==='@netlify/blobs'||file.startsWith('node:')||file.endsWith('/lib/store.mjs')||file.endsWith('/functions/admin.mjs')){
+   const values=specific||(file==='pg'?{default:require('pg')}:file==='@netlify/blobs'?{getStore:()=>backend}:file.endsWith('/lib/store.mjs')?store:file.endsWith('/functions/admin.mjs')?{createOwnerSession:async()=>Response.json({ok:true})}:require(file));
    m=new vm.SyntheticModule(Object.keys(values),function(){for(const[k,v]of Object.entries(values))this.setExport(k,v);},{context,identifier:file});
   }else m=new vm.SourceTextModule(fs.readFileSync(file,'utf8'),{context,identifier:file});
   modules.set(file,m);await m.link((name,source)=>load(name.startsWith('.')?path.resolve(path.dirname(source.identifier),name):name));return m;
@@ -54,6 +54,9 @@ const fs=require('node:fs');const path=require('node:path');const vm=require('no
  await atomic.mutateJSON('email:state',{},s=>{s.jobs.push({id:'fixture-digest',kind:'digest',slot_id:'evening',subscriber_id:id,generation:sub.generation,recipient:sub.email,edition_id:'fixture',status:'pending',attempts:0,created_at:new Date().toISOString(),expires_at:new Date(Date.now()+3600000).toISOString()});s.settings.enabled=true;s.settings.slots[1].enabled=true;});
  const now=new Date().toISOString();await store.writeJSON('email:edition:fixture',{name:'News 69',slot_id:'evening',timezone:'Asia/Kolkata',window_start:now,window_end:now,items:[{headline:'Fixture headline',source:'Fixture publisher',published_at:now,url:'https://example.invalid/story'}],notice:'Not investment advice.'});
  await Promise.all([email.runEmail(),email.runEmail()]);assert.equal(smtpCalls,1,'Concurrent workers must not duplicate mail');await email.runEmail();assert.equal(smtpCalls,1);
+ const webhook=event=>email.emailPublic(new Request(base+'/api/email/webhook',{method:'POST',headers:{Authorization:'Bearer '+env.EMAIL_WEBHOOK_SECRET,'Content-Type':'application/json'},body:JSON.stringify(event)}),'email/webhook',{});
+ await webhook({event:'hard_bounce',email:sub.email,'message-id':'unrelated-application'});assert.equal(rows.get('email:state').data.subscribers[0].status,'confirmed','Unrelated provider applications must not suppress subscribers');
+ await webhook({event:'delivered',email:sub.email,'message-id':'fixture-id'});assert.equal(rows.get('email:state').data.jobs.find(j=>j.id==='fixture-digest').status,'delivered');
  const unsubscribe=email.opaqueToken(env.EMAIL_TOKEN_SECRET,'unsubscribe',sub.generation);await email.emailPublic(request('email/unsubscribe',{token:unsubscribe}),'email/unsubscribe',{});assert.equal(rows.get('email:state').data.subscribers[0].status,'unsubscribed');
  await atomic.mutateJSON('email:state',{},s=>{s.subscribers[0].status='complaint';});await email.emailPublic(request('email/unsubscribe',{token:unsubscribe}),'email/unsubscribe',{});assert.equal(rows.get('email:state').data.subscribers[0].status,'complaint','Unsubscribe must not erase complaint suppression');
  // Ambiguous provider responses must never be retried as fresh messages.
@@ -85,5 +88,9 @@ const fs=require('node:fs');const path=require('node:path');const vm=require('no
  const lastPage=await publicApi.namespace.default(new Request(base+'/api/telegram?page=99'));const last=await lastPage.json();assert.equal(last.page,3);assert.equal(last.items.length,1);
  assert.equal((await (await publicApi.namespace.default(new Request(base+'/api/telegram'))).json()).items.length,21,'Legacy unpaged Telegram callers retain all copies');
  assert.equal((await publicApi.namespace.default(new Request(base+'/api/telegram?page=1.5'))).status,400);
+ const reader=await api('legacy-database'),queries=[];
+ const fakeClient={async query(sql,params=[]){queries.push({sql,params});if(sql.includes('information_schema.tables'))return {rows:['market_cache','news69_news_history','news69_email_subscribers','users'].map(table_name=>({table_name}))};if(sql.includes('FROM public.market_cache'))return {rows:[{key:'news69:control:v1',payload:JSON.stringify({sources:[],settings:{},policies:{}})}]};if(sql.includes('FROM public.news69_email_subscribers'))return {rows:[{id:'existing',email:'saved@example.invalid',generation:'savedgen',status:'unsubscribed',consent_at:now,consent_version:'news69-daily-v1'}]};return {rows:[]};}};
+ const sourceBundle=await reader.readLegacyRows(fakeClient);assert.equal(sourceBundle.email.subscribers[0].status,'unsubscribed');assert.equal(sourceBundle.telegram.moderation.rules.photo,true);
+ assert.match(queries[0].sql,/READ ONLY/);assert.equal(queries.at(-1).sql,'COMMIT');assert.ok(!queries.some(q=>/^(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)/i.test(q.sql)));assert.ok(!queries.some(q=>q.sql.includes('FROM public.users')),'Migration must not read unrelated user records');
  console.log('Delivery migration checks passed: atomic concurrency, preview locks, IST windows, legacy tokens, consent, CSRF, suppression, email/Telegram deduplication, ambiguous-send safety and idempotent import');
 })().catch(e=>{console.error(e);process.exitCode=1;});
