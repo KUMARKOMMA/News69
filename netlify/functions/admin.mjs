@@ -2,9 +2,10 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import defaultPolicies from "./lib/default-policies.json" with { type: "json" };
 import { DEFAULT_SETTINGS, defaultAdminState } from "./lib/feeds.mjs";
 import { fetchFeed, validatePublicUrl } from "./lib/feed-fetch.mjs";
-import { itemsFromXml, refreshNews } from "./lib/news.mjs";
+import { itemsFromXml } from "./lib/news.mjs";
 import { adminTelegramState, saveTelegramState } from "./lib/telegram.mjs";
 import { readJSON, writeJSON, jsonResponse } from "./lib/store.mjs";
+import { triggerBackground } from "./lib/background.mjs";
 
 const cookieName = "__Host-news69_admin";
 const responseError = (message, status) => jsonResponse({ error: { message } }, status);
@@ -251,8 +252,14 @@ export default async (request) => {
     }
     if (method === "POST" && pathname === "sources/check") {
       await requireCsrf(request);
-      const data = await refreshNews();
-      return jsonResponse({ status: data.status }, 202, { "Retry-After": "2" });
+      const current = await readJSON("news:current", { items: [], sources: [], status: "loading" });
+      await writeJSON("news:current", { ...current, refreshing: true, last_attempt_at: new Date().toISOString() });
+      const queued = await triggerBackground(request, ["news"]);
+      if (!queued) {
+        await writeJSON("news:current", { ...current, refreshing: false });
+        return responseError("Source check could not be queued", 503);
+      }
+      return jsonResponse({ status: "queued" }, 202, { "Retry-After": "2" });
     }
     if (method === "GET" && pathname === "sources/health") {
       if (!(await requireOwner(request))) return responseError("Sign in through your Telegram owner dashboard", 401);

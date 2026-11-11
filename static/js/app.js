@@ -564,7 +564,7 @@ function updateConnection() {
 }
 function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuotes); }
 function refreshNews(replace = false) {
-  const query = new URLSearchParams({ region: state.region, source: state.source, q: state.query, limit: "200" });
+  const query = new URLSearchParams({ region: state.region, source: state.source, q: state.query, limit: "200", ...(replace ? { refresh: "1" } : {}) });
   return requestData("news", "/api/news?" + query.toString(), renderNews, 90000, replace);
 }
 function refreshEvents() { return requestData("events", "/api/events", renderEvents); }

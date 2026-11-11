@@ -2,6 +2,7 @@ import { consumeBackgroundToken } from "./lib/background.mjs";
 import { refreshNews } from "./lib/news.mjs";
 import { getQuotes, getEvents, getWeekly } from "./lib/market.mjs";
 import { getArticleSummary } from "./lib/article-summary.mjs";
+import { buildDailySummary } from "./lib/summary.mjs";
 import { readJSON, writeJSON } from "./lib/store.mjs";
 import { createHash } from "node:crypto";
 
@@ -24,6 +25,10 @@ export default async (request) => {
       else if (task === "quotes") await getQuotes();
       else if (task === "events") await getEvents(true);
       else if (task === "weekly") await getWeekly();
+      else if (task === "summary") {
+        const admin = await readJSON("admin:state", null);
+        await buildDailySummary(admin?.settings || {});
+      }
       else if (task?.type === "article" && typeof task.id === "string") {
         const latest = await readJSON("news:current", null);
         const item = latest?.items?.find((entry) => entry.id === task.id);
