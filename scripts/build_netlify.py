@@ -41,7 +41,7 @@ def main() -> None:
     direct.add_url_rule("/admin/login", endpoint="login_page", view_func=lambda: "")
     direct.add_url_rule("/admin/api/password-session", endpoint="password_session", view_func=lambda: "")
     app.register_blueprint(direct)
-    defaults = {**DEFAULT_SETTINGS, "tab_labels": {}}
+    defaults = {**DEFAULT_SETTINGS}
     analytics_id = os.getenv("GOOGLE_ANALYTICS_ID", "G-X67QQ3T58D").strip()
     policies = {
         slug: "\n\n".join([page["title"], page["intro"]] + [heading + "\n" + "\n\n".join(paragraphs) for heading, paragraphs in page["sections"]])
@@ -123,6 +123,22 @@ def main() -> None:
         encoding="utf-8",
     )
     (PUBLIC / "site-config.json").write_text(json.dumps({"settings": defaults}, ensure_ascii=False), encoding="utf-8")
+    # Content fingerprints invalidate old browser caches while unchanged assets stay cacheable.
+    import hashlib
+    import re
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+    def fingerprint(match):
+        parsed = urlsplit(match.group(2))
+        asset = PUBLIC / parsed.path.lstrip("/")
+        if not asset.is_file():
+            raise FileNotFoundError("Required static asset is missing: " + parsed.path)
+        query = dict(parse_qsl(parsed.query))
+        query["build"] = hashlib.sha256(asset.read_bytes()).hexdigest()[:12]
+        link = urlunsplit(("", "", parsed.path, urlencode(query), parsed.fragment))
+        return match.group(1) + link + match.group(3)
+    for html in PUBLIC.rglob("*.html"):
+        html.write_text(re.sub(r'((?:src|href)=")(/static/[^" ]+)(")', fingerprint, html.read_text(encoding="utf-8")), encoding="utf-8")
+
 
 
 if __name__ == "__main__":

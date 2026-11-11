@@ -30,7 +30,7 @@ form.addEventListener('submit', async event => {
       status.textContent = response.status === 429 ? 'Too many attempts. Wait a minute and try again.'
         : response.status === 403 ? 'Refresh this page and try again.'
         : response.status === 503 ? 'Password sign-in is not configured yet.'
-        : 'Incorrect password. Try again.';
+        : response.status === 401 ? 'Incorrect password. Try again.' : 'Sign-in could not complete. Please retry shortly.';
       password.focus();
       return;
     }

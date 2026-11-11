@@ -56,3 +56,4 @@ document.getElementById('email-owner-test').addEventListener('click',async()=>{
 document.getElementById('email-preview-slot').addEventListener('change',()=>{
  document.getElementById('email-preview-all').href='/admin/api/email/preview?kind=digest&format=text&slot='+encodeURIComponent(document.getElementById('email-preview-slot').value);
 });
+

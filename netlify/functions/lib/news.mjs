@@ -118,7 +118,9 @@ async function archive(items) {
     seen.add(keyHash);
     merged.set(keyHash, { ...item, key: keyHash, collected_at: item.collected_at || new Date().toISOString() });
   }
-  await writeJSON(key, [...merged.values()].slice(-1200));
+  const records=[...merged.values()];
+  if(Buffer.byteLength(JSON.stringify(records))>4800000)throw new Error("Daily archive capacity reached; existing history retained");
+  await writeJSON(key, records);
   const oldDay = new Date(Date.parse(`${day}T00:00:00Z`) - 8 * 86_400_000).toISOString().slice(0, 10);
   await removeKey(`history:${oldDay}`);
   return items;

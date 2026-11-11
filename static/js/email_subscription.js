@@ -30,3 +30,4 @@ emailForm.addEventListener('submit',async event=>{
  }catch(error){emailStatus.textContent=error.name==='TimeoutError'?'The request timed out. Please try again later.':error.message;}
  finally{emailSubmit.disabled=false;}
 });
+

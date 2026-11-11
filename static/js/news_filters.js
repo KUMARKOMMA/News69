@@ -48,3 +48,4 @@ document.addEventListener('DOMContentLoaded',()=>{
  sync();
  document.body.classList.add('news-filters-ready');
 });
+

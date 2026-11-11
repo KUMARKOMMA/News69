@@ -9,3 +9,4 @@
 .news-actions{flex-wrap:wrap}.email-subscribe-trigger{white-space:normal}
 @media(max-width:560px){.email-subscribe-trigger{grid-column:1/-1;width:100%;min-height:44px}.email-dialog{padding:19px}.email-dialog-heading{align-items:flex-start}.email-dialog-heading h2{font-size:19px}.email-action-card{padding:22px}}
 @media(prefers-reduced-motion:reduce){.email-dialog::backdrop{backdrop-filter:none}}
+

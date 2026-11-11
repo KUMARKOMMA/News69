@@ -19,3 +19,4 @@ async function finishEmailAction(){
 }
 emailActionButton.addEventListener('click',finishEmailAction);
 if(emailActionRoot.dataset.action==='unsubscribe')finishEmailAction();
+

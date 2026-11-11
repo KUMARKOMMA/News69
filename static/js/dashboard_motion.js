@@ -59,3 +59,4 @@
   preference.addEventListener('change',()=>{if(preference.matches)stop();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
 })();
+

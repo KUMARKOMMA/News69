@@ -11,6 +11,17 @@ import { buildDailySummary, summaryDay } from "./lib/summary.mjs";
 const site = async () => ({ ...DEFAULT_SETTINGS, ...(await readJSON("admin:state", null))?.settings });
 const responseError = (message, status = 400) => jsonResponse({ error: { message } }, status);
 
+function snapshot(request,body,status=200) {
+  const etag='"'+createHash("sha256").update(new URL(request.url).pathname+new URL(request.url).search+JSON.stringify(body)).digest("hex")+'"';
+  const headers={ETag:etag,"Cache-Control":"no-cache"};
+  if(body.cache?.updated_at)headers["X-Snapshot-Version"]=String(body.cache.updated_at);
+  if(body.updated_at)headers["X-Updated-At"]=String(body.updated_at);
+  if(body.cron_completed_at)headers["X-Scheduled-At"]=String(body.cron_completed_at);
+  if(status===200&&!body.refreshing&&request.headers.get("if-none-match")===etag)return new Response(null,{status:304,headers});
+  return jsonResponse(body,status,headers);
+}
+const cached=value=>({...value,cache:{...(value.cache||{}),updated_at:value.updated_at||null}});
+
 async function importLegacyState(request) {
   const secret=process.env.NEWS69_BOT_BRIDGE_SECRET||"";
   if(secret.length<32||request.headers.get("authorization")!==`Bearer ${secret}`)return responseError("Unauthorized",401);
@@ -44,7 +55,7 @@ export default async (request, context) => {
       const job = await readJSON("jobs:news-refresh", null);
       data.cron_completed_at = job?.finished_at || data.updated_at;
       data.cache = { updated_at: data.updated_at };
-      return jsonResponse(data, data.status === "unavailable" ? 503 : 200);
+      return snapshot(request,data, data.status === "unavailable" ? 503 : 200);
     }
     if (method === "GET" && path === "news/version") {
       const data = await readJSON("news:current", null);
@@ -63,16 +74,16 @@ export default async (request, context) => {
     if (method === "GET" && path === "quotes") {
       const saved = await readJSON("market:quotes", null);
       const fresh = saved && Date.now() - Date.parse(saved.updated_at || 0) < Number((await site()).quotes_seconds || 60) * 1000;
-      if (fresh) return jsonResponse(saved);
+      if (fresh) return snapshot(request,cached(saved));
       const queued = await triggerBackground(request, ["quotes"]);
-      return jsonResponse(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, quotes: [], updated_at: null });
+      return snapshot(request,cached(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, quotes: [], updated_at: null }));
     }
     if (method === "GET" && path === "events") {
       const saved = await readJSON("market:events", null);
       const fresh = saved && Date.now() - Date.parse(saved.updated_at || 0) < 3_600_000;
-      if (fresh) return jsonResponse(saved);
+      if (fresh) return snapshot(request,cached(saved));
       const queued = await triggerBackground(request, ["events"]);
-      return jsonResponse(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, events: [], sources: [], updated_at: null });
+      return snapshot(request,cached(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, events: [], sources: [], updated_at: null }));
     }
     if (method === "GET" && path === "weekly") {
       const todayText = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -81,7 +92,7 @@ export default async (request, context) => {
       const start = new Date(monday.getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
       const saved = await readJSON(`weekly:${start}`, null);
       const fresh = saved && Date.now() - Date.parse(saved.updated_at || 0) < 3_600_000;
-      if (fresh) return jsonResponse(saved);
+      if (fresh) return snapshot(request,cached(saved));
       const queued = await triggerBackground(request, ["weekly"]);
       return jsonResponse(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, period_start: start, period_end: null, markets: [], items: [], sources: [] });
     }
@@ -110,7 +121,13 @@ export default async (request, context) => {
       const scope=(value,seconds)=>({version:value?.updated_at||null,schedule:{interval_seconds:seconds,next_scheduled_at:new Date((Math.floor(Date.now()/(seconds*1000))+1)*seconds*1000).toISOString()}});
       return jsonResponse({server_time:new Date().toISOString(),tab_themes_enabled:settings.tab_themes_enabled!==false,quotes:scope(quotes,Number(settings.quotes_seconds)||60),events:scope(events,21600)});
     }
-    if (method === "GET" && path === "telegram") {const all=await publicTelegram();const page=Math.max(1,Number(url.searchParams.get("page"))||1),version=createHash("sha256").update(JSON.stringify(all)).digest("hex");return jsonResponse({...all,items:all.items.slice((page-1)*10,page*10),total:all.items.length,page,version});}
+    if (method === "GET" && path === "telegram") {
+      const all=await publicTelegram(),version=createHash("sha256").update(JSON.stringify(all)).digest("hex");
+      if(!url.searchParams.has("page"))return snapshot(request,{...all,version});
+      const requested=Number(url.searchParams.get("page"));if(!Number.isInteger(requested)||requested<1)return responseError("Invalid page",400);
+      const page=Math.min(requested,Math.max(1,Math.ceil(all.items.length/10)));
+      return snapshot(request,{...all,items:all.items.slice((page-1)*10,page*10),total:all.items.length,page,page_size:10,version});
+    }
     if (method === "POST" && path === "migrate/import") return await importLegacyState(request);
     if ((method === "GET" && path === "telegram/config") || (method === "POST" && path === "telegram/ingest")) {
       const secret = process.env.NEWS69_BOT_BRIDGE_SECRET || "";

@@ -233,3 +233,4 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) #panel-telegram.twitter-feed{--text:#e7e9ea;--muted:#8b98a5;--border:#38444d;--panel:#15202b}}
 @media(max-width:560px){#news-section .news-heading h2{font-size:15px}#news-source-tabs button{padding:6px 8px}#panel-telegram.twitter-feed{padding:12px}.sector-filters{max-width:100%}}
 @media(pointer:coarse){.sector-chip{min-height:40px}#news-source-tabs button{min-height:44px}}
+

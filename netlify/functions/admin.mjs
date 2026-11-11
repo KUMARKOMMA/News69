@@ -141,7 +141,7 @@ export async function ownerPasswordSession(request) {
         return jsonResponse({ ok: true, redirect: "/admin" }, 200, { "Set-Cookie": cookieHeader(`${payload}.${sign(payload)}`) });
       } finally { passwordBusy = false; }
     
-  } catch (error) { return responseError(error?.message || "Sign-in failed", errStatus(error)); }
+  } catch (error) { if(error?.status)return responseError(error.message,errStatus(error)); console.error("Owner sign-in unavailable",error?.name||"Error"); return responseError("Sign-in is temporarily unavailable",503); }
 }
 
 export default async (request) => {

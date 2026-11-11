@@ -15,12 +15,18 @@ const fs=require('node:fs');const path=require('node:path');const vm=require('no
   throw Error('Unexpected outbound call');
  }});
  const store={readJSON:async(k,f)=>structuredClone(rows.get(k)?.data??f),writeJSON:async(k,v)=>backend.setJSON(k,v),removeKey:async(k)=>rows.delete(k),jsonResponse:(value,status=200,headers={})=>Response.json(value,{status,headers})};
+ const special={
+  '/lib/news.mjs':{getNews:async()=>({items:[],status:'ok'}),getHistory:async()=>({items:[],total:0})},
+  '/lib/summary.mjs':{buildDailySummary:async()=>({}),summaryDay:()=>new Date().toISOString().slice(0,10)},
+  '/lib/telegram.mjs':{publicTelegram:async()=>({status:'ok',items:Array.from({length:21},(_,i)=>({id:String(i+1),text:'Fixture post'}))}),adminTelegramState:async()=>({}),saveTelegramState:async()=>{}},
+ };
  const modules=new Map();
  async function load(file){
   if(modules.has(file))return modules.get(file);
   let m;
-  if(file==='@netlify/blobs'||file.startsWith('node:')||file.endsWith('/lib/store.mjs')||file.endsWith('/functions/admin.mjs')){
-   const values=file==='@netlify/blobs'?{getStore:()=>backend}:file.endsWith('/lib/store.mjs')?store:file.endsWith('/functions/admin.mjs')?{createOwnerSession:async()=>Response.json({ok:true})}:require(file);
+  const specific=Object.entries(special).find(([ending])=>file.endsWith(ending))?.[1];
+  if(specific||file==='@netlify/blobs'||file.startsWith('node:')||file.endsWith('/lib/store.mjs')||file.endsWith('/functions/admin.mjs')){
+   const values=specific||(file==='@netlify/blobs'?{getStore:()=>backend}:file.endsWith('/lib/store.mjs')?store:file.endsWith('/functions/admin.mjs')?{createOwnerSession:async()=>Response.json({ok:true})}:require(file));
    m=new vm.SyntheticModule(Object.keys(values),function(){for(const[k,v]of Object.entries(values))this.setExport(k,v);},{context,identifier:file});
   }else m=new vm.SourceTextModule(fs.readFileSync(file,'utf8'),{context,identifier:file});
   modules.set(file,m);await m.link((name,source)=>load(name.startsWith('.')?path.resolve(path.dirname(source.identifier),name):name));return m;
@@ -71,5 +77,13 @@ const fs=require('node:fs');const path=require('node:path');const vm=require('no
  const consume=origin=>poch.namespace.default(new Request(base+'/admin/poch/session',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({ticket})}));
  assert.equal((await consume('https://other.invalid')).status,403);
  const outcomes=await Promise.all([consume(base),consume(base)]);assert.deepEqual(outcomes.map(x=>x.status).sort(),[200,401],'A one-use ticket must not create two sessions');
+ const publicApi=await load(path.resolve('netlify/functions/api.mjs'));await publicApi.evaluate();
+ await store.writeJSON('market:quotes',{status:'ok',updated_at:new Date().toISOString(),quotes:[{id:'fixture',price:1}]});
+ const firstQuote=await publicApi.namespace.default(new Request(base+'/api/quotes'));assert.equal(firstQuote.status,200);const etag=firstQuote.headers.get('etag');assert.ok(etag);
+ assert.equal((await publicApi.namespace.default(new Request(base+'/api/quotes',{headers:{'If-None-Match':etag}}))).status,304,'Unchanged payload must avoid retransmission');
+ assert.equal((await publicApi.namespace.default(new Request(base+'/api/quotes?scope=other',{headers:{'If-None-Match':etag}}))).status,200,'Validators must remain scoped to the exact URL');
+ const lastPage=await publicApi.namespace.default(new Request(base+'/api/telegram?page=99'));const last=await lastPage.json();assert.equal(last.page,3);assert.equal(last.items.length,1);
+ assert.equal((await (await publicApi.namespace.default(new Request(base+'/api/telegram'))).json()).items.length,21,'Legacy unpaged Telegram callers retain all copies');
+ assert.equal((await publicApi.namespace.default(new Request(base+'/api/telegram?page=1.5'))).status,400);
  console.log('Delivery migration checks passed: atomic concurrency, preview locks, IST windows, legacy tokens, consent, CSRF, suppression, email/Telegram deduplication, ambiguous-send safety and idempotent import');
 })().catch(e=>{console.error(e);process.exitCode=1;});

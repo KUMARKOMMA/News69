@@ -21,3 +21,4 @@ body.news-filters-ready #clear-news-filters{display:none!important}
 
 body.news-filters-ready #source-news-panel > .news-source-heading{display:none}
 @media(pointer:coarse){.clean-filter-actions button{min-height:44px}.clean-filter-field select{min-height:44px}body.news-filters-ready #current-news-controls .search-box{height:44px}}
+
