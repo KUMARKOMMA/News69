@@ -37,6 +37,9 @@ export async function importLegacyDatabase(){
  const client=new Client({host:url.hostname,port:Number(url.port||5432),user:decodeURIComponent(url.username),password:decodeURIComponent(url.password),database:decodeURIComponent(url.pathname.slice(1))||"postgres",ssl:{rejectUnauthorized:true},connectionTimeoutMillis:8000,query_timeout:15000,statement_timeout:10000,application_name:'news69-readonly-migration'});
  await writeJSON('migration:attempt',{status:'reading',source:'legacy-database',started_at:new Date().toISOString()});
  try{await client.connect();const bundle=await readLegacyRows(client);return await importMigration(bundle);}
- catch{await writeJSON('migration:attempt',{status:'failed',source:'legacy-database',error:'The legacy database could not be read or imported. Source records were not changed. Check availability or use a private export.',at:new Date().toISOString()});throw Error('Legacy database migration unavailable; source records unchanged');}
+ catch(e){
+  // Persist only a bounded error code; driver messages can contain private hosts.
+  const code=/^[A-Z0-9_]{3,64}$/.test(String(e?.code||''))?String(e.code):'UNCLASSIFIED';
+  await writeJSON('migration:attempt',{status:'failed',source:'legacy-database',diagnostic_code:code,error:'The legacy database could not be read or imported. Source records were not changed. Check availability or use a private export.',at:new Date().toISOString()});throw Error('Legacy database migration unavailable; source records unchanged');}
  finally{await client.end().catch(()=>{});}
 }
