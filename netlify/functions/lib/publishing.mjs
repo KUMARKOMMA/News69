@@ -21,7 +21,7 @@ export async function telegram(method,payload={}) {
   try {response=await fetch(`https://api.telegram.org/bot${token}/${method}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(8000)});}
   catch {throw Object.assign(new Error('Telegram delivery unconfirmed'),{uncertain:true});}
   let data;try{data=await response.json();}catch{throw Object.assign(new Error('Telegram delivery unconfirmed'),{uncertain:true});}
-  if(!response.ok||!data.ok)throw Object.assign(new Error(response.status===429?'Telegram rate limit':'Telegram request rejected'),{retry:data.parameters?.retry_after,code:data.error_code||response.status,uncertain:response.status>=500});
+  if(!response.ok||!data.ok){const code=Number(data.error_code||response.status);throw Object.assign(new Error(code===429?'Telegram rate limit':`Telegram ${method} rejected (${code})`),{retry:data.parameters?.retry_after,code,uncertain:response.status>=500});}
   return data.result;
 }
 export async function checkDestination(value) {
