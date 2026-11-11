@@ -1,0 +1,15 @@
+{
+  "name": "news69-netlify",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^10.0.0",
+    "cheerio": "^1.1.2",
+    "fast-xml-parser": "^5.2.5",
+    "ipaddr.js": "^2.2.0",
+    "robots-parser": "^3.0.1"
+  }
+}

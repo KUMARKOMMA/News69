@@ -43,3 +43,14 @@ form.addEventListener('submit', async event => {
     submit.disabled = false;
   }
 });
+
+
+(async () => {
+  submit.disabled = true;
+  try {
+    const response = await fetch('/admin/api/login-config', {credentials:'same-origin', cache:'no-store'});
+    const data = await response.json();
+    if (!response.ok || !data.available) {status.textContent = 'Password sign-in is not configured yet.'; return;}
+    form.dataset.csrf = data.csrf; password.disabled = false; submit.disabled = false; status.textContent = '';
+  } catch {status.textContent = 'Could not load sign-in. Refresh to retry.';}
+})();
