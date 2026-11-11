@@ -7,8 +7,9 @@
   PYTHON_VERSION = "3.12"
   NODE_VERSION = "22"
   # These values are intentionally public contact/branding/origin metadata.
+  # The configured owner email is also the site's published contact address.
   # Keep scanning enabled for every API key, token, hash and other secret.
-  SECRETS_SCAN_OMIT_KEYS = "NEWS69_PUBLIC_URL,NEWS69_ADMIN_BRIDGE_URL,BREVO_SENDER_NAME,BREVO_SENDER_EMAIL"
+  SECRETS_SCAN_OMIT_KEYS = "NEWS69_PUBLIC_URL,NEWS69_ADMIN_BRIDGE_URL,BREVO_SENDER_NAME,BREVO_SENDER_EMAIL,EMAIL_OWNER_EMAIL"
 
 [functions]
   node_bundler = "esbuild"
