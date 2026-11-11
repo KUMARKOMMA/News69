@@ -1,6 +1,7 @@
 import { consumeBackgroundToken } from "./lib/background.mjs";
 import { refreshNews } from "./lib/news.mjs";
-import { getQuotes, getEvents, getWeekly } from "./lib/market.mjs";
+import { getQuotes, getWeekly } from "./lib/market.mjs";
+import { getEvents } from "./lib/events.mjs";
 import { getArticleSummary } from "./lib/article-summary.mjs";
 import { buildDailySummary } from "./lib/summary.mjs";
 import { readJSON, writeJSON } from "./lib/store.mjs";
@@ -48,4 +49,3 @@ export default async (request) => {
   }
   return new Response(null, { status: 200 });
 };
-
