@@ -12,7 +12,7 @@ const equal=(a,b)=>{const x=Buffer.from(String(a||'')),y=Buffer.from(String(b||'
 export function emailAddress(value){if(typeof value!=='string'||value.length>254||!/^[^\s<>@\x00-\x1f]+@[^\s<>@\x00-\x1f]+\.[^\s<>@\x00-\x1f]+$/.test(value.trim()))throw error('Enter a valid email address');return value.trim().toLowerCase();}
 const settingKeys=['BREVO_API_KEY','BREVO_SENDER_EMAIL','EMAIL_OWNER_EMAIL','EMAIL_POSTAL_ADDRESS','EMAIL_TOKEN_SECRET','EMAIL_TASK_SECRET','EMAIL_WEBHOOK_SECRET'];
 export function emailMissing(){return settingKeys.filter(k=>!process.env[k]||k.endsWith('SECRET')&&process.env[k].length<32);}
-export const emailUnlocked=()=>process.env.EMAIL_DELIVERY_ENABLED==='true'&&!emailMissing().length&&process.env.CONTEXT==='production'&&process.env.NEWS69_DELIVERY_CUTOVER_READY==='true';
+export const emailUnlocked=()=>process.env.EMAIL_DELIVERY_ENABLED==='true'&&!emailMissing().length&&process.env.NEWS69_RUNTIME_CONTEXT==='production'&&process.env.NEWS69_DELIVERY_CUTOVER_READY==='true';
 function origin(){const url=new URL(process.env.NEWS69_PUBLIC_URL||process.env.URL||'https://news69-netlify-preview.netlify.app');if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw error('Configure a canonical HTTPS website URL',503);return url.origin;}
 export function opaqueToken(secret,purpose,generation,expires=''){const data=[purpose,generation,String(expires)].join('.');return generation+'.'+expires+'.'+createHmac('sha256',secret).update(data).digest('hex');}
 function tokenFor(sub,purpose){return opaqueToken(process.env.EMAIL_TOKEN_SECRET||'preview-only',purpose,sub.generation,purpose==='confirm'?Math.floor(Date.parse(sub.confirmation_expires)/1000):'');}

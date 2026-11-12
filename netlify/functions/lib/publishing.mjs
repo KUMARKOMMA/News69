@@ -7,7 +7,7 @@ const fresh=()=>({config:{...DEFAULT},jobs:[],seen:{},baseline:true,next_send_at
 const initial=()=>({primary:fresh(),secondary:{...fresh(),config:{...DEFAULT,channel:''}}});
 const iso=()=>new Date().toISOString();
 const hash=x=>createHash('sha256').update(x).digest('hex');
-export const publishingUnlocked=()=>process.env.NEWS69_PUBLISH_ENABLED==='true'&&Boolean(process.env.NEWS69_TELEGRAM_BOT_TOKEN)&&process.env.CONTEXT==='production'&&process.env.NEWS69_DELIVERY_CUTOVER_READY==='true';
+export const publishingUnlocked=()=>process.env.NEWS69_PUBLISH_ENABLED==='true'&&Boolean(process.env.NEWS69_TELEGRAM_BOT_TOKEN)&&process.env.NEWS69_RUNTIME_CONTEXT==='production'&&process.env.NEWS69_DELIVERY_CUTOVER_READY==='true';
 export function destination(value) {
   const text=String(value||'').trim().replace(/^@/,'');
   if(/^-[1-9]\d{0,15}$/.test(text)&&Math.abs(Number(text))<2**52)return text;

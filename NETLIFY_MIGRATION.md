@@ -22,6 +22,7 @@ Transfer existing values through hosting secret settings. Never put values in Gi
 - `POCH_NEWS69_SECRET`, `POCH_NEWS69_OWNER_ID`: existing optional @poch69bot one-use login issuer settings. The `/admin/poch` page and authenticated ticket/session endpoints are preserved.
 - `NEWS69_TELEGRAM_BOT_TOKEN`: the existing publishing bot's `TELEGRAM_BOT_TOKEN`. Used only for destination checks and sending. The website does not reset its webhook, poll `getUpdates`, or change other bot commands.
 - `NEWS69_PUBLISH_ENABLED`: delivery switch. Keep false until cutover.
+- `NEWS69_RUNTIME_CONTEXT`: set to `production` in the production deploy context only. Leave unset in previews and development. Netlify's built-in `CONTEXT` is build-only and cannot guard Functions at runtime.
 - `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`, `EMAIL_OWNER_EMAIL`, `EMAIL_POSTAL_ADDRESS`, `EMAIL_TOKEN_SECRET`, `EMAIL_TASK_SECRET`, `EMAIL_WEBHOOK_SECRET`: existing email configuration. Preserve `EMAIL_TOKEN_SECRET` so old consent links remain compatible.
 - `EMAIL_DELIVERY_ENABLED`: keep false until cutover.
 - `NEWS69_LEGACY_DATABASE_URL`: optional, temporary copy of the original bot’s PostgreSQL `DATABASE_URL` for the one-time read-only import. Remove it from Netlify after verifying the import. It is not used by the ongoing website.
