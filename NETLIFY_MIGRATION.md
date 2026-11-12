@@ -25,6 +25,7 @@ Transfer existing values through hosting secret settings. Never put values in Gi
 - `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`, `EMAIL_OWNER_EMAIL`, `EMAIL_POSTAL_ADDRESS`, `EMAIL_TOKEN_SECRET`, `EMAIL_TASK_SECRET`, `EMAIL_WEBHOOK_SECRET`: existing email configuration. Preserve `EMAIL_TOKEN_SECRET` so old consent links remain compatible.
 - `EMAIL_DELIVERY_ENABLED`: keep false until cutover.
 - `NEWS69_LEGACY_DATABASE_URL`: optional, temporary copy of the original bot’s PostgreSQL `DATABASE_URL` for the one-time read-only import. Remove it from Netlify after verifying the import. It is not used by the ongoing website.
+- `NEWS69_LEGACY_DATABASE_CA`: optional PEM CA certificate downloaded from the original database provider’s authenticated SSL settings. Used only by the one-time importer, with certificate and hostname verification retained. Remove it with the temporary connection setting after import. Never use an unverified certificate obtained from the failing connection itself.
 - `NEWS69_DELIVERY_CUTOVER_READY`: default false. Set true only after data import is verified and old website email/publishing workers are paused.
 - `NEWS_REFRESH_SECRET`: existing optional external refresh-job secret. Built-in Netlify scheduling does not require it.
 - Existing opt-in Gemini/FYERS settings can be copied when those features are in use. Keep existing provider timeouts and disabled defaults. The public Google Analytics ID remains G-X67QQ3T58D; actual collection needs separate verification.

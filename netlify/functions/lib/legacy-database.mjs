@@ -1,10 +1,23 @@
 import pg from 'pg';
+import {X509Certificate} from 'node:crypto';
 import {readJSON,writeJSON} from './store.mjs';
 import {importMigration} from './migration.mjs';
 const {Client}=pg;
 const CACHE_KEYS=['news69:control:v1','public-channel:news69k:v1','news69:moderation:rules:v1','news69:telegram:retention:v1','news69:telegram:source:v1','news69:rss-publishing:v1'];
 const TABLES=['market_cache','news69_news_history',...['config','subscribers','tokens','messages','quota','slot_editions','editions','events','attempts'].map(n=>'news69_email_'+n)];
 const DEFAULT_RULES={photo:true,video:false,document:false,forwarded:false,links:false,words:false,duplicate:true,review:false};
+export function legacyTLS(certificate=process.env.NEWS69_LEGACY_DATABASE_CA){
+ const ssl={rejectUnauthorized:true};
+ if(certificate){
+  if(typeof certificate!=='string'||certificate.length>32768)throw Error('Invalid legacy database CA certificate');
+  const pem=certificate.replace(/\\n/g,'\n').trim();
+  if(!/^-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----$/.test(pem))throw Error('A PEM database CA certificate is required');
+  const cert=new X509Certificate(pem);
+  if(!cert.ca)throw Error('The legacy database certificate must be a certificate authority');
+  ssl.ca=pem;
+ }
+ return ssl;
+}
 export async function readLegacyRows(client){
  await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
  try{
@@ -34,7 +47,7 @@ export async function importLegacyDatabase(){
  const raw=process.env.NEWS69_LEGACY_DATABASE_URL;if(!raw)throw Error('The temporary legacy database connection is not configured');
  const url=new URL(raw);if(!['postgres:','postgresql:'].includes(url.protocol)||!url.hostname)throw Error('A PostgreSQL legacy connection is required; use a private file export for SQLite');
  // Use explicit connection fields so URL TLS aliases cannot weaken verification.
- const client=new Client({host:url.hostname,port:Number(url.port||5432),user:decodeURIComponent(url.username),password:decodeURIComponent(url.password),database:decodeURIComponent(url.pathname.slice(1))||"postgres",ssl:{rejectUnauthorized:true},connectionTimeoutMillis:8000,query_timeout:15000,statement_timeout:10000,application_name:'news69-readonly-migration'});
+ const client=new Client({host:url.hostname,port:Number(url.port||5432),user:decodeURIComponent(url.username),password:decodeURIComponent(url.password),database:decodeURIComponent(url.pathname.slice(1))||"postgres",ssl:legacyTLS(),connectionTimeoutMillis:8000,query_timeout:15000,statement_timeout:10000,application_name:'news69-readonly-migration'});
  await writeJSON('migration:attempt',{status:'reading',source:'legacy-database',started_at:new Date().toISOString()});
  try{await client.connect();const bundle=await readLegacyRows(client);return await importMigration(bundle);}
  catch(e){
