@@ -1,4 +1,4 @@
-import { readJSON, writeJSON } from "./store.mjs";
+import { readJSON, writeJSON, versionedJSON, conditionalJSON } from "./store.mjs";
 
 export const CHANNEL = "news69k";
 const emptyState = () => ({
@@ -21,19 +21,22 @@ const emptyState = () => ({
 });
 
 export async function adminTelegramState() {
-  const saved = await readJSON("telegram:state", null);
+  const record = await versionedJSON("telegram:state");
+  const saved = record?.data;
   const defaults = emptyState();
-  return { ...defaults, ...(saved || {}), moderation: { ...defaults.moderation, ...(saved?.moderation || {}) }, feed: { ...defaults.feed, ...(saved?.feed || {}) }, source: { ...defaults.source, ...(saved?.source || {}) } };
+  const value = { ...defaults, ...(saved || {}), moderation: { ...defaults.moderation, ...(saved?.moderation || {}) }, feed: { ...defaults.feed, ...(saved?.feed || {}) }, source: { ...defaults.source, ...(saved?.source || {}) } };
+  Object.defineProperty(value,"__etag",{value:record?.etag||null,enumerable:false});
+  return value;
 }
 
 export async function publicTelegram() {
   const state = await adminTelegramState();
   const now = Date.now();
-  const items = (state.feed.items || []).filter((post) => !post.hidden && (!post.expires_at || Date.parse(post.expires_at) > now));
+  const items = (state.feed.items || []).filter((post) => !post.hidden && !(state.feed.hidden_ids || []).includes(post.id) && (!post.expires_at || Date.parse(post.expires_at) > now));
   return { status: "ok", items: items.slice(0, 50), channel: state.feed.channel || CHANNEL, channel_url: state.feed.channel_url || `https://t.me/${CHANNEL}`, updated_at: state.feed.updated_at || null, paused: Boolean(state.feed.paused), note: state.feed.paused ? "Incoming Telegram posts are paused by the owner." : items.length ? "" : "Waiting for new channel posts from the connected bot." };
 }
 
 export async function saveTelegramState(value) {
-  await writeJSON("telegram:state", value);
+  await conditionalJSON("telegram:state", value, value.__etag);
 }
 

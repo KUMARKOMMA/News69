@@ -1,42 +1,33 @@
+import { queueMigration } from "./lib/migration.mjs";
+import { createHash } from "node:crypto";
+import { SECTOR_RULES } from "./lib/sectors.mjs";
 import { readJSON, writeJSON, jsonResponse } from "./lib/store.mjs";
 import { DEFAULT_SETTINGS } from "./lib/feeds.mjs";
 import { getNews, getHistory } from "./lib/news.mjs";
-import { publicTelegram } from "./lib/telegram.mjs";
+import { publicTelegram, adminTelegramState, saveTelegramState } from "./lib/telegram.mjs";
 import { triggerBackground } from "./lib/background.mjs";
 import { buildDailySummary, summaryDay } from "./lib/summary.mjs";
 
 const site = async () => ({ ...DEFAULT_SETTINGS, ...(await readJSON("admin:state", null))?.settings });
 const responseError = (message, status = 400) => jsonResponse({ error: { message } }, status);
 
+function snapshot(request,body,status=200) {
+  const etag='"'+createHash("sha256").update(new URL(request.url).pathname+new URL(request.url).search+JSON.stringify(body)).digest("hex")+'"';
+  const headers={ETag:etag,"Cache-Control":"no-cache"};
+  if(body.cache?.updated_at)headers["X-Snapshot-Version"]=String(body.cache.updated_at);
+  if(body.updated_at)headers["X-Updated-At"]=String(body.updated_at);
+  if(body.cron_completed_at)headers["X-Scheduled-At"]=String(body.cron_completed_at);
+  if(status===200&&!body.refreshing&&request.headers.get("if-none-match")===etag)return new Response(null,{status:304,headers});
+  return jsonResponse(body,status,headers);
+}
+const cached=value=>({...value,cache:{...(value.cache||{}),updated_at:value.updated_at||null}});
+
 async function importLegacyState(request) {
-  const secret = process.env.NEWS69_BOT_BRIDGE_SECRET || "";
-  if (secret.length < 32 || request.headers.get("authorization") !== `Bearer ${secret}`) return responseError("Unauthorized", 401);
-  const raw = await request.text();
-  if (Buffer.byteLength(raw, "utf8") > 4_500_000) return responseError("Migration payload exceeds 4.5 MB", 413);
-  let body;
-  try { body = JSON.parse(raw); } catch { return responseError("Supply a valid migration package", 400); }
-  if (!body || typeof body !== "object" || !Array.isArray(body.history) || body.history.length > 5000) return responseError("Invalid migration package", 400);
-  if (await readJSON("migration:legacy-import-complete", null)) return responseError("Legacy import was already completed", 409);
-  const siteState = body.site_state;
-  if (siteState) {
-    if (!Array.isArray(siteState.sources) || !siteState.settings || typeof siteState.settings !== "object") return responseError("Legacy site settings are invalid", 400);
-    await writeJSON("admin:state", { ...siteState, sources: siteState.sources, settings: { ...DEFAULT_SETTINGS, ...siteState.settings }, policies: siteState.policies || {}, audit: siteState.audit || [], revision: Number(siteState.revision) || 0 });
-  }
-  if (body.telegram && typeof body.telegram === "object") await writeJSON("telegram:state", body.telegram);
-  const days = new Map();
-  const cutoff = Date.now() - 8 * 86_400_000;
-  for (const item of body.history) {
-    if (!item || typeof item.headline !== "string" || typeof item.url !== "string") continue;
-    const stamp = Date.parse(item.collected_at || item.published_at || item.updated_at || "");
-    if (!Number.isFinite(stamp) || stamp < cutoff || stamp > Date.now() + 60_000) continue;
-    const day = new Date(stamp).toISOString().slice(0, 10);
-    if (!days.has(day)) days.set(day, []);
-    days.get(day).push({ ...item, collected_at: item.collected_at || new Date(stamp).toISOString() });
-  }
-  for (const [day, items] of days) await writeJSON(`history:${day}`, items.slice(0, 1200));
-  const marker = { imported_at: new Date().toISOString(), history_items: [...days.values()].reduce((sum, items) => sum + items.length, 0), history_days: days.size, site_settings: Boolean(siteState), telegram_state: Boolean(body.telegram) };
-  await writeJSON("migration:legacy-import-complete", marker);
-  return jsonResponse({ ok: true, ...marker });
+  const secret=process.env.NEWS69_BOT_BRIDGE_SECRET||"";
+  if(secret.length<32||request.headers.get("authorization")!==`Bearer ${secret}`)return responseError("Unauthorized",401);
+  const raw=await request.text();if(Buffer.byteLength(raw)>4500000)return responseError("Migration payload exceeds 4.5 MB",413);
+  let data;try{data=JSON.parse(raw);}catch{return responseError("Supply a valid migration export",400);}
+  return jsonResponse(await queueMigration(request,data),202);
 }
 
 export default async (request, context) => {
@@ -48,6 +39,8 @@ export default async (request, context) => {
       const regions = new Set(["All", "US", "Europe", "Asia", "India", "Macro"]);
       const region = url.searchParams.get("region") || "All";
       const query = url.searchParams.get("q") || "";
+      const sector = url.searchParams.get("sector") || "All";
+      if (sector !== "All" && !Object.hasOwn(SECTOR_RULES, sector)) return responseError("Invalid sector");
       const source = url.searchParams.get("source") || "all";
       const limit = Number(url.searchParams.get("limit") || 60);
       if (!regions.has(region)) return responseError("region must be All, US, Europe, Asia, India, or Macro");
@@ -56,18 +49,19 @@ export default async (request, context) => {
       const current = await readJSON("news:current", null);
       const needsRefresh = url.searchParams.get("refresh") === "1" || !current || Date.now() - Date.parse(current.updated_at || 0) > 300_000;
       const queued = needsRefresh ? await triggerBackground(request, ["news"]) : false;
-      const data = await getNews({ region, query, source, limit, noRefresh: true });
+      const data = await getNews({ region, sector, query, source, limit, noRefresh: true });
       if (!current && queued) { data.status = "pending"; data.note = "Loading headlines from the configured RSS sources…"; }
       data.refreshing = needsRefresh && queued;
       const job = await readJSON("jobs:news-refresh", null);
       data.cron_completed_at = job?.finished_at || data.updated_at;
       data.cache = { updated_at: data.updated_at };
-      return jsonResponse(data, data.status === "unavailable" ? 503 : 200);
+      return snapshot(request,data, data.status === "unavailable" ? 503 : 200);
     }
     if (method === "GET" && path === "news/version") {
       const data = await readJSON("news:current", null);
       const job = await readJSON("jobs:news-refresh", null);
-      return jsonResponse({ version: data?.updated_at || null, schedule: { status: job?.status || "waiting", last_success_at: job?.finished_at || data?.updated_at || null, server_time: new Date().toISOString() } });
+      const settings=await site();const next=new Date((Math.floor(Date.now()/300000)+1)*300000).toISOString();
+      return jsonResponse({ version:data?.updated_at||null, photos_enabled:settings.rss_images_enabled!==false, news_alerts_enabled:settings.news_alerts_enabled!==false, tab_themes_enabled:settings.tab_themes_enabled!==false, schedule:{status:job?.status||"waiting",last_success_at:job?.finished_at||data?.updated_at||null,server_time:new Date().toISOString(),next_scheduled_at:next,interval_seconds:300} });
     }
     if (method === "GET" && path === "news/history") {
       for (const [key, value] of url.searchParams) if (value.length > 150) return responseError("Archive filter is too long");
@@ -75,21 +69,21 @@ export default async (request, context) => {
     }
     if (method === "GET" && path === "site") {
       const saved = await readJSON("admin:state", null);
-      return jsonResponse({ settings: await site(), policies: saved?.policies || {}, ai_available: process.env.ARTICLE_AI_ENABLED === "true" && Boolean(process.env.GEMINI_API_KEY) });
+      return jsonResponse({ sources: (saved?.sources || (await import("./lib/feeds.mjs")).DEFAULT_SOURCES).map(({id,name,region,enabled,tab})=>({id,name,region,enabled,tab})), settings: await site(), policies: saved?.policies || {}, ai_available: process.env.ARTICLE_AI_ENABLED === "true" && Boolean(process.env.GEMINI_API_KEY) });
     }
     if (method === "GET" && path === "quotes") {
       const saved = await readJSON("market:quotes", null);
       const fresh = saved && Date.now() - Date.parse(saved.updated_at || 0) < Number((await site()).quotes_seconds || 60) * 1000;
-      if (fresh) return jsonResponse(saved);
+      if (fresh) return snapshot(request,cached(saved));
       const queued = await triggerBackground(request, ["quotes"]);
-      return jsonResponse(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, quotes: [], updated_at: null });
+      return snapshot(request,cached(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, quotes: [], updated_at: null }));
     }
     if (method === "GET" && path === "events") {
       const saved = await readJSON("market:events", null);
       const fresh = saved && Date.now() - Date.parse(saved.updated_at || 0) < 3_600_000;
-      if (fresh) return jsonResponse(saved);
+      if (fresh) return snapshot(request,cached(saved));
       const queued = await triggerBackground(request, ["events"]);
-      return jsonResponse(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, events: [], sources: [], updated_at: null });
+      return snapshot(request,cached(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, events: [], sources: [], updated_at: null }));
     }
     if (method === "GET" && path === "weekly") {
       const todayText = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -98,7 +92,7 @@ export default async (request, context) => {
       const start = new Date(monday.getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
       const saved = await readJSON(`weekly:${start}`, null);
       const fresh = saved && Date.now() - Date.parse(saved.updated_at || 0) < 3_600_000;
-      if (fresh) return jsonResponse(saved);
+      if (fresh) return snapshot(request,cached(saved));
       const queued = await triggerBackground(request, ["weekly"]);
       return jsonResponse(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, period_start: start, period_end: null, markets: [], items: [], sources: [] });
     }
@@ -121,7 +115,19 @@ export default async (request, context) => {
       const queued = await triggerBackground(request, [{ type: "article", id: item.id }]);
       return jsonResponse(queued ? { status: "pending" } : { status: "unavailable", note: "Summary unavailable. Read the original article for details." }, queued ? 202 : 200, { "Retry-After": "2" });
     }
-    if (method === "GET" && path === "telegram") return jsonResponse(await publicTelegram());
+    if (method === "GET" && path === "telegram/version") {const data=await publicTelegram();return jsonResponse({version:createHash("sha256").update(JSON.stringify(data)).digest("hex"),updated_at:new Date().toISOString(),status:data.status});}
+    if (method === "GET" && path === "market-data/version") {
+      const settings=await site(),quotes=await readJSON("market:quotes",null),events=await readJSON("market:events",null);
+      const scope=(value,seconds)=>({version:value?.updated_at||null,schedule:{interval_seconds:seconds,next_scheduled_at:new Date((Math.floor(Date.now()/(seconds*1000))+1)*seconds*1000).toISOString()}});
+      return jsonResponse({server_time:new Date().toISOString(),tab_themes_enabled:settings.tab_themes_enabled!==false,quotes:scope(quotes,Number(settings.quotes_seconds)||60),events:scope(events,21600)});
+    }
+    if (method === "GET" && path === "telegram") {
+      const all=await publicTelegram(),version=createHash("sha256").update(JSON.stringify(all)).digest("hex");
+      if(!url.searchParams.has("page"))return snapshot(request,{...all,version});
+      const requested=Number(url.searchParams.get("page"));if(!Number.isInteger(requested)||requested<1)return responseError("Invalid page",400);
+      const page=Math.min(requested,Math.max(1,Math.ceil(all.items.length/10)));
+      return snapshot(request,{...all,items:all.items.slice((page-1)*10,page*10),total:all.items.length,page,page_size:10,version});
+    }
     if (method === "POST" && path === "migrate/import") return await importLegacyState(request);
     if ((method === "GET" && path === "telegram/config") || (method === "POST" && path === "telegram/ingest")) {
       const secret = process.env.NEWS69_BOT_BRIDGE_SECRET || "";
@@ -132,19 +138,28 @@ export default async (request, context) => {
       }
       const body = await request.json().catch(() => null);
       if (!body || !Array.isArray(body.items)) return responseError("Supply Telegram posts");
-      const state = await readJSON("telegram:state", null) || {};
+      const state = await adminTelegramState();
       const moderation = state.moderation || {};
       const oldItems = new Map((state.feed?.items || []).map((item) => [item.id, item]));
       const items = body.items.slice(0, 50).map((item) => {
         if (!item || typeof item.id !== "string" || item.id.length > 80) return null;
         const prior = oldItems.get(item.id);
-        const expiry = item.expires_at ?? prior?.expires_at ?? new Date(Date.now() + Number(moderation.default_expiry_minutes || 30) * 60_000).toISOString();
+        const expiry = prior && Object.hasOwn(prior,"expires_at") ? prior.expires_at : Object.hasOwn(item,"expires_at") ? item.expires_at : new Date(Date.parse(item.published_at || new Date().toISOString()) + Number(moderation.default_expiry_minutes || 30) * 60_000).toISOString();
         return { ...item, text: String(item.text || "").slice(0, 6000), expires_at: expiry };
-      }).filter(Boolean);
+      }).filter(item => item && !(state.feed?.hidden_ids || []).includes(item.id));
       const source = state.source || { channel: "news69k", channel_url: "https://t.me/news69k", revision: 0 };
-      const feed = { ...(state.feed || {}), ...(body.feed || {}), channel: source.channel, channel_url: source.channel_url, items, updated_at: new Date().toISOString() };
-      await writeJSON("telegram:state", { ...state, ...(body.moderation ? { moderation: body.moderation } : {}), ...(body.source ? { source: body.source } : {}), feed });
+      const feed = { ...(state.feed || {}), ...(body.feed || {}), channel: source.channel, channel_url: source.channel_url, paused: Boolean(state.feed?.paused), items, updated_at: new Date().toISOString() };
+      state.feed = feed; await saveTelegramState(state);
       return jsonResponse({ ok: true, count: feed.items.length });
+    }
+    if (["tasks/send-digest","tasks/send-digest/status"].includes(path)) {
+      const token=process.env.EMAIL_TASK_SECRET||"";
+      if(token.length<32||request.headers.get("authorization")!==`Bearer ${token}`)return responseError("Unauthorized",401);
+      if(method==="GET"&&path.endsWith("/status"))return jsonResponse(await readJSON("email:worker-status",{status:"idle"}));
+      if(method!=="POST"||path.endsWith("/status"))return responseError("Method not allowed",405);
+      const {emailUnlocked}=await import("./lib/email.mjs");
+      if(!emailUnlocked())return jsonResponse({status:"paused",reason:"Live email delivery is not enabled or configured"},503);
+      const queued=await triggerBackground(request,["deliveries"]);return jsonResponse({accepted:queued,status:queued?"queued":"unavailable"},queued?202:503);
     }
     if (method === "POST" && path === "tasks/refresh-news") {
       const secret = process.env.NEWS_REFRESH_SECRET || "";
@@ -163,7 +178,7 @@ export default async (request, context) => {
       const [news, quotes, events] = await Promise.all([readJSON("news:current", null), readJSON("market:quotes", null), readJSON("market:events", null)]);
       const providers = { news: { status: news?.status || "unavailable", updated_at: news?.updated_at || null }, quotes: { status: quotes?.status || "unavailable", updated_at: quotes?.updated_at || null }, events: { status: events?.status || "unavailable", updated_at: events?.updated_at || null }, weekly: { status: "on-demand" } };
       const unhealthy = Object.values(providers).some((value) => ["degraded", "unavailable"].includes(value.status));
-      return jsonResponse({ status: unhealthy ? "degraded" : "ok", phase: 8, timestamp: new Date().toISOString(), display_timezone: "Asia/Kolkata", providers, background: { platform: "Netlify Scheduled Functions", schedule: "*/10 * * * *" }, cache: { backend: "Netlify Blobs", scope: "shared durable store" } });
+      return jsonResponse({ status: unhealthy ? "degraded" : "ok", phase: 8, timestamp: new Date().toISOString(), display_timezone: "Asia/Kolkata", providers, background: { platform: "Netlify Scheduled Functions", schedule: "*/5 * * * *" }, cache: { backend: "Netlify Blobs", scope: "shared durable store" } });
     }
     return responseError("Not found", 404);
   } catch (error) {

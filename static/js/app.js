@@ -4,14 +4,19 @@
 const $ = (id) => document.getElementById(id);
 let siteConfig = {};
 try { siteConfig = JSON.parse(document.body.dataset.site || '{}'); } catch { /* Defaults remain usable. */ }
-let NEWS_INTERVAL = Number(siteConfig.news_seconds || 300) * 1000;
+const NEWS_INTERVAL = 300000;
 let newsSchedule = null;
 let newsServerOffset = 0;
+let marketDataMeta = null;
+let marketServerOffset = 0;
+let marketVersionPending = false;
+const marketReloadedBoundaries = {quotes: null, events: null};
+const marketDataSeen = {quotes: null, events: null};
 let newsBoundary = null;
 let newsReloadAt = null;
 let newsReloadTriggered = false;
-let QUOTE_INTERVAL = Number(siteConfig.quotes_seconds || 60) * 1000;
-let TELEGRAM_INTERVAL = Number(siteConfig.telegram_seconds || 10) * 1000;
+const QUOTE_INTERVAL = Number(siteConfig.quotes_seconds || 60) * 1000;
+const TELEGRAM_INTERVAL = Number(siteConfig.telegram_seconds || 10) * 1000;
 const whatsappShare = document.getElementById('whatsapp-share');
 if (whatsappShare) {
   const shareText = (document.title || 'News 69') + ' — ' + window.location.href;
@@ -19,7 +24,7 @@ if (whatsappShare) {
 }
 const NEWS_PAGE_SIZE = 7;
 const state = {
-  region: "All", source: "all", query: "", news: null, quotes: null, events: null, weekly: null,
+  region: "All", sector: "All", source: "all", query: "", news: null, quotes: null, events: null, weekly: null,
   earningsRegion: "All", kind: "all", newsPage: 1, weeklyPage: 1, eventLimit: 6, requests: {}, sequences: {},
   lastPoll: {}, failures: {}, searchTimer: null
 };
@@ -96,6 +101,41 @@ function empty(container, title, message, retry) {
   container.replaceChildren(panel);
 }
 
+// Keep validators scoped to the exact filtered URL; never reuse another source's data.
+const feedResponses = new Map();
+async function conditionalFeed(path, signal) {
+  const saved = feedResponses.get(path);
+  const headers = saved?.etag ? {'If-None-Match':saved.etag} : {};
+  const response = await fetch(path, {signal, cache:'no-store', headers});
+  let data;
+  const unchanged = response.status === 304;
+  if (unchanged) {
+    if (!saved) throw new Error('No saved response for this feed');
+    data = {...saved.data};
+    const version = response.headers.get('X-Snapshot-Version');
+    if (version) data.cache = {...data.cache, updated_at:version};
+    const updated = response.headers.get('X-Updated-At');
+    const scheduled = response.headers.get('X-Scheduled-At');
+    if (updated) data.updated_at = updated;
+    if (scheduled) data.cron_completed_at = scheduled;
+  } else {
+    data = await response.json();
+  }
+  const etag = response.headers.get('ETag') || (unchanged ? saved?.etag : null);
+  if ((response.ok || unchanged) && etag && data.status !== 'pending' && data.status !== 'unavailable') {
+    feedResponses.delete(path);
+    feedResponses.set(path, {etag, data});
+    while (feedResponses.size > 24) feedResponses.delete(feedResponses.keys().next().value);
+  } else if (!response.ok && !unchanged) feedResponses.delete(path);
+  return {response, data, unchanged};
+}
+
+// Shared guard for delayed retries after a visitor switches tabs.
+function dataPanelVisible(name) {
+  const panels = {news:['news'], quotes:['markets','assets'], events:['horizon'], weekly:['weekly'], summary:['news']};
+  return (panels[name] || []).some(panel => !$('panel-' + panel).hidden);
+}
+
 async function requestData(name, path, render, timeout = 90000, replace = false) {
   if (state.requests[name] && !replace) return state.requests[name].promise;
   if (replace && state.requests[name]) state.requests[name].controller.abort();
@@ -105,11 +145,11 @@ async function requestData(name, path, render, timeout = 90000, replace = false)
   const timer = setTimeout(() => controller.abort(), timeout);
   const promise = (async () => {
     try {
-      let response, data;
+      let response, data, unchanged;
       do {
-        response = await fetch(path, { signal: controller.signal, cache: "no-store" });
-        data = await response.json();
+        ({response, data, unchanged} = await conditionalFeed(path, controller.signal));
         if (data.status !== 'pending') break;
+        if (document.hidden || !dataPanelVisible(name)) return;
         const notice = $(name + '-notice');
         if (notice) notice.textContent = data.note || 'Loading latest data…';
         await new Promise((resolve, reject) => {
@@ -119,15 +159,19 @@ async function requestData(name, path, render, timeout = 90000, replace = false)
           if (controller.signal.aborted) stop();
         });
       } while (!controller.signal.aborted);
-      if (!response.ok && !(response.status === 503 && data.status === "unavailable")) {
+      if (!response.ok && response.status !== 304 && !(response.status === 503 && data.status === "unavailable")) {
         throw new Error("Request failed");
       }
       if (sequence !== state.sequences[name]) return;
       state.lastPoll[name] = Date.now();
       state.failures[name] = false;
       render(data);
+      if (unchanged && name === 'news') {
+        const notice = $('news-notice');
+        notice.textContent += (notice.textContent ? ' ' : '') + 'You’re up to date with saved headlines.';
+      }
       if (data.refreshing && ['quotes','events','weekly','summary'].includes(name)) {
-        setTimeout(() => { if (sequence === state.sequences[name] && !document.hidden) requestData(name, path, render, timeout); }, 3000);
+        setTimeout(() => { if (sequence === state.sequences[name] && !document.hidden && dataPanelVisible(name)) requestData(name, path, render, timeout); }, 3000);
       }
     } catch (error) {
       if (sequence !== state.sequences[name]) return;
@@ -179,8 +223,41 @@ function showFailure(name) {
   if (name === "summary" && $("summary-text")) $("summary-text").textContent = "The daily summary is unavailable.";
 }
 
+// Small browser snapshots paint returning visits before any network response.
+function savePanelPreview(name, data) {
+  if (siteConfig.saved_news === false || data.browser_cached || data.status === 'pending' ||
+      data.status === 'unavailable' || !data.updated_at) return;
+  try {
+    const raw = JSON.stringify({saved_at:Date.now(), data});
+    if (raw.length <= 1000000) localStorage.setItem('news69:panel:v1:' + name, raw);
+  } catch { /* Storage is optional. */ }
+}
+function restorePanelPreviews() {
+  if (siteConfig.saved_news === false) return;
+  const panels = [
+    ['quotes', 'quotes', 6 * 3600000, renderQuotes],
+    ['events', 'events', 86400000, renderEvents],
+    ['weekly', 'markets', 7 * 86400000, renderWeekly]
+  ];
+  for (const [name, list, maxAge, render] of panels) {
+    try {
+      const raw = localStorage.getItem('news69:panel:v1:' + name);
+      if (!raw || raw.length > 1000000) continue;
+      const saved = JSON.parse(raw);
+      const age = Date.now() - saved.saved_at;
+      if (!Number.isFinite(age) || age < 0 || age > maxAge ||
+          !Array.isArray(saved.data?.[list])) continue;
+      const data = {...saved.data, browser_cached:true, stale:true, refreshing:false};
+      if (name === 'quotes') data.quotes = data.quotes.map(q => ({...q, stale:true}));
+      render(data);
+      const notice = $(name + '-notice');
+      if (notice) notice.textContent = 'Showing saved data · checking for updates…';
+    } catch { /* Ignore invalid or unavailable browser storage. */ }
+  }
+}
 function renderQuotes(data) {
   state.quotes = data;
+  savePanelPreview('quotes', data);
   $("indices").replaceChildren(); $("assets").replaceChildren();
   for (const quote of data.quotes || []) {
     if (quote.kind === "index") {
@@ -321,9 +398,43 @@ function summaryProvenance(kind) {
     kind === 'article_extract' ? 'Brief extracted from original article' :
     kind === 'article_metadata' ? 'Publisher summary · article description' : 'Publisher summary';
 }
+function rssStoryImage(item) {
+  if (siteConfig.rss_images_enabled === false) return null;
+  if (typeof item.image_url !== 'string' || item.image_url.length > 2048) return null;
+  let url;
+  try { url = new URL(item.image_url); } catch { return null; }
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+      !host.includes('.') || /^[0-9.]+$/.test(host) || host.includes(':') ||
+      /(?:^|\.)(?:localhost|local|internal|lan|test|invalid)$/.test(host)) return null;
+  const anchor = link(item.url, '', 'story-image-link');
+  if (anchor.tagName !== 'A') return null;
+  anchor.setAttribute('aria-label', 'Read ' + item.headline);
+  const image = document.createElement('img');
+  image.className = 'story-image';
+  image.alt = '';
+  image.width = 160;
+  image.height = 104;
+  image.loading = 'lazy';
+  image.decoding = 'async';
+  image.fetchPriority = 'low';
+  image.referrerPolicy = 'no-referrer';
+  image.addEventListener('error', () => {
+    anchor.closest('.news-card')?.classList.remove('has-story-image');
+    anchor.remove();
+  }, {once:true});
+  image.src = url.href;
+  anchor.append(image);
+  return anchor;
+}
+
 function storyCard(item, historical = false) {
     const card = element("article", "news-card");
     card.dataset.articleId = item.id;
+    if (!historical) {
+      const image = rssStoryImage(item);
+      if (image) { card.classList.add('has-story-image'); card.append(image); }
+    }
     articleItems.set(item.id, item);
     const meta = element("div", "news-meta");
     const tagClass = ["US", "Europe", "Asia", "India", "Macro"].includes(item.region) ? item.region.toLowerCase() : "macro";
@@ -334,6 +445,7 @@ function storyCard(item, historical = false) {
     const time = element("time", "story-time", historical ? formatTime(stamp, "Asia/Kolkata", true) : (updated ? 'Updated ' : '') + relativeTime(stamp));
     if (stamp) { time.dateTime = stamp; time.title = (updated ? 'Publisher updated: ' : '') + formatTime(stamp, "Asia/Kolkata", true); }
     meta.append(time);
+    for (const sector of (item.sectors || []).slice(0, 2)) meta.append(element('span', 'story-sector', sector));
     const title = element("h3");
     title.append(link(item.url, item.headline));
     const text = genuineSummary(item) ? item.summary : "Reading original article for a short brief…";
@@ -348,7 +460,7 @@ function storyCard(item, historical = false) {
 
 const NEWS_BROWSER_CACHE = 'news69:last-news:v1';
 function saveNewsPreview(data) {
-  if (siteConfig.saved_news === false || state.source !== 'all' || state.region !== 'All' || state.query || !data.items?.length || data.browser_cached) return;
+  if (siteConfig.saved_news === false || state.source !== 'all' || state.region !== 'All' || state.sector !== 'All' || state.query || !data.items?.length || data.browser_cached) return;
   try { localStorage.setItem(NEWS_BROWSER_CACHE, JSON.stringify({saved_at:Date.now(), data:{...data, refreshing:false}})); } catch { /* Optional bounded browser cache. */ }
 }
 function restoreNewsPreview() {
@@ -367,8 +479,13 @@ function restoreNewsPreview() {
 let historyView = false;
 let newsProgressTimer;
 function renderNews(data) {
+  document.dispatchEvent(new CustomEvent('news69:snapshot', {detail: {
+    data, scope: JSON.stringify([state.region, state.sector, state.source, state.query]),
+    active: !historyView && !$('panel-news').hidden
+  }}));
+  if (!data.browser_cached && typeof data.photos_enabled === 'boolean') siteConfig.rss_images_enabled = data.photos_enabled;
   clearTimeout(newsProgressTimer);
-  if (data.refreshing) newsProgressTimer = setTimeout(() => refreshNews(), 1500);
+  if (data.refreshing) newsProgressTimer = setTimeout(() => { if (!document.hidden && dataPanelVisible('news')) refreshNews(); }, 1500);
   state.news = data;
   $('refresh-news').disabled = Boolean(data.refreshing);
   $('refresh-news').textContent = data.refreshing ? 'Refreshing feeds…' : '↻ Reload saved news';
@@ -388,9 +505,9 @@ function updateSourceSelection() {
   }
   const selected = $('source-' + state.source);
   if (!historyView) $('source-news-panel').setAttribute('aria-labelledby', selected.id);
-  $('selected-news-source').textContent = selected.dataset.name + ' · ' + (state.region === 'All' ? 'All regions' : state.region);
+  $('selected-news-source').textContent = selected.dataset.name + ' · ' + (state.region === 'All' ? 'All regions' : state.region) + (state.sector === 'All' ? '' : ' · ' + state.sector);
   $('search').placeholder = 'Search ' + selected.dataset.name.toLowerCase() + '…';
-  $('clear-news-filters').hidden = state.region === 'All' && !state.query;
+  $('clear-news-filters').hidden = state.region === 'All' && state.sector === 'All' && !state.query;
 }
 function sourceStoryTime(value) {
   const time = typeof value === 'string' && value ? Date.parse(value) : NaN;
@@ -430,7 +547,7 @@ function orderSourceTabs(data) {
     const badge = button.querySelector('.source-tab-newest');
     if (badge) badge.hidden = button !== newest;
   }
-  const note = 'Publisher tabs · latest story update first' + (newest ? ' · Latest: ' + newest.dataset.name : '');
+  const note = 'Sources · latest story update first' + (newest ? ' · Latest: ' + newest.dataset.name : '');
   if ($('source-order-note').textContent !== note) $('source-order-note').textContent = note;
 }
 function renderSourceTabs(data) {
@@ -467,7 +584,8 @@ $('news-source-tabs').addEventListener('keydown', event => {
   if (next !== null) { event.preventDefault(); selectNewsSource(tabs[next].dataset.history ? 'history' : tabs[next].dataset.source, true); }
 });
 $('clear-news-filters').addEventListener('click', () => {
-  clearTimeout(state.searchTimer); state.region = 'All'; state.query = ''; $('search').value = '';
+  clearTimeout(state.searchTimer); state.region = 'All'; state.sector = 'All'; state.query = '';
+  for (const button of $('sector-filters').querySelectorAll('[data-sector]')) { const active = button.dataset.sector === 'All'; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); } $('search').value = '';
   for (const button of $('region-filters').querySelectorAll('[data-region]')) { const active = button.dataset.region === 'All'; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); }
   applyFilters();
 });
@@ -482,7 +600,7 @@ function drawNews() {
     } else if (state.source !== 'all' && (data.sources || []).some(s => s.id === state.source && s.status === 'unavailable')) {
       empty($('news-list'), 'This source is temporarily unavailable', 'Other sources are still available. Choose All sources or try again later.', () => selectNewsSource('all'));
     } else empty($("news-list"), data.status === "unavailable" ? "News sources unavailable" : "No matching headlines",
-      data.status === "unavailable" ? "The dashboard will retry automatically." : "Try another region or a broader search.");
+      data.status === "unavailable" ? "The dashboard will retry automatically." : "Try another sector, region or a broader search.");
   }
   const items = data.items || [];
   const pages = Math.max(1, Math.ceil(items.length / NEWS_PAGE_SIZE));
@@ -494,13 +612,16 @@ function drawNews() {
   $('news-previous').disabled = state.newsPage === 1;
   $('news-next').disabled = state.newsPage === pages;
   $('news-page-label').textContent = 'Page ' + state.newsPage + ' of ' + pages + ' · 7 stories per page';
+  globalThis.News69Pagination?.render('news-page-numbers', state.newsPage, pages, page => {
+    state.newsPage = page; drawNews(); $('news-count').scrollIntoView({block:'start'});
+  });
   $('news-count').textContent = items.length ? 'Showing ' + ((state.newsPage - 1) * NEWS_PAGE_SIZE + 1) + '–' + Math.min(state.newsPage * NEWS_PAGE_SIZE, items.length) + ' of ' + items.length + ' stories' : '0 stories';
   $("announcement").textContent = (data.total || 0) + " matching headlines.";
   if (!data.browser_cached) watchArticleSummaries();
 }
 
 function renderEvents(data) {
-  state.events = data; drawEvents(); renderSources();
+  state.events = data; savePanelPreview('events', data); drawEvents(); renderSources();
   const bad = (data.sources || []).filter(s => s.status !== "ok");
   $("events-notice").textContent = bad.length ? "Some sources are unavailable. Saved dates and estimates are labelled below." : "";
 }
@@ -564,25 +685,26 @@ function updateConnection() {
 }
 function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuotes); }
 function refreshNews(replace = false) {
-  const query = new URLSearchParams({ region: state.region, source: state.source, q: state.query, limit: "200", ...(replace ? { refresh: "1" } : {}) });
+  const query = new URLSearchParams({ region: state.region, sector: state.sector, source: state.source, q: state.query, limit: "200" });
   return requestData("news", "/api/news?" + query.toString(), renderNews, 90000, replace);
 }
 function refreshEvents() { return requestData("events", "/api/events", renderEvents); }
 async function refreshAll(forceNews = false) {
   if (!navigator.onLine) { updateConnection(); return; }
   $("refresh").disabled = true;
-  await Promise.allSettled([refreshNews(forceNews === true), ...((!$('panel-markets').hidden || !$('panel-assets').hidden) ? [refreshQuotes()] : []), ...(!$('panel-horizon').hidden ? [refreshEvents()] : []), ...(!$('panel-weekly').hidden ? [refreshWeekly()] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
+  await Promise.allSettled([...(!$('panel-news').hidden ? [historyView ? loadHistory(historyPage) : refreshNews(forceNews === true)] : []), ...((!$('panel-markets').hidden || !$('panel-assets').hidden) ? [refreshQuotes()] : []), ...(!$('panel-horizon').hidden ? [refreshEvents()] : []), ...(!$('panel-weekly').hidden ? [refreshWeekly()] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
   $("refresh").disabled = false;
-  if ($("summary-panel")) requestData("summary", "/api/summary", renderSummary);
+  if (!$("panel-news").hidden && $("summary-panel")) requestData("summary", "/api/summary", renderSummary);
 }
 function applyFilters() {
+  document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   if (historyView) leaveNewsHistory();
   clearTimeout(newsProgressTimer);
   updateSourceSelection();
-  state.newsPage = 1; state.news = null;
+  state.newsPage = 1;
   $('news-pagination').hidden = true;
   $("news-count").textContent = "Searching";
-  loading($("news-list"), 3, "news");
+  if (!state.news) loading($("news-list"), 3, "news");
   refreshNews(true);
 }
 function applyTheme(theme) {
@@ -603,9 +725,19 @@ $("region-filters").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-region]");
   if (!button) return;
   state.region = button.dataset.region;
-  document.querySelectorAll(".chip").forEach(n => {
+  $('region-filters').querySelectorAll('[data-region]').forEach(n => {
     n.classList.toggle("active", n === button); n.setAttribute("aria-pressed", String(n === button));
   });
+  applyFilters();
+});
+$('sector-filters').addEventListener('click', event => {
+  const button = event.target.closest('button[data-sector]');
+  if (!button || state.sector === button.dataset.sector) return;
+  state.sector = button.dataset.sector;
+  for (const chip of $('sector-filters').querySelectorAll('[data-sector]')) {
+    const active = chip === button;
+    chip.classList.toggle('active', active); chip.setAttribute('aria-pressed', String(active));
+  }
   applyFilters();
 });
 $("search").addEventListener("input", (event) => {
@@ -633,7 +765,7 @@ document.addEventListener("keydown", event => {
 });
 window.addEventListener("online", refreshAll);
 window.addEventListener("offline", updateConnection);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { poll(); if (!$('panel-telegram').hidden) refreshTelegram(false); } });
 let newsVersionPending = false;
 async function checkNewsVersion() {
   if (document.hidden || !navigator.onLine || $('panel-news').hidden || historyView ||
@@ -645,25 +777,101 @@ async function checkNewsVersion() {
     const response = await fetch('/api/news/version', {signal: controller.signal, cache:'no-store'});
     if (!response.ok) return;
     const data = await response.json();
+    document.dispatchEvent(new CustomEvent('news69:alerts-policy', {detail:data.news_alerts_enabled === true}));
+    if (typeof data.tab_themes_enabled === 'boolean') document.dispatchEvent(new CustomEvent('news69:tab-themes', {detail:data.tab_themes_enabled}));
+    const photosChanged = typeof data.photos_enabled === 'boolean' && data.photos_enabled !== (siteConfig.rss_images_enabled !== false);
+    if (typeof data.photos_enabled === 'boolean') siteConfig.rss_images_enabled = data.photos_enabled;
+    if (photosChanged && state.news) drawNews();
     if (data.schedule) {
       newsSchedule = data.schedule;
       newsServerOffset = Date.parse(data.schedule.server_time) - Date.now();
       updateRefreshCountdown();
     }
     if (!document.hidden && !historyView && !$('panel-news').hidden &&
-        data.version && data.version !== state.news?.cache?.updated_at) await refreshNews();
+        ((data.version && data.version !== state.news?.cache?.updated_at) || photosChanged)) await refreshNews();
   } catch { /* Keep the normal refresh timer and existing headlines on failure. */ }
   finally { clearTimeout(timer); newsVersionPending = false; }
+}
+
+async function checkMarketDataVersion() {
+  const marketsOpen = !$('panel-markets').hidden || !$('panel-assets').hidden;
+  const eventsOpen = !$('panel-horizon').hidden;
+  if (document.hidden || !navigator.onLine || (!marketsOpen && !eventsOpen) || marketVersionPending) return;
+  marketVersionPending = true;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch('/api/market-data/version', {signal: controller.signal, cache:'no-store'});
+    if (!response.ok) return;
+    const data = await response.json();
+    if (typeof data.tab_themes_enabled === 'boolean') document.dispatchEvent(new CustomEvent('news69:tab-themes', {detail:data.tab_themes_enabled}));
+    marketDataMeta = data;
+    marketServerOffset = Date.parse(data.server_time) - Date.now();
+    for (const scope of ['quotes', 'events']) {
+      const sectionOpen = scope === 'quotes' ? marketsOpen : eventsOpen;
+      if (!sectionOpen || !data[scope]) continue;
+      const currentVersion = data[scope].version;
+      const renderedVersion = scope === 'quotes' ? state.quotes?.cache?.updated_at : state.events?.cache?.updated_at;
+      const previousVersion = marketDataSeen[scope];
+      if (previousVersion === null) marketDataSeen[scope] = renderedVersion || currentVersion || null;
+      else if (currentVersion && currentVersion !== previousVersion) {
+        marketDataSeen[scope] = currentVersion;
+        if (renderedVersion !== currentVersion) {
+          if (scope === 'quotes') refreshQuotes();
+          else refreshEvents();
+        }
+      }
+    }
+    updateRefreshCountdown();
+  } catch { /* Keep the existing saved market and calendar values on polling errors. */ }
+  finally { clearTimeout(timer); marketVersionPending = false; }
+}
+
+function marketScheduleCountdown(scope) {
+  const section = marketDataMeta?.[scope];
+  if (!section?.schedule) return;
+  const schedule = section.schedule;
+  const interval = Number(schedule.interval_seconds || (scope === 'quotes' ? 60 : 21600)) * 1000;
+  const now = Date.now() + marketServerOffset;
+  const nextBoundary = Date.parse(schedule.next_scheduled_at);
+  if (!Number.isFinite(nextBoundary)) return;
+  const currentBoundary = nextBoundary - interval;
+  const refreshAt = now <= currentBoundary + 30000 ? currentBoundary + 30000 : nextBoundary + 30000;
+  const boundaryKey = String(refreshAt - 30000);
+  const seconds = Math.max(0, Math.ceil((refreshAt - now) / 1000));
+  const label = $('refresh-countdown');
+  const scopeName = scope === 'quotes'
+    ? (document.querySelector('.dashboard-tabs [aria-selected="true"]')?.id === 'tab-assets' ? 'Across asset classes' : 'Markets & indices')
+    : 'Events';
+  const last = schedule.last_success_at
+    ? new Intl.DateTimeFormat('en-IN', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', day:'numeric', month:'short'}).format(new Date(schedule.last_success_at)) + ' IST'
+    : 'waiting for first scheduled refresh';
+  if (schedule.status === 'running') label.textContent = scopeName + ' · Scheduled refresh running · last saved ' + last;
+  else if (!navigator.onLine) label.textContent = scopeName + ' · Offline · showing saved data';
+  else if (seconds === 0) label.textContent = scopeName + ' · Reloading saved data…';
+  else {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const remaining = hours ? hours + 'h ' + String(minutes).padStart(2, '0') + 'm'
+      : String(minutes).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+    label.textContent = scopeName + ' · Next update in ' + remaining + ' · Last updated ' + last;
+  }
+  if (now >= refreshAt && marketReloadedBoundaries[scope] !== boundaryKey &&
+      !document.hidden && navigator.onLine) {
+    marketReloadedBoundaries[scope] = boundaryKey;
+    if (scope === 'quotes') refreshQuotes();
+    else refreshEvents();
+    checkMarketDataVersion();
+  }
 }
 
 function poll() {
   if (document.hidden || !navigator.onLine) return;
   checkNewsVersion();
-  if ((!$('panel-markets').hidden || !$('panel-assets').hidden) && Date.now() - (state.lastPoll.quotes || 0) >= QUOTE_INTERVAL) refreshQuotes();
-  if (Date.now() - (state.lastPoll.news || 0) >= NEWS_INTERVAL) refreshNews();
-  if (!$('panel-horizon').hidden && Date.now() - (state.lastPoll.events || 0) >= 3600000) refreshEvents();
+  if (!$('panel-markets').hidden || !$('panel-assets').hidden || !$('panel-horizon').hidden) checkMarketDataVersion();
+  if (!$('panel-news').hidden && Date.now() - (state.lastPoll.news || 0) >= NEWS_INTERVAL) refreshNews();
   if (!$('panel-weekly').hidden && Date.now() - (state.lastPoll.weekly || 0) >= 3600000) refreshWeekly();
-  if ($("summary-panel") && Date.now() - (state.lastPoll.summary || 0) >= 3600000) {
+  if (!$('panel-news').hidden && $("summary-panel") && Date.now() - (state.lastPoll.summary || 0) >= 3600000) {
     requestData("summary", "/api/summary", renderSummary);
   }
 }
@@ -684,23 +892,16 @@ setInterval(setClock, 1000);
 loading($("indices"), 10, "quote"); loading($("assets"), 3, "news");
 loading($("news-list"), 5, "news"); loading($("events"), 3, "news");
 restoreNewsPreview();
-fetch('/api/site', {cache:'no-store'}).then(response=>response.ok?response.json():null).then(data=>{
-  if(!data?.settings)return;
-  siteConfig={...siteConfig,...data.settings};
-  NEWS_INTERVAL=Number(siteConfig.news_seconds||300)*1000;
-  QUOTE_INTERVAL=Number(siteConfig.quotes_seconds||60)*1000;
-  TELEGRAM_INTERVAL=Number(siteConfig.telegram_seconds||10)*1000;
-  const savedTheme=(()=>{try{return localStorage.getItem('k69-news-theme');}catch{return null;}})();
-  if(!savedTheme&&['dark','light','system'].includes(siteConfig.theme))applyTheme(siteConfig.theme);
-  if(data.policies)window.news69Policies=data.policies;
-  if(data.ai_available)document.body.dataset.articleAi=String(siteConfig.ai_summary!==false);
-}).catch(()=>{}).finally(()=>refreshAll());
+restorePanelPreviews();
+refreshAll();
+// Inactive panels load only when selected.
 setInterval(poll, 10000);
 setInterval(() => { setToday(); if (state.news) drawNews(); }, 60000);
 
 // Accessible section tabs with arrow-key navigation.
 const dashboardTabs = Array.from(document.querySelectorAll('.dashboard-tabs [role="tab"]'));
 function activateTab(button) {
+  if (button.id !== 'tab-news') document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   for (const tab of dashboardTabs) {
     const selected = tab === button;
     tab.setAttribute('aria-selected', String(selected));
@@ -708,8 +909,9 @@ function activateTab(button) {
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   }
   watchArticleSummaries();
-  if (button.id === 'tab-telegram') refreshTelegram(true);
+  if (button.id === 'tab-telegram' && (!telegramVersion || Date.now() - telegramLastPoll >= TELEGRAM_INTERVAL)) refreshTelegram(false);
   if (button.id === 'tab-news') checkNewsVersion();
+  if (['tab-markets','tab-assets','tab-horizon'].includes(button.id)) checkMarketDataVersion();
   if (['tab-markets','tab-assets'].includes(button.id) && (!state.quotes || Date.now() - (state.lastPoll.quotes || 0) >= QUOTE_INTERVAL)) refreshQuotes();
   if (button.id === 'tab-horizon' && (!state.events || Date.now() - (state.lastPoll.events || 0) >= 3600000)) refreshEvents();
   if (button.id === 'tab-weekly' && (!state.weekly || Date.now() - (state.lastPoll.weekly || 0) >= 3600000)) refreshWeekly();
@@ -767,6 +969,7 @@ for (const [id,step] of [['weekly-previous',-1],['weekly-next',1]]) $(id).addEve
 });
 function renderWeekly(data) {
   state.weekly = data;
+  savePanelPreview('weekly', data);
   $("weekly-period").textContent = data.period_start + " – " + data.period_end + " · Previous completed week · Updated " + formatTime(data.updated_at, "Asia/Kolkata", true);
   $("weekly-notice").textContent = data.status !== "ok" ? "Some weekly sources are unavailable. Missing prices and retained data are labelled." : "";
   $("weekly-markets").replaceChildren(); $("weekly-markets").setAttribute("aria-busy", "false");
@@ -796,34 +999,94 @@ $("refresh-weekly").addEventListener("click", async () => {
 let telegramPending = false;
 let telegramLastPoll = 0;
 let telegramItems = [], telegramPage = 1, telegramNote = '';
-function renderTelegramPosts() {
-    telegramItems = telegramItems.filter(post => !post.expires_at || Date.parse(post.expires_at) > Date.now());
-    const pages = Math.max(1,Math.ceil(telegramItems.length/10));
-    telegramPage = Math.min(pages,Math.max(1,telegramPage));
-    const cards = telegramItems.slice((telegramPage-1)*10,telegramPage*10).map(post => {
-      const card = element('article', 'news-card telegram-card');
-      const meta = element('div', 'news-meta');
-      meta.append(element('span', 'tag', '@' + (post.channel || 'news69k')));
-      const time = element('time', 'story-time', formatTime(post.published_at, 'Asia/Kolkata', true));
-      if (post.published_at) time.dateTime = post.published_at;
-      meta.append(time);
-      if (post.expires_at) {
-        card.dataset.expiresAt = post.expires_at;
-        meta.append(element('span', 'status-label', 'Auto-delete: ' + formatTime(post.expires_at, 'Asia/Kolkata', true)));
-      }
-      card.append(meta, element('p', 'telegram-text', post.text || 'Media post — view on Telegram.'));
-      return card;
-    });
-    $('telegram-posts').replaceChildren(...cards);
-    $('telegram-notice').textContent = telegramNote || (!telegramItems.length ? 'No active posts. Posts follow the owner’s auto-delete settings.' : telegramItems.length + ' active posts · 10 per page.');
-    $('telegram-pagination').hidden = pages <= 1;
-    $('telegram-previous').disabled = telegramPage <= 1;
-    $('telegram-next').disabled = telegramPage >= pages;
-    $('telegram-page-label').textContent = 'Page '+telegramPage+' of '+pages+' · 10 posts per page';
+let telegramTotal = null, telegramVersion = null;
+// Keep expanded posts open across automatic refreshes without retaining deleted copies.
+const telegramExpanded = new Set();
+function telegramPostTime(value) {
+  const date = new Date(value);
+  return value && Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat('en-IN', {timeZone:'Asia/Kolkata', day:'numeric',
+        month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit'}).format(date) + ' IST'
+    : 'Time unavailable';
 }
-$('telegram-previous').addEventListener('click',()=>{telegramPage--;renderTelegramPosts();});
-$('telegram-next').addEventListener('click',()=>{telegramPage++;renderTelegramPosts();});
-async function refreshTelegram(force = false) {
+function telegramPostText(text) {
+  const body = element('p', 'telegram-text');
+  // Only validated HTTP(S) links become anchors. All publisher text stays text.
+  const urls = /https?:\/\/[^\s<>"']+/g;
+  let previous = 0;
+  for (const match of text.matchAll(urls)) {
+    const url = match[0].replace(/[.,!?;:)]+$/, '');
+    body.append(document.createTextNode(text.slice(previous, match.index)));
+    body.append(link(url, url, 'telegram-inline-link'));
+    previous = match.index + url.length;
+  }
+  body.append(document.createTextNode(text.slice(previous)));
+  return body;
+}
+function renderTelegramPosts() {
+  telegramItems = telegramItems.filter(post => !post.expires_at || Date.parse(post.expires_at) > Date.now());
+  const activeIds = new Set(telegramItems.map(post => String(post.id)));
+  for (const id of telegramExpanded) if (!activeIds.has(id)) telegramExpanded.delete(id);
+  const pages = Math.max(1,Math.ceil((telegramTotal ?? telegramItems.length)/10));
+  telegramPage = Math.min(pages,Math.max(1,telegramPage));
+  const cards = (telegramTotal === null ? telegramItems.slice((telegramPage-1)*10,telegramPage*10) : telegramItems).map(post => {
+    const card = element('article', 'news-card telegram-card');
+    const channel = post.channel || 'news69k';
+    const id = String(post.id);
+    const text = String(post.text || '');
+    const meta = element('div', 'news-meta telegram-post-header');
+    const identity = element('div', 'telegram-identity');
+    identity.append(link('https://t.me/' + channel, '@' + channel, 'telegram-channel'));
+    const posted = element('time', 'story-time', 'Posted ' + telegramPostTime(post.published_at));
+    if (post.published_at) posted.dateTime = post.published_at;
+    identity.append(posted);
+    meta.append(identity);
+    card.append(meta);
+    if (post.expires_at) card.dataset.expiresAt = post.expires_at;
+    if (text) {
+      const body = telegramPostText(text);
+      body.id = 'telegram-text-' + id.replace(/[^a-zA-Z0-9_-]/g, '-');
+      card.append(body);
+      if (text.length > 700) {
+        const toggle = element('button', 'refresh-button telegram-read-more');
+        toggle.type = 'button';
+        toggle.setAttribute('aria-controls', body.id);
+        const update = () => {
+          const expanded = telegramExpanded.has(id);
+          body.replaceChildren(...telegramPostText(expanded ? text : text.slice(0,700) + '…').childNodes);
+          toggle.textContent = expanded ? 'Show less' : 'Read more';
+          toggle.setAttribute('aria-expanded', String(expanded));
+        };
+        toggle.addEventListener('click', () => {
+          if (telegramExpanded.has(id)) telegramExpanded.delete(id);
+          else telegramExpanded.add(id);
+          update();
+        });
+        update(); card.append(toggle);
+      }
+    } else if (!post.has_media) card.append(element('p', 'telegram-text', 'This post has no text.'));
+    if (post.has_media) {
+      const attachment = element('div', 'telegram-attachment');
+      attachment.append(link(post.url, 'View attachment on Telegram ↗', 'telegram-inline-link'));
+      card.append(attachment);
+    }
+    return card;
+  });
+  $('telegram-posts').replaceChildren(...cards);
+  $('telegram-notice').textContent = telegramNote || (!telegramItems.length ? 'No active posts.' : '');
+  $('telegram-pagination').hidden = !(telegramTotal ?? telegramItems.length);
+  $('telegram-previous').disabled = telegramPage <= 1;
+  $('telegram-next').disabled = telegramPage >= pages;
+  $('telegram-page-label').textContent = 'Page '+telegramPage+' of '+pages+' · 10 posts per page';
+  globalThis.News69Pagination?.render('telegram-page-numbers', telegramPage, pages, page => {
+    if (telegramTotal === null) { telegramPage = page; renderTelegramPosts(); }
+    else refreshTelegram(true, page);
+    $('telegram-posts').scrollIntoView({block:'start'});
+  });
+}
+$('telegram-previous').addEventListener('click',()=>{if (telegramTotal === null) {telegramPage--;renderTelegramPosts();} else refreshTelegram(true, telegramPage-1);});
+$('telegram-next').addEventListener('click',()=>{if (telegramTotal === null) {telegramPage++;renderTelegramPosts();} else refreshTelegram(true, telegramPage+1);});
+async function refreshTelegram(force = false, page = telegramPage) {
   if (telegramPending) return;
   telegramPending = true;
   updateTelegramCountdown();
@@ -835,9 +1098,18 @@ async function refreshTelegram(force = false) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
-    const response = await fetch('/api/telegram' + (force ? '?refresh=1' : ''), {signal: controller.signal, cache:'no-store'});
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.note || 'Telegram feed unavailable');
+    if (!force && telegramVersion) {
+      const check = await fetch('/api/telegram/version', {signal:controller.signal, cache:'no-store'});
+      const meta = await check.json();
+      if (!check.ok || meta.status === 'unavailable') throw new Error('Telegram verification failed');
+      if (!meta.refreshing && meta.version === telegramVersion) {
+        $('telegram-notice').textContent = telegramNote;
+        $('telegram-updated').textContent = 'Last checked: ' + telegramPostTime(meta.updated_at) + ' · No new changes';
+        return;
+      }
+    }
+    const {response, data} = await conditionalFeed('/api/telegram?page=' + page, controller.signal);
+    if (!response.ok && response.status !== 304) throw new Error(data.note || 'Telegram feed unavailable');
     if (!Array.isArray(data.items)) throw new Error('Invalid response');
     if (typeof data.channel === 'string' && /^[a-z][a-z0-9_]{4,31}$/.test(data.channel)) {
       const heading = $('telegram-channel-name'), join = $('telegram-channel-link'), description = $('telegram-channel-description');
@@ -846,12 +1118,15 @@ async function refreshTelegram(force = false) {
       if (description) description.textContent = 'New posts come from @' + data.channel + '. Retained copies show their original channel and follow the owner’s auto-delete settings.';
     }
     telegramItems = data.items;
+    telegramTotal = Number.isInteger(data.total) ? data.total : null;
+    telegramPage = data.page || page;
+    telegramVersion = data.refreshing ? null : data.version;
     telegramNote = data.note || '';
     renderTelegramPosts();
     $('telegram-updated').textContent = data.updated_at ? 'Last checked: ' + new Date(data.updated_at).toLocaleTimeString('en-IN', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', second:'2-digit'}) + ' IST' + ' · refreshes every ' + TELEGRAM_INTERVAL / 1000 + ' sec' : 'Waiting for channel posts';
   } catch {
     // Do not keep an unverified copy of a post the owner may have deleted.
-    telegramItems = []; renderTelegramPosts();
+    telegramItems = []; telegramTotal = 0; telegramVersion = null; renderTelegramPosts();
     $('telegram-updated').textContent = 'Latest posts could not be verified';
     $('telegram-notice').textContent = 'Refresh failed. Old posts are hidden because they may have been deleted. Please try Refresh posts again.';
   } finally {
@@ -919,8 +1194,18 @@ function updateRefreshCountdown() {
     const status = !navigator.onLine ? 'Offline · showing saved news'
       : newsSchedule.status === 'running' ? 'Updating news…'
       : newsSchedule.status === 'failed' ? 'Last scheduled update failed · showing saved news'
-      : (waiting ? 'Waiting for cron job to save new headlines · ' : '') + 'Next scheduled update: ' + stamp(next) + ' · ' + String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0') + ' remaining';
+      : (waiting ? 'Waiting for new headlines to be saved · ' : '') + 'Next scheduled update: ' + stamp(next) + ' · ' + String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0') + ' remaining';
     label.textContent = 'Last updated: ' + last + ' · ' + status;
+    return;
+  }
+  if (selected?.id === 'tab-markets' || selected?.id === 'tab-assets') {
+    if (!marketDataMeta) { label.textContent = 'Checking scheduled market data updates…'; return; }
+    marketScheduleCountdown('quotes');
+    return;
+  }
+  if (selected?.id === 'tab-horizon') {
+    if (!marketDataMeta) { label.textContent = 'Checking scheduled events update…'; return; }
+    marketScheduleCountdown('events');
     return;
   }
   const schedules = {
@@ -964,7 +1249,9 @@ function istDay(offset=0) {
   const value=new Date(day+'T12:00:00Z');value.setUTCDate(value.getUTCDate()+offset);return value.toISOString().slice(0,10);
 }
 function showNewsHistory() {
+  document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   historyView=true;
+  $('sector-filters').hidden=true;
   for(const tab of $('news-source-tabs').querySelectorAll('[role=tab]')) {const active=tab.id==='source-history';tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;}
   $('current-news-controls').hidden=false;$('current-news-controls').querySelector('.search-box').hidden=true;
   for(const button of $('region-filters').querySelectorAll('[data-region]')){button.classList.remove('active');button.setAttribute('aria-pressed','false');}
@@ -974,6 +1261,7 @@ function showNewsHistory() {
   loadHistory();
 }
 function leaveNewsHistory() {
+  $('sector-filters').hidden=false;
   historyView=false;$('source-history').setAttribute('aria-pressed','false');$('source-history').classList.remove('active');
   $('current-news-controls').querySelector('.search-box').hidden=false;
   for(const button of $('region-filters').querySelectorAll('[data-region]')){const active=button.dataset.region===state.region;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}
@@ -985,12 +1273,18 @@ function historyRange(range) {
   $('history-to').value=range==='week'?'':istDay(range==='today'?0:-1);
   for(const button of document.querySelectorAll('[data-history-range]')) {const active=button.dataset.historyRange===range;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}
 }
+function renderHistoryPageNumbers(disabled=false) {
+  globalThis.News69Pagination?.render('history-page-numbers', historyPage,
+    Math.max(1,Math.ceil(historyTotal/NEWS_PAGE_SIZE)), async page => {
+      await loadHistory(page,true); $('history-count').scrollIntoView({block:'start'});
+    }, disabled);
+}
 async function loadHistory(targetPage=1, keepSnapshot=false) {
   if(targetPage!==1&&historyBusy)return;
   const page=Math.max(1,Number(targetPage)||1);
   if(!keepSnapshot)historySnapshot='';
   historyController?.abort();
-  const serial=++historySerial;historyBusy=true;historyController=new AbortController();const controller=historyController;
+  const serial=++historySerial;historyBusy=true;renderHistoryPageNumbers(true);historyController=new AbortController();const controller=historyController;
   const timer=setTimeout(()=>controller.abort(),30000);
   $('refresh-history').disabled=true;$('history-previous').disabled=true;$('history-next').disabled=true;$('history-list').setAttribute('aria-busy','true');
   if(page===1){$('history-pagination').hidden=true;loading($('history-list'),3,'news');}
@@ -1016,7 +1310,7 @@ async function loadHistory(targetPage=1, keepSnapshot=false) {
     if(serial!==historySerial)return;
     $('history-notice').textContent=error.name==='AbortError'?'History check timed out. Please retry.':'Could not load history. Please retry or adjust your filters.';
     if(page===1)empty($('history-list'),'History temporarily unavailable','Latest News remains available.',()=>loadHistory());
-  } finally {clearTimeout(timer);if(serial===historySerial){historyBusy=false;state.lastPoll.history=Date.now();$('refresh-history').disabled=false;$('history-previous').disabled=historyPage<=1;$('history-next').disabled=historyPage*NEWS_PAGE_SIZE>=historyTotal;$('history-list').setAttribute('aria-busy','false');}}
+  } finally {clearTimeout(timer);if(serial===historySerial){historyBusy=false;renderHistoryPageNumbers();state.lastPoll.history=Date.now();$('refresh-history').disabled=false;$('history-previous').disabled=historyPage<=1;$('history-next').disabled=historyPage*NEWS_PAGE_SIZE>=historyTotal;$('history-list').setAttribute('aria-busy','false');}}
 }
 for(const id of ['history-from','history-to']) {$(id).min=istDay(-7);$(id).max=istDay();$(id).addEventListener('change',()=>{historyRangeHighlight();loadHistory();});}
 function historyRangeHighlight(){for(const button of document.querySelectorAll('[data-history-range]')){button.classList.remove('active');button.setAttribute('aria-pressed','false');}}
@@ -1026,5 +1320,24 @@ $('history-search').addEventListener('input',()=>{clearTimeout(historySearchTime
 $('refresh-history').addEventListener('click',()=>loadHistory());for(const [id,step] of [['history-previous',-1],['history-next',1]])$(id).addEventListener('click',async()=>{await loadHistory(historyPage+step,true);$('history-count').scrollIntoView({block:'start'});});
 $('source-history').addEventListener('click',showNewsHistory);
 $('history-reset').addEventListener('click',()=>{clearTimeout(historySearchTimer);historyRange('week');$('history-source').value='all';$('history-region').value='All';$('history-search').value='';loadHistory();});
+
+
+
+
+
+
+
+// The saved stories are already rendered; viewing an alert needs no network call.
+document.addEventListener('news69:view-alert', () => {
+  if (historyView) leaveNewsHistory();
+  $('tab-news').click();
+  state.newsPage = 1;
+  drawNews();
+  $('news-title').setAttribute('tabindex', '-1');
+  $('news-title').focus({preventScroll:true});
+  $('news-title').scrollIntoView({block:'start', behavior:'auto'});
+});
+
+
 
 

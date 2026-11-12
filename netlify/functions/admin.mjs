@@ -1,4 +1,9 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { verifyPassword } from "./lib/password.mjs";
+import { mutateJSON } from "./lib/atomic.mjs";
+import { migrationStatus, queueMigration, queueLegacyDatabase, pullLegacy } from "./lib/migration.mjs";
+import { emailAdmin } from "./lib/email.mjs";
+import { publishingStatus, publishingAction } from "./lib/publishing.mjs";
 import defaultPolicies from "./lib/default-policies.json" with { type: "json" };
 import { DEFAULT_SETTINGS, defaultAdminState } from "./lib/feeds.mjs";
 import { fetchFeed, validatePublicUrl } from "./lib/feed-fetch.mjs";
@@ -7,6 +12,7 @@ import { adminTelegramState, saveTelegramState } from "./lib/telegram.mjs";
 import { readJSON, writeJSON, jsonResponse } from "./lib/store.mjs";
 import { triggerBackground } from "./lib/background.mjs";
 
+let passwordBusy = false;
 const cookieName = "__Host-news69_admin";
 const responseError = (message, status) => jsonResponse({ error: { message } }, status);
 const secret = () => process.env.NEWS69_ADMIN_BRIDGE_SECRET || "";
@@ -57,6 +63,7 @@ async function requireOwner(request) {
   if (!payload || typeof payload.sid !== "string" || !Number.isFinite(payload.exp) || payload.exp <= Date.now()) return null;
   const session = await readJSON(`admin:session:${digest(payload.sid)}`, null);
   if (!session || session.expires_at <= Date.now() || session.expires_at !== payload.exp) return null;
+  if (session.password_version && session.password_version !== digest(process.env.NEWS69_ADMIN_PASSWORD_HASH || "")) return null;
   return session;
 }
 async function requireCsrf(request) {
@@ -98,11 +105,77 @@ async function sourceTest(data) {
 }
 function errStatus(error) { return Number.isInteger(error?.status) ? error.status : 400; }
 
+
+export async function createOwnerSession(actor, passwordVersion = null) {
+  const sid = randomBytes(32).toString("base64url"), expiry = Date.now() + 1800000;
+  await writeJSON(`admin:session:${digest(sid)}`, { actor, csrf: randomBytes(32).toString("base64url"), expires_at: expiry, ...(passwordVersion ? {password_version:passwordVersion} : {}) });
+  const payload = b64url(JSON.stringify({ sid, exp: expiry }));
+  return jsonResponse({ ok: true, redirect: "/admin" }, 200, { "Set-Cookie": cookieHeader(`${payload}.${sign(payload)}`) });
+}
+
+export async function ownerPasswordSession(request) {
+  try {
+      if (!originMatches(request)) return responseError("Origin rejected", 403);
+      if (!process.env.NEWS69_ADMIN_PASSWORD_HASH || secret().length < 32) return responseError("Password sign-in is not configured", 503);
+      const rawCookie = (request.headers.get("cookie") || "").split(";").map(x => x.trim()).find(x => x.startsWith("__Host-news69_login="));
+      const prelogin = rawCookie ? signedPayload(rawCookie.slice("__Host-news69_login=".length)) : null;
+      if (!prelogin || prelogin.purpose !== "password-login" || prelogin.exp <= Date.now() || !safeEqual(prelogin.csrf, request.headers.get("x-csrf-token") || "")) return responseError("Refresh the sign-in page and try again", 403);
+      const body = await readBody(request, 2048);
+      if (passwordBusy) return responseError("Sign-in busy. Retry shortly", 429);
+      passwordBusy = true;
+      try {
+        const key = "admin:password-attempts";
+        const now = Date.now();
+        const allowed = await mutateJSON(key, [], attempts => {
+          const recent=attempts.filter(x=>Number.isFinite(x)&&x>now-900000);
+          attempts.splice(0,attempts.length,...recent);
+          if(attempts.length>=20||attempts.filter(x=>x>now-60000).length>=5)return false;
+          attempts.push(now);return true;
+        });
+        if(!allowed)return responseError("Too many attempts. Wait before trying again",429);
+        if (!await verifyPassword(process.env.NEWS69_ADMIN_PASSWORD_HASH, body.password)) return responseError("Incorrect password", 401);
+        const sid = randomBytes(32).toString("base64url");
+        const expiry = now + 1800000;
+        await writeJSON(`admin:session:${digest(sid)}`, { actor: "Website owner", csrf: randomBytes(32).toString("base64url"), expires_at: expiry, password_version: digest(process.env.NEWS69_ADMIN_PASSWORD_HASH) });
+        const payload = b64url(JSON.stringify({ sid, exp: expiry }));
+        return jsonResponse({ ok: true, redirect: "/admin" }, 200, { "Set-Cookie": cookieHeader(`${payload}.${sign(payload)}`) });
+      } finally { passwordBusy = false; }
+    
+  } catch (error) { if(error?.status)return responseError(error.message,errStatus(error)); console.error("Owner sign-in unavailable",error?.name||"Error"); return responseError("Sign-in is temporarily unavailable",503); }
+}
+
 export default async (request) => {
   const url = new URL(request.url);
   const pathname = url.pathname.replace(/^\/.netlify\/functions\/admin\/?/, "").replace(/^\/admin\/api\/?/, "");
   const method = request.method.toUpperCase();
   try {
+    if (pathname === "migration/status" && method === "GET") {
+      if (!await requireOwner(request)) return responseError("Sign in to continue", 401);
+      return jsonResponse(await migrationStatus());
+    }
+    if (method === "POST" && ["migration/import", "migration/check", "migration/database"].includes(pathname)) {
+      await requireCsrf(request);
+      return jsonResponse(pathname === "migration/check" ? await pullLegacy() : pathname === "migration/database" ? await queueLegacyDatabase(request) : await queueMigration(request, await readBody(request, 4500000)));
+    }
+    if (pathname === "publishing" && ["GET", "POST"].includes(method)) {
+      if (method === "GET") { if (!await requireOwner(request)) return responseError("Sign in to continue", 401); return jsonResponse(await publishingStatus()); }
+      await requireCsrf(request); return jsonResponse(await publishingAction(await readBody(request)));
+    }
+    if (pathname === "email" || pathname.startsWith("email/")) {
+      const allowed = method === "GET" ? ["email", "email/preview"] : method === "POST" ? ["email/settings", "email/check", "email/test"] : [];
+      if (!allowed.includes(pathname)) return responseError("Not found", 404);
+      if (method === "POST") await requireCsrf(request);
+      else if (!await requireOwner(request)) return responseError("Sign in to continue", 401);
+      return await emailAdmin(request, pathname, method === "POST" ? await readBody(request) : {});
+    }
+    if (method === "GET" && pathname === "login-config") {
+      if (secret().length < 32) return responseError("Owner sign-in is not configured", 503);
+      const csrf = randomBytes(32).toString("base64url");
+      const payload = b64url(JSON.stringify({ purpose: "password-login", csrf, exp: Date.now() + 600000 }));
+      return jsonResponse({ csrf, available: Boolean(process.env.NEWS69_ADMIN_PASSWORD_HASH) }, 200, {
+        "Set-Cookie": `__Host-news69_login=${payload}.${sign(payload)}; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Strict`
+      });
+    }
     if (method === "POST" && pathname === "session") {
       if (!originMatches(request)) return responseError("Origin rejected", 403);
       if (secret().length < 32) return responseError("Owner sign-in is not configured", 503);
@@ -148,8 +221,10 @@ export default async (request) => {
         await validatePublicUrl(source.url);
         if (source.fallback_url) await validatePublicUrl(source.fallback_url);
       }
-      const value = { ...current, ...clean, revision: current.revision + 1, audit: logChange(current, session.actor, "Updated site settings") };
-      await writeJSON("admin:state", value);
+      const value = await mutateJSON("admin:state", defaultAdminState(), actual => {
+        if(Number(data.revision)!==Number(actual.revision))throw Object.assign(new Error("Settings changed elsewhere. Reload before saving."),{status:409});
+        Object.assign(actual,{...clean,revision:Number(actual.revision)+1,audit:logChange(actual,session.actor,"Updated site settings")});return structuredClone(actual);
+      });
       await writeJSON("news:current", { items: [], sources: [], updated_at: null, status: "loading", refreshing: true });
       return jsonResponse(compose(value, session.csrf));
     }
@@ -226,7 +301,7 @@ export default async (request) => {
           const index = list.findIndex((item) => item.id === data.id);
           if (index < 0) throw Object.assign(new Error("Post expired or no longer available"), { status: 404 });
           const post = list[index];
-          if (data.action === "delete" || data.action === "reject") list.splice(index, 1);
+          if (data.action === "delete" || data.action === "reject") { list.splice(index, 1); feed.hidden_ids = [...new Set([...(feed.hidden_ids || []),data.id])].slice(-5000); }
           else if (data.action === "expiry") {
             if (typeof data.enabled !== "boolean") throw new Error("Invalid timer");
             const minutes = Number(data.minutes || 30);

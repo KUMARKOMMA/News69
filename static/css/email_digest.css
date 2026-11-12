@@ -1,0 +1,12 @@
+/* Compact glass subscription form and standalone subscription actions. */
+.email-dialog{max-width:440px;width:calc(100% - 28px);padding:24px;color:var(--text,#fff0d8);background:var(--panel,#191e28);border:1px solid var(--accent,#edc064);border-radius:18px;box-shadow:0 24px 80px #0008}
+.email-dialog::backdrop{background:#08080dcc;backdrop-filter:blur(3px)}
+.email-dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.email-dialog-heading h2{font-size:21px;margin:0}
+.email-dialog p{font-size:13px;line-height:1.7;color:var(--muted,#c7bcae)}.email-dialog label{font-size:13px}.email-dialog input[type=email]{width:100%;padding:12px;margin:9px 0 16px;border:1px solid var(--border,#7c6143);border-radius:9px;background:var(--bg,#0d1017);color:inherit;font:inherit}
+.email-consent{display:flex;align-items:flex-start;gap:8px;line-height:1.6}.email-consent input{margin-top:5px;flex-shrink:0;accent-color:#a62a3d}.email-data-note{font-size:11px!important}.email-dialog a{color:var(--accent,#edc064);text-decoration:underline}.email-honeypot{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#email-subscribe-status{min-height:24px}.email-action-page{margin:0;min-height:100svh;display:grid;place-items:center;padding:24px;box-sizing:border-box;font-family:system-ui,sans-serif;color:#fff0d8;background:radial-gradient(ellipse at top left,#6c20333b,transparent 70%),#0d1017}.email-action-card{width:100%;max-width:640px;box-sizing:border-box;border:1px solid #ac854b;border-radius:20px;padding:30px;background:#191e28;line-height:1.7}.email-action-card h1{font-size:25px}.email-action-card a{color:#edc064}.email-brand{font-size:25px;font-weight:800;color:#edc064}.email-action-card .refresh-button{background:#922538;color:#fff1d7;border:1px solid #edc064;border-radius:24px;padding:12px 20px;font:inherit;cursor:pointer}.email-action-card button:disabled{opacity:.5;cursor:wait}
+.email-dialog :focus-visible,.email-action-card :focus-visible{outline:3px solid #edc064;outline-offset:3px}
+.news-actions{flex-wrap:wrap}.email-subscribe-trigger{white-space:normal}
+@media(max-width:560px){.email-subscribe-trigger{grid-column:1/-1;width:100%;min-height:44px}.email-dialog{padding:19px}.email-dialog-heading{align-items:flex-start}.email-dialog-heading h2{font-size:19px}.email-action-card{padding:22px}}
+@media(prefers-reduced-motion:reduce){.email-dialog::backdrop{backdrop-filter:none}}
+

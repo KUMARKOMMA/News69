@@ -32,8 +32,6 @@ function requestPinned(parsed, address, timeoutMs, extraHeaders = {}) {
       path: `${parsed.pathname || "/"}${parsed.search}`, method: "GET", servername: parsed.hostname,
       agent: false, timeout: timeoutMs,
       lookup(_hostname, options, callback) {
-        // Node 22 may request all addresses for automatic family selection.
-        // Return only the validated, pinned address in the requested shape.
         if (options?.all) callback(null, [{ address: address.address, family: address.family }]);
         else callback(null, address.address, address.family);
       },

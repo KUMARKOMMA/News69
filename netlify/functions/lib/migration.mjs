@@ -1,0 +1,80 @@
+import {createHash} from 'node:crypto';
+import {triggerBackground} from "./background.mjs";
+import {readJSON,writeJSON} from './store.mjs';
+import {lease,mutateJSON} from './atomic.mjs';
+import {DEFAULT_SETTINGS,defaultAdminState} from './feeds.mjs';
+import {emptyEmail,emailAddress,DEFAULT_EMAIL} from './email.mjs';
+const hash=s=>createHash('sha256').update(s).digest('hex');
+const fail=message=>{throw new Error(message);};
+function object(v){return v&&typeof v==='object'&&!Array.isArray(v);}
+export async function migrationStatus(){return {complete:await readJSON('migration:legacy-import-complete',null),attempt:await readJSON('migration:attempt',null),cutover_ready:process.env.NEWS69_DELIVERY_CUTOVER_READY==='true',database_configured:Boolean(process.env.NEWS69_LEGACY_DATABASE_URL),note:'Import a private News69 migration export. Existing subscriber consent and suppression states are preserved. Delivery stays paused until cutover is enabled.'};}
+export async function importMigration(body){
+ if(!object(body)||body.format!=='news69-migration-v2'||!Array.isArray(body.history)||!object(body.email)||!Array.isArray(body.email.subscribers)||!Array.isArray(body.email.tokens)||!Array.isArray(body.email.messages))fail('Supply a complete News69 migration v2 export');
+ if(process.env.NEWS69_DELIVERY_CUTOVER_READY==='true')fail('Pause delivery before importing legacy data');
+ if(body.history.length>30000||body.email.subscribers.length>5000||body.email.messages.length>60000)fail('Migration package exceeds supported limits');
+ const id=hash(JSON.stringify(body)),done=await readJSON('migration:legacy-import-complete',null);if(done){if(done.package_id===id)return {ok:true,...done};throw Object.assign(new Error('An import was already completed. Restore or reconcile it before replacing data.'),{status:409});}
+ const site=body.site_state||defaultAdminState();if(!Array.isArray(site.sources)||site.sources.length>40||!object(site.settings)||!object(site.policies||{}))fail('Invalid source/settings export');
+ for(const s of site.sources)if(!/^[a-z][a-z0-9_-]{0,39}$/.test(s.id||'')||typeof s.name!=='string'||typeof s.url!=='string'||!s.url.startsWith('https://'))fail('Invalid saved RSS source');
+ const telegram=body.telegram;if(!object(telegram)||!object(telegram.feed)||!Array.isArray(telegram.feed.items)||!object(telegram.moderation)||!object(telegram.source))fail('Invalid Telegram export');
+ const email=emptyEmail();email.settings={...DEFAULT_EMAIL,...body.email.settings};
+ if(!Array.isArray(body.email.settings?.slots)){email.settings.slots=structuredClone(DEFAULT_EMAIL.slots);email.settings.slots[1]={...email.settings.slots[1],enabled:Boolean(body.email.settings?.enabled),send_time:body.email.settings?.send_time||'20:00',end_time:body.email.settings?.send_time||'20:00'};}
+ const ids=new Set(),addresses=new Set();
+ for(const row of body.email.subscribers){if(!object(row)||!row.id||!row.generation||!['pending','confirmed','unsubscribed','bounced','complaint'].includes(row.status)||!row.consent_at||!row.consent_version)fail('Invalid subscriber consent record');const address=emailAddress(row.email);if(ids.has(row.id)||addresses.has(address))fail('Duplicate subscriber records');ids.add(row.id);addresses.add(address);email.subscribers.push({...row,email:address});}
+ for(const token of body.email.tokens){if(!/^[a-f0-9]{64}$/.test(token.hash||'')||!ids.has(token.subscriber_id)||!token.generation)fail('Invalid unsubscribe token record');email.tokens[token.hash]={subscriber_id:token.subscriber_id,generation:token.generation};}
+ email.attempts=(body.email.attempts||[]).map(x=>({actor:x.actor_hash||x.actor,at:typeof x.at==='number'?x.at:Date.parse(x.at)})).filter(x=>x.actor&&x.at>Date.now()-3600000);
+ email.events=(body.email.events||[]).map(x=>x.id).slice(-3000);
+ const editions=[];
+ for(const row of body.email.messages){if(!object(row)||!row.id||!['confirmation','digest','test'].includes(row.kind))fail('Invalid delivery record');const payload=typeof row.payload==='string'?JSON.parse(row.payload):row.payload||{};const editionId='legacy-'+row.id;editions.push([editionId,payload]);
+  const status=['queued','retry','claimed'].includes(row.status)?'pending':['sending','submitting'].includes(row.status)?'uncertain':row.status;
+  email.jobs.push({...row,recipient:emailAddress(row.recipient),status,slot_id:payload.slot_id||'evening',edition_id:editionId,attempts:Number(row.attempts)||0,error:status==='uncertain'?'Delivery interrupted before migration; not automatically resent':row.error});
+ }
+ for(const q of body.email.quota||[]){const at=Date.parse(q.reserved_at);if(at>Date.now()-86400000)email.quota.push({id:q.message_id||q.id,at});}
+ for(const e of body.email.editions||[])if(e.day)email.editions[e.day+':'+(e.slot_id||'evening')]=Date.parse(e.cutoff)||Date.now();
+ // Preserve long delivery history separately; only active/recent jobs occupy the working queue.
+ const archiveJobs=email.jobs.filter(j=>!['pending','sending','claimed'].includes(j.status));email.jobs=[...email.jobs.filter(j=>['pending','sending','claimed'].includes(j.status)),...email.jobs.filter(j=>!['pending','sending','claimed'].includes(j.status)).slice(-2500)];
+ const publishing={};const legacy=body.publishing||{};
+ for(const key of ['primary','secondary']){const v=key==='primary'?(legacy.primary||legacy):legacy.secondary||{};const cfg={revision:0,enabled:false,channel:key==='primary'?'news69k':'',chat_id:null,interval_minutes:0,format:'individual',publishers:[],region:'All',include_brief:true,...v.config};
+  publishing[key]={config:cfg,seen:Object.fromEntries(Object.entries(v.seen||{}).map(([k,t])=>[k,Number(t)<1e12?Number(t)*1000:Number(t)])),baseline:v.baseline??true,next_send_at:Number(v.next_send_at||0)*1000,audit:v.audit||[],jobs:(v.jobs||[]).map(j=>({...j,created_at:j.created_at*1000,due_at:(j.due_at||0)*1000,claimed_at:(j.claimed_at||0)*1000,status:j.status==='sending'?'uncertain':j.status,error:j.status==='sending'?'Interrupted before migration; not automatically resent':j.error}))};
+ }
+ const groups=new Map();for(const row of body.history){if(!object(row)||!row.url||!row.headline||!row.collected_at)fail('Invalid archived story');const stamp=Date.parse(row.collected_at);if(!Number.isFinite(stamp))fail('Invalid archive timestamp');if(stamp<Date.now()-8*86400000)continue;const day=new Date(stamp).toISOString().slice(0,10);if(!groups.has(day))groups.set(day,[]);groups.get(day).push({...row,id:row.id||hash(row.url).slice(0,20),key:row.key||hash(row.source_id+'\0'+row.url)});}
+ const writes=[['admin:state',{...site,settings:{...DEFAULT_SETTINGS,...site.settings}}],['telegram:state',telegram],['email:state',email],['publishing:state',publishing]];
+ for(const [,value]of writes)if(Buffer.byteLength(JSON.stringify(value))>4_800_000)fail('A migration record exceeds the 4.8 MB storage limit; split the export before importing');
+ const release=await lease('migration:lock',300);if(!release)throw Object.assign(new Error('Migration is already running'),{status:409});
+ try{
+  await writeJSON('migration:attempt',{package_id:id,status:'running',started_at:new Date().toISOString()});
+  for(const [key,value]of writes){const backupKey='migration:backup:'+id+':'+key;await mutateJSON(backupKey,{saved:false},b=>{if(!b.saved){b.saved=true;b.value=null;}});const saved=await readJSON(key,null);await mutateJSON(backupKey,{saved:false},b=>{if(!b.captured){b.captured=true;b.value=saved;}});await writeJSON(key,value);}
+  for(let i=0;i<editions.length;i+=12)await Promise.all(editions.slice(i,i+12).map(([editionId,value])=>writeJSON('email:edition:'+editionId,value)));
+  for(let i=0;i<(body.email.events||[]).length;i+=300)await writeJSON('email:legacy-events:'+id+':'+i,body.email.events.slice(i,i+300));
+  for(let i=0;i<archiveJobs.length;i+=300)await writeJSON('email:legacy-deliveries:'+id+':'+i,archiveJobs.slice(i,i+300));
+  for(const [day,rows]of groups)await mutateJSON('history:'+day,[],existing=>{const merged=new Map(existing.map(x=>[x.key||x.id,x]));for(const row of rows)merged.set(row.key,row);existing.splice(0,existing.length,...merged.values());});
+  const result={package_id:id,imported_at:new Date().toISOString(),site_settings:true,telegram_state:true,history_items:body.history.length,subscribers:email.subscribers.length,delivery_records:body.email.messages.length,webhook_events:(body.email.events||[]).length,publishing_destinations:2,source_exported_at:body.exported_at||null};
+  await writeJSON('migration:legacy-import-complete',result);await writeJSON('migration:attempt',{...result,status:'completed'});return {ok:true,...result};
+ }catch(e){await writeJSON('migration:attempt',{package_id:id,status:'failed',error:'Import incomplete; delivery remains paused. Retry the same export.',at:new Date().toISOString()});throw e;}finally{await release();}
+}
+export async function pullLegacy(){
+ const base=process.env.NEWS69_ADMIN_BRIDGE_URL||'https://telegram-bot-multi-user.onrender.com';
+ const paths=['state','telegram','publishing'];const status={};
+ await Promise.all(paths.map(async path=>{try{const response=await fetch(new URL('/bridge/news69/'+path,base),{headers:{Authorization:'Bearer '+process.env.NEWS69_ADMIN_BRIDGE_SECRET},signal:AbortSignal.timeout(8000)});const value=response.ok?await response.json().catch(()=>null):null;status[path]=value&&typeof value==='object'?'reachable':'unavailable';}catch{status[path]='unavailable';}}));
+ return {ok:Object.values(status).every(x=>x==='reachable'),sources:status,note:'A complete private database export is required to preserve subscriber consent, suppression records, publishing queues and history. No data was replaced.'};
+}
+
+export async function queueMigration(request,body) {
+ if(!object(body)||body.format!=="news69-migration-v2")fail("Choose a complete News69 migration v2 export");
+ const id=hash(JSON.stringify(body)),done=await readJSON("migration:legacy-import-complete",null);
+ if(done){if(done.package_id===id)return {ok:true,...done};throw Object.assign(new Error("A data import was already completed"),{status:409});}
+ await writeJSON("migration:package:"+id,body);
+ await writeJSON("migration:attempt",{package_id:id,status:"queued",at:new Date().toISOString()});
+ const queued=await triggerBackground(request,[{type:"migration",id}]);
+ if(!queued)throw Object.assign(new Error("Migration could not be queued. Retry shortly."),{status:503});
+ return {accepted:true,status:"queued",package_id:id};
+}
+
+export async function queueLegacyDatabase(request) {
+ const done=await readJSON("migration:legacy-import-complete",null);if(done)return {ok:true,...done};
+ if(!process.env.NEWS69_LEGACY_DATABASE_URL)throw Object.assign(new Error("Temporary legacy database connection is not configured"),{status:503});
+ if(process.env.NEWS69_DELIVERY_CUTOVER_READY==="true")throw new Error("Pause delivery before migrating data");
+ const queued=await triggerBackground(request,[{type:"legacy-database",id:"news69"}]);
+ if(!queued)throw Object.assign(new Error("Migration could not be queued. Retry shortly."),{status:503});
+ await writeJSON("migration:attempt",{status:"queued",source:"legacy-database",at:new Date().toISOString()});
+ return {accepted:true,status:"queued"};
+}

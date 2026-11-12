@@ -64,3 +64,18 @@ class AdminTests(unittest.TestCase):
         self.assertIn('Continue with Telegram owner login',response.get_data(as_text=True))
         self.assertNotIn('x'*48,response.get_data(as_text=True))
         self.assertEqual(response.headers['Cache-Control'],'no-store')
+
+    def test_tab_appearance_roundtrip_and_public_metadata(self):
+        token=self.login()
+        for enabled in (False, True):
+            value=copy.deepcopy(self.value)
+            value['sources']=default_sources()
+            value['settings']['tab_themes_enabled']=enabled
+            with patch('admin.bridge',return_value=value),patch('admin.public_target',return_value=(None,'1.1.1.1')):
+                response=self.client.post('/admin/api/state',json=value,headers={**self.origin,'X-CSRF-Token':token})
+            self.assertEqual(response.status_code,200)
+            self.assertIs(response.get_json()['settings']['tab_themes_enabled'],enabled)
+            home=self.client.get('/').get_data(as_text=True)
+            self.assertEqual('<body class="tab-themes"' in home,enabled)
+            for path in ('/api/news/version','/api/market-data/version'):
+                self.assertIs(self.client.get(path).get_json()['tab_themes_enabled'],enabled)

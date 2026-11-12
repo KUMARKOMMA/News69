@@ -25,3 +25,11 @@ export function jsonResponse(body, status = 200, headers = {}) {
   });
 }
 
+
+export async function versionedJSON(key) {
+  return await store.getWithMetadata(key, {type:'json'});
+}
+export async function conditionalJSON(key,value,etag) {
+  const result=await store.setJSON(key,value,etag?{onlyIfMatch:etag}:{onlyIfNew:true});
+  if(!result.modified)throw Object.assign(new Error('Saved data changed. Reload before retrying.'),{status:409});
+}
