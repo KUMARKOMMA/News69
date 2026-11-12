@@ -315,6 +315,19 @@ Set `GOOGLE_ANALYTICS_ID` to your GA4 `G-…` Measurement ID in Render's service
 
 Open Google Analytics → Reports → Realtime, allow analytics on your site in a normal browser without an analytics blocker, and confirm your visit. Standard reports can take 24–48 hours. Counts cover measured visits after installation, not historical traffic or people who decline/block analytics. GA users are an estimate, not a count of identified people. To remove tracking, clear the environment value and redeploy.
 
+### Scheduled market data refresh without visitors
+
+Use the same authenticated scheduler secret already configured for the news job. Each trigger only queues a background refresh; the website reads the cached result. Markets & indices and Across asset classes share one quotes refresh. Events has its own slower refresh.
+
+Add two **POST** jobs in cron-job.org. Use an empty body and the header `Authorization: Bearer <NEWS_REFRESH_SECRET>` for both. Set each job's timezone to **Asia/Kolkata**:
+
+| Data | URL | Schedule |
+|---|---|---|
+| Indices, USD/INR and commodities | `https://news69.onrender.com/api/tasks/refresh-quotes` | Every minute (`* * * * *`) |
+| Events calendar | `https://news69.onrender.com/api/tasks/refresh-events` | Every 6 hours (`0 */6 * * *`) |
+
+Enable failure notifications and keep response-body storage off. A `202` means the job was accepted or is already running. A successful completion appears at `GET /api/tasks/refresh-market-data/status` using the same Authorization header. Dashboard tabs show the next scheduled time in IST, wait 30 seconds after the cron boundary, and reload the saved result; open tabs also notice a new saved-data version automatically. A failed refresh keeps the previous cached data where available.
+
 ### Scheduled news refresh without visitors
 
 The deployed single-process Waitress app supports a scheduler such as cron-job.org. Set `NEWS_REFRESH_SECRET` to a dedicated cryptographically random URL-safe token (32–128 characters) in Render's service environment. Keep it separate from the owner bridge secret. Leave it blank to disable the scheduler API. The existing archive bridge must also be configured. Neither token belongs in source control, URLs, screenshots, or scheduler response logs.
@@ -359,3 +372,98 @@ than waiting in WSGI threads. Sequential manual refresh still bypasses cache.
 Quotes/events are loaded when their tabs are opened rather than on the news-only
 landing page. The bot handles channel ingestion outside the slow-command lock,
 while retaining serial command execution and offloading receipt database calls.
+
+### Direct website admin password
+
+Open `/admin/login` or use **Admin login** in the public footer. This website-only
+password grants the existing owner dashboard session for 30 minutes. Existing
+Telegram ticket login remains available and no bot configuration is changed.
+
+Set `NEWS69_ADMIN_PASSWORD_HASH` on the News69 Render web service to a Werkzeug
+password hash. Generate one locally without putting the password in shell history:
+
+```bash
+python -c "from getpass import getpass; from werkzeug.security import generate_password_hash; print(generate_password_hash(getpass('New website password: '), method='pbkdf2:sha256:600000'))"
+```
+
+Copy the resulting hash into the environment setting and deploy. Keep the password
+in your password manager. Changing or clearing the hash invalidates password
+sessions; clearing it disables direct password login. Bot credentials and bot
+login sessions are independent. The login is same-origin with CSRF protection and
+allows at most five password attempts per minute and twenty per fifteen minutes
+per web process. After an application restart, sign in again.
+
+### Bandwidth controls
+
+Successful archive uploads are fingerprinted in a bounded process-local cache.
+Unchanged records are skipped for 24 hours; new or edited records are queued
+immediately. Failures remain queued and an edit arriving during an upload is sent
+afterward. A restart clears the fingerprints, so the first import may resend
+existing records safely. Daily resubmission preserves archive retention.
+
+Public news, quotes, events, weekly and Telegram responses support weak ETags.
+The client retains at most 24 exact-URL responses and sends If-None-Match on later
+reads. A 304 updates check/version metadata without transferring the unchanged
+feed. Changed/expired/deleted Telegram posts still return a new list, and failed
+verification hides posts. Paged Telegram reloads reuse the shared TTL snapshot; they do not force a bot read for each visitor. The legacy unpaged refresh endpoint remains compatible.
+
+Public text/JSON responses over 1 KB are gzip-compressed when accepted and
+smaller after compression. Versioned CSS/JS is cached for a year; bump its query
+version when editing it. Other static files cache for one hour. Admin/login and
+authenticated task responses retain no-store and are excluded from compression.
+
+News remains scheduled every five minutes; quotes every minute and events every
+six hours. The website still restores available browser previews. Weekly and
+Telegram, markets and events network reads start when their tabs open. No bot settings are changed.
+
+Telegram browsers use `/api/telegram/version` for small update checks, then
+`/api/telegram?page=N` for at most ten posts when changed or navigating. Edits,
+deletions, expiry and channel changes affect the version. Verification failures
+still hide unverified posts. Version checks share the existing upstream TTL and
+lock, so more visitors do not each cause a bot fetch. The bot-to-website
+verification itself still reads the existing public feed (up to 50 records);
+this release does not introduce a new bot bridge protocol or CDN.
+Delayed news/provider retries stop when their panel is inactive or the browser
+is hidden. Returning to Telegram checks its version immediately. Owner settings
+show the active protections; the existing polling intervals remain editable.
+
+### RSS headline photos and owner switch
+
+Latest News cards use HTTPS image URLs already present in RSS media thumbnails,
+image enclosures, media content or embedded feed summaries. No image files are
+downloaded, stored or proxied by the website server. The browser loads them
+directly from publishers with native lazy loading and no referrer. Missing,
+blocked or failed images produce a text-only card. Aggregator publisher icons
+are not used as headline photos.
+
+In **Admin → Site settings**, use **Photo feed · show RSS photos in Latest News**
+and save settings to enable or disable photos globally. The flag is stored with
+the website settings in the existing bridge database. Turning photos off strips
+image URLs from public news responses; open news tabs detect the flag and
+remove thumbnails on their next version check. Turning photos on restores the
+RSS references. Settings-only edits do not clear the saved news snapshot.
+
+The bridge accepts the boolean `rss_images_enabled` (default true for older
+website clients). Deploy this small schema extension before the website UI.
+It does not change Telegram forwarding, moderation, credentials or other bot
+settings. Existing archive records may have no image URL; photos appear where
+the current RSS snapshot provides them.
+
+
+
+### Compact filters and two scheduled email digests
+
+Latest News uses Source, Sector and Region dropdowns with search, Clear filters and a separate News History control. Publisher order/counts, seven-story pagination, history, filters and the news-refresh scheduler retain their existing data paths.
+
+Owner → Email digest provides a global sending switch plus independent Morning and Evening switches, editable send times and publication start/end times. New schedule defaults are 08:00 and 20:00 in Asia/Kolkata, covering 00:00–08:00 and 00:00–20:00. Existing saved one-digest schedules retain their current evening time and enabled state until the owner saves the two-slot configuration; the new morning slot starts off. Explicitly set the desired times and enable each slot, then Save schedules.
+
+Story windows use publisher publication timestamps, not collection/import timestamps. The start is inclusive and the end exclusive. For a scheduled send, the latest complete range ending no later than that send is selected. A start later than the end spans midnight; equal start/end times cover the preceding 24 hours. Missing publication timestamps and disabled publishers are excluded. An empty range or a range containing no newly available stories produces no email. Overlapping ranges repeat earlier stories when new stories are also present, so use 08:00–20:00 for evening if you want disjoint morning/evening windows.
+
+All matching archived stories are selected and duplicates removed. Up to twenty appear in the email body; when longer, a UTF-8 text attachment contains the complete matching list with original links, publisher, publication time and usable publisher briefs. There is no twenty-story or one-thousand-story selection cap. The attachment guard fails closed above 12 MB of raw text rather than silently omitting stories. Previewing an email sends nothing. Tests send only to the configured verified owner after the existing explicit confirmation.
+
+The bridge adds `news69_email_slot_editions` through the existing metadata/create_all initialization; it does not drop or alter existing email, subscriber or bot tables. The complete story list is stored once per edition; subscriber outbox rows reference it rather than duplicating the full list. Stable date+slot edition keys and per-subscriber outbox keys prevent repeats even when a send time is edited. A slot is checked again at claim and immediately before submission, so pausing it blocks pending work. Existing confirmation, unsubscribe, bounce/complaint, lease/retry, provider idempotency and 300-send rolling allowance checks apply to both slots. Confirmations and owner tests share that allowance. No paid upgrades or overages are enabled.
+
+Deploy the bridge before the website. Keep the existing news-refresh cron unchanged. The separate email scheduler must call `POST /api/tasks/send-digest` with its existing `Authorization: Bearer <EMAIL_TASK_SECRET>` header every five minutes (or at both configured send times, with retries within four hours). Do not put the secret in the URL. The website evaluates the saved timezone and two schedules; it does not require a browser to be open. This change does not create or modify the external scheduler, change credentials, enable live delivery, or send development emails.
+
+Validation uses a fake Brevo provider and an isolated SQLite store. To run the coordinated email tests, set `NEWS69_EMAIL_BRIDGE_PATH` to the companion bot repository's `k69-telegram-bot/app` and run `python -m pytest tests/test_email_digest.py`. Run `node tests/js/email_schedule.test.cjs` for the owner-control test and `node tests/js/email_forms.test.cjs` for consent/confirmation/unsubscribe browser logic.
+

@@ -1,0 +1,50 @@
+/* Optional per-tab appearance. Disabling the class restores the existing styles. */
+body.tab-themes{--tab-accent:#e8b75e;--tab-tint:#ac2e39;--tab-rgb:232,183,94;--accent:var(--tab-accent)!important;--accent-soft:rgba(var(--tab-rgb),.12)!important;transition:background-color .35s ease}
+body.tab-themes[data-tab-theme=markets]{--tab-accent:#55dab3;--tab-tint:#107c62;--tab-rgb:85,218,179}
+body.tab-themes[data-tab-theme=assets]{--tab-accent:#e6a47c;--tab-tint:#995334;--tab-rgb:230,164,124}
+body.tab-themes[data-tab-theme=horizon]{--tab-accent:#79c4ff;--tab-tint:#246594;--tab-rgb:121,196,255}
+body.tab-themes[data-tab-theme=weekly]{--tab-accent:#86b5fb;--tab-tint:#355fa0;--tab-rgb:134,181,251}
+body.tab-themes[data-tab-theme=telegram]{--tab-accent:#55b8fa;--tab-tint:#1174af;--tab-rgb:85,184,250}
+body.tab-themes[data-tab-theme=contact]{--tab-accent:#6ad6d5;--tab-tint:#218885;--tab-rgb:106,214,213}
+html[data-theme=light] body.tab-themes{--tab-accent:var(--tab-tint)}
+@media(prefers-color-scheme:light){html:not([data-theme=dark]) body.tab-themes{--tab-accent:var(--tab-tint)}}
+body.tab-themes{background-image:radial-gradient(ellipse at 90% 0,rgba(var(--tab-rgb),.065),transparent 55%)}
+body.tab-themes .masthead{border-bottom-color:rgba(var(--tab-rgb),.3);background:linear-gradient(115deg,rgba(var(--tab-rgb),.06),transparent 55%),var(--panel)}
+body.tab-themes .brand-icon{background:linear-gradient(145deg,var(--tab-tint),var(--tab-accent));color:#10151d}
+body.tab-themes .dashboard-tabs [aria-selected=true]{border-color:var(--tab-accent);background:rgba(var(--tab-rgb),.12);color:var(--tab-accent);box-shadow:inset 0 -2px var(--tab-accent)}
+body.tab-themes [role=tabpanel]{border-top:2px solid rgba(var(--tab-rgb),.4);padding-top:17px}
+body.tab-themes :is(.news-card,.quote-card,.asset-card,.telegram-card,.panel,.event-card,.weekly-market-card){border-color:rgba(var(--tab-rgb),.16);box-shadow:0 8px 24px #00000009;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+body.tab-themes :is(.news-card,.quote-card,.telegram-card):hover{transform:translateY(-2px);border-color:var(--tab-accent);box-shadow:0 8px 22px rgba(var(--tab-rgb),.08)}
+body.tab-themes .quote-card{background:linear-gradient(150deg,rgba(var(--tab-rgb),.07),transparent 65%),var(--panel)}
+body.tab-themes [data-region].active,body.tab-themes [data-sector].active{border-color:var(--tab-accent);color:var(--tab-accent);background:rgba(var(--tab-rgb),.1)}
+body.tab-themes .tab-theme-enter{animation:tab-theme-reveal .38s ease-out both}
+body.tab-themes .tab-theme-enter :is(.news-card,.quote-card,.event-card,.telegram-card){animation:tab-theme-card .42s ease-out both}
+body.tab-themes .tab-theme-enter :is(.news-card,.quote-card,.event-card,.telegram-card):nth-child(2){animation-delay:.04s}
+body.tab-themes .tab-theme-enter :is(.news-card,.quote-card,.event-card,.telegram-card):nth-child(3){animation-delay:.08s}
+body.tab-themes .tab-theme-enter :is(.news-card,.quote-card,.event-card,.telegram-card):nth-child(4){animation-delay:.12s}
+@keyframes tab-theme-reveal{from{opacity:.25;transform:translateY(5px)}to{opacity:1;transform:none}}
+@keyframes tab-theme-card{from{opacity:.3;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){body.tab-themes *,body.tab-themes *:before,body.tab-themes *:after{animation:none!important;transition:none!important}}
+
+/* Revised commodity board and calendar themes, scoped to their existing panels. */
+body.tab-themes #panel-assets .panel{background:linear-gradient(125deg,rgba(164,86,47,.13),transparent 55%),var(--panel);border-top:3px solid var(--tab-accent)}
+body.tab-themes #panel-assets .asset-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:12px 0}
+body.tab-themes #panel-assets .asset-row{display:flex;flex-direction:column;align-items:stretch;gap:20px;padding:22px;border:1px solid rgba(var(--tab-rgb),.25);border-radius:14px;background:linear-gradient(150deg,rgba(var(--tab-rgb),.08),transparent 65%),var(--panel);transition:transform .2s,border-color .2s}
+body.tab-themes #panel-assets .asset-row:hover{transform:translateY(-3px);border-color:var(--tab-accent)}
+body.tab-themes #panel-assets .asset-values{text-align:left}
+body.tab-themes #panel-assets .asset-price{font-size:26px;font-weight:650;color:var(--text)}
+body.tab-themes #panel-assets .asset-name{color:var(--tab-accent);font-size:15px}
+body.tab-themes #panel-horizon .calendar-panel{background:linear-gradient(140deg,rgba(var(--tab-rgb),.08),transparent 55%),var(--panel);border-top:3px solid var(--tab-accent)}
+body.tab-themes #panel-horizon .event-list{display:block;padding-left:12px;border-left:2px solid rgba(var(--tab-rgb),.25);margin:20px 0 20px 20px}
+body.tab-themes #panel-horizon .event-row{position:relative;padding:16px;margin:0 0 12px 12px;border:1px solid rgba(var(--tab-rgb),.18);border-radius:12px;background:var(--panel);gap:18px}
+body.tab-themes #panel-horizon .event-row:before{content:'';position:absolute;width:9px;height:9px;background:var(--tab-accent);border-radius:50%;left:-30px;top:25px;box-shadow:0 0 0 4px var(--panel)}
+body.tab-themes #panel-horizon .event-date{border-radius:10px;border:1px solid rgba(var(--tab-rgb),.35);background:rgba(var(--tab-rgb),.1);color:var(--tab-accent);padding:10px;min-width:62px}
+body.tab-themes #panel-horizon .event-title{font-size:15px;color:var(--text)}
+body.tab-themes #panel-horizon .event-kind{color:var(--tab-accent);letter-spacing:1px}
+body.tab-themes .tab-theme-enter :is(.asset-row,.event-row){animation:tab-theme-card .4s ease-out both}
+body.tab-themes .tab-theme-enter :is(.asset-row,.event-row):nth-child(2){animation-delay:.04s}
+body.tab-themes .tab-theme-enter :is(.asset-row,.event-row):nth-child(3){animation-delay:.08s}
+@media(max-width:850px){body.tab-themes #panel-assets .asset-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:500px){body.tab-themes #panel-assets .asset-list{grid-template-columns:1fr}body.tab-themes #panel-assets .asset-row{padding:18px;gap:10px}body.tab-themes #panel-horizon .event-row{padding:12px;gap:12px}}
+@media(prefers-reduced-motion:reduce){body.tab-themes .tab-theme-enter :is(.asset-row,.event-row){animation:none}}
+

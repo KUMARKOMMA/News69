@@ -1,0 +1,27 @@
+<section data-panel="publishing" hidden>
+ <div class="heading"><div><div class="eyebrow">RSS CHANNEL DELIVERY</div><h1>News → Telegram</h1><p class="sub">Publish new headlines after successful scheduled news refreshes.</p></div><button class="btn" id="publishing-reload" type="button">Reload status</button></div>
+ <p id="publishing-status" class="notice" role="status">Open this section to load publishing settings.</p>
+ <label class="label">Destination settings<select id="publishing-target" class="field"><option value="primary">Destination 1 · existing</option><option value="secondary">Destination 2 · additional</option></select></label>
+ <p class="note">Each destination has its own switch, filters, interval and delivery history. Save changes before switching channels. Destination 2 starts paused and empty; it does not change your Telegram imports.</p>
+ <form id="publishing-form" class="card">
+  <label class="check"><input id="publishing-enabled" type="checkbox"> Enable automatic publishing</label>
+  <label class="label">Channel / group username or chat ID<input class="field" id="publishing-channel" value="@news69k" maxlength="33" placeholder="@publicgroup or -1001234567890" required></label>
+  <p class="note">Use a public @username or a negative numeric chat ID for a private group. Invite links are not supported. Add @Pikinavbot to the group with permission to send messages; channels require administrator posting permission. No message is sent by Check destination access. This is separate from your website import source.</p>
+  <div class="formrow"><label class="label">Post format<select id="publishing-format" class="field"><option value="individual">Individual news posts</option><option value="digest">Grouped digest · up to 10 stories</option></select></label>
+  <label class="label">Region<select id="publishing-region" class="field"><option>All</option><option>India</option><option>US</option><option>Europe</option><option>Asia</option><option>Macro</option></select></label></div>
+  <label class="label">Publishers<select id="publishing-source-mode" class="field"><option value="all">All enabled RSS publishers</option><option value="selected">Selected publishers</option></select></label>
+  <div id="publishing-sources" hidden></div>
+  <label class="check"><input id="publishing-brief" type="checkbox" checked> Include an available publisher brief</label>
+  <p class="note">First refresh after enabling or changing settings establishes a baseline; old stories are not sent. Subsequent new stories enter the queue. Changing only the sending interval keeps queued posts. Pausing or changing delivery filters cancels unsent work. Messages already in flight cannot be recalled.</p>
+  <details><summary class="btn">Sending interval</summary>
+  <label class="label">Time between sends<select class="field" id="publishing-interval">
+   <option value="0">As soon as available</option><option value="5">5 minutes</option>
+   <option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option>
+  </select></label><p class="note">Individual posts are spaced apart. Digests collect new stories during the interval. Choose Save settings to apply.</p></details>
+  <div class="actions"><button id="publishing-check" class="btn" type="button">Check destination access</button><button id="publishing-preview" class="btn" type="button">Preview posts</button><button id="publishing-save" class="btn primary" type="submit">Save settings</button></div>
+ </form>
+ <div id="publishing-preview-panel" class="card" hidden><h2>Post preview · nothing is sent</h2><pre id="publishing-preview-text" class="preview-output"></pre></div>
+ <section class="card"><h2>Delivery queue</h2><p id="publishing-counts"></p><div id="publishing-history"></div><p class="note">Unconfirmed deliveries are not automatically resent, to avoid duplicate channel posts. Review the channel before taking manual action.</p></section>
+</section>
+
+

@@ -1,0 +1,82 @@
+[build]
+  command = "python -m pip install Flask && python scripts/build_netlify.py"
+  publish = "public"
+  functions = "netlify/functions"
+
+[build.environment]
+  PYTHON_VERSION = "3.12"
+  NODE_VERSION = "22"
+  # These values are intentionally public contact/branding/origin metadata.
+  # The configured owner email is also the site's published contact address.
+  # Keep scanning enabled for every API key, token, hash and other secret.
+  SECRETS_SCAN_OMIT_KEYS = "NEWS69_PUBLIC_URL,NEWS69_ADMIN_BRIDGE_URL,BREVO_SENDER_NAME,BREVO_SENDER_EMAIL,EMAIL_OWNER_EMAIL"
+
+[functions]
+  node_bundler = "esbuild"
+
+[[redirects]]
+  from = "/admin/poch/tickets"
+  to = "/.netlify/functions/poch-login/tickets"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/admin/poch/session"
+  to = "/.netlify/functions/poch-login/session"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/admin/api/password-session"
+  to = "/.netlify/functions/password-login"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/admin/api/*"
+  to = "/.netlify/functions/admin/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/email/*"
+  to = "/.netlify/functions/email-public/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/admin"
+  to = "/admin/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin/"
+  to = "/admin/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/privacy"
+  to = "/privacy/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/terms"
+  to = "/terms/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/disclaimer"
+  to = "/disclaimer/index.html"
+  status = 200
+
+[dev]
+  framework = "#custom"
+  command = "python -m pip install Flask && python scripts/build_netlify.py"
+  targetPort = 8888
+

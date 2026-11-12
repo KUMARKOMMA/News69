@@ -12,9 +12,9 @@ MAX_BYTES = 3 * 1024 * 1024
 class BoundedSession(requests.Session):
     """curl's timeout is a total per-request limit, not only a socket read limit."""
 
-    def __init__(self, timeout=8):
+    def __init__(self, timeout=8, *, max_timeout=8):
         super().__init__(impersonate="chrome")
-        self.request_timeout = min(float(timeout), 8)
+        self.request_timeout = min(max(float(timeout), 0.1), max(float(max_timeout), 0.1))
 
     def request(self, method, url, **kwargs):
         # Never log query strings, authorization headers, or response bodies.
@@ -46,9 +46,9 @@ class BoundedSession(requests.Session):
             raise
 
 
-def fetch(url, *, timeout=8, method="GET", return_response=False, **kwargs):
+def fetch(url, *, timeout=8, max_timeout=8, method="GET", return_response=False, **kwargs):
     """Return bounded response bytes; callers parse and handle provider failures."""
-    with BoundedSession(timeout) as session:
+    with BoundedSession(timeout, max_timeout=max_timeout) as session:
         response = session.request(method, url, **kwargs)
         response.raise_for_status()
         if return_response:

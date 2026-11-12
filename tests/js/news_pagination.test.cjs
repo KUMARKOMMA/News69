@@ -18,7 +18,7 @@ function fn(start,end){return source.slice(source.indexOf(start),source.indexOf(
 run("let historySnapshot='',historyPage=1,historyTotal=0,historyBusy=false,historySerial=0,historyController;");
 run(fn('function drawNews() {','function renderEvents('));
 run(fn('function drawWeeklyNews() {','for (const [id,step] of'));
-run(fn('async function loadHistory(',"for(const id of ['history-from'"));
+run(fn('function renderHistoryPageNumbers(',"for(const id of ['history-from'"));
 run('state.news={items:Array.from({length:15},(_,id)=>({id})),total:15};drawNews();');
 assert.equal($('news-list').children.length,7);assert.equal($('news-previous').disabled,true);assert.equal($('news-next').disabled,false);
 run('state.newsPage=2;drawNews();');assert.equal($('news-list').children[0].id,7);assert.equal($('news-list').children.length,7);
@@ -35,3 +35,4 @@ run('state.weekly={items:Array.from({length:15},(_,id)=>({id}))};state.weeklyPag
   fail=false;$('history-region').value='India';await run('loadHistory()');assert.equal(calls.at(-1).get('region'),'India');assert.equal(calls.at(-1).get('offset'),'0');assert.equal(calls.at(-1).has('as_of'),false);
   console.log('Pagination checks passed: 7/7/1 pages, empty/clamped results, weekly pages, archive snapshot, reset and failed navigation.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+

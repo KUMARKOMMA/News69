@@ -20,7 +20,14 @@ def owner():
     now=time.time()
     sessions=current_app.extensions['admin_sessions']
     if session.get('owner_until',0)<now or sessions.get(session.get('sid',''),0)<now:
-        session.clear();raise Unauthorized('Sign in through your Telegram owner dashboard')
+        session.clear();raise Unauthorized('Sign in to the News 69 admin dashboard')
+
+    if session.get('auth_method') == 'password':
+        password_hash = current_app.config.get('NEWS69_ADMIN_PASSWORD_HASH', '')
+        version = hashlib.sha256(password_hash.encode()).hexdigest()
+        if not password_hash or not hmac.compare_digest(session.get('password_version', ''), version):
+            session.clear()
+            raise Unauthorized('Your password changed. Sign in again.')
 
 
 def origin():
@@ -47,7 +54,7 @@ def composed(value):
 @admin.get('')
 @admin.get('/')
 def page():
-    return render_template('admin.html',login_url=BOT_ORIGIN+'/owner/news69-login')
+    return render_template('admin.html',login_url=current_app.config.get('NEWS69_BOT_ORIGIN',BOT_ORIGIN)+'/owner/news69-login')
 
 
 @admin.post('/api/session')
@@ -191,4 +198,10 @@ def init_admin(app):
     app.extensions['admin_login_limit']=[]
     app.extensions['admin_sessions']={}
     app.register_blueprint(admin)
+    from services.telegram_publishing import publishing
+    app.register_blueprint(publishing)
+    from direct_admin import install_direct_admin
+    install_direct_admin(app)
+
+
 

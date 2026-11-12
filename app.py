@@ -1,7 +1,8 @@
 """Single Flask application with web/API blueprints and isolated service state."""
 
 import logging
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock, Thread
+from time import monotonic
 import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -12,9 +13,11 @@ from config import load_config
 from providers.fyers_provider import FyersProvider
 from providers.yfinance_provider import YFinanceProvider
 from services.cache import MemoryTTLCache
+from services.bandwidth import optimize_response, snapshot_signature
 from services.common import now_iso
 from services.events import EventsService
 from services.news import NewsService, REGIONS
+from services.sectors import SECTORS
 from services.quotes import QuotesService
 from services.summary import SummaryService
 from services.weekly import WeeklyService
@@ -44,6 +47,12 @@ def index():
     return render_template('index.html', summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'], news_feeds=service('news').feeds)
 
 
+@web.get('/googleb49f8518abba544b.html')
+def google_site_verification():
+    """Serve the owner's exact Search Console proof at its required root URL."""
+    return current_app.send_static_file('googleb49f8518abba544b.html')
+
+
 @web.get('/privacy', defaults={'page': 'privacy'})
 @web.get('/terms', defaults={'page': 'terms'})
 @web.get('/disclaimer', defaults={'page': 'disclaimer'})
@@ -65,7 +74,60 @@ def quotes():
 def news_version():
     """Cheap change detection for open dashboards; never fetch publishers."""
     metadata = current_app.extensions['market_cache'].inspect('news')
-    return jsonify(version=metadata['updated_at'], schedule=current_app.extensions['scheduled_news'].public_status())
+    return jsonify(version=metadata['updated_at'], photos_enabled=site_values().get('rss_images_enabled', True),
+                   news_alerts_enabled=site_values().get('news_alerts_enabled', False),
+                   tab_themes_enabled=site_values().get('tab_themes_enabled', True),
+                   schedule=current_app.extensions['scheduled_news'].public_status())
+
+
+@api.get('/market-data/version')
+def market_data_version():
+    """Lightweight version and schedule metadata for saved quote/calendar snapshots."""
+    cache = current_app.extensions['market_cache']
+    scheduler = current_app.extensions['scheduled_market_data']
+    now = now_iso()
+    return jsonify(
+        server_time=now,
+        tab_themes_enabled=site_values().get('tab_themes_enabled', True),
+        quotes={'version': cache.inspect('quotes')['updated_at'],
+                'schedule': scheduler.public_status('quotes')},
+        events={'version': cache.inspect('events')['updated_at'],
+                'schedule': scheduler.public_status('events')},
+    )
+
+
+def restore_news_snapshot(app):
+    """Restore the durable archive once without blocking public request threads."""
+    try:
+        with app.app_context():
+            news_service = service('news')
+            archive = current_app.extensions['news_history'].query({'region': 'All', 'source': 'all', 'limit': '100'})
+            archived_items = archive.get('items', [])
+            source_counts = {feed.id: sum(item['source_id'] == feed.id for item in archived_items)
+                             for feed in news_service.feeds}
+            source_latest = {}
+            for item in archived_items:
+                stamp = item.get('published_at') or item.get('collected_at') or ''
+                source_latest[item['source_id']] = max(source_latest.get(item['source_id']) or '', stamp)
+            archive_sources = [{
+                'id': feed.id, 'name': feed.name,
+                'status': 'ok' if source_counts[feed.id] else ('disabled' if not feed.enabled else 'unavailable'),
+                'count': source_counts[feed.id], 'checked_at': archive.get('checked_at')
+            } for feed in news_service.feeds]
+            collected = max((item.get('collected_at') or '' for item in archived_items), default=None)
+            restored = {
+                'items': archived_items, 'sources': archive_sources, 'updated_at': collected,
+                'last_attempt_at': archive.get('checked_at'), 'status': 'degraded' if archived_items else 'unavailable',
+                'refreshing': False, 'archive_fallback': True
+            }
+            # Rehydrate a cold process from the durable seven-day database archive.
+            if current_app.extensions['market_cache'].get(news_service.key, allow_stale=True) is None:
+                current_app.extensions['market_cache'].set(news_service.key, restored, news_service.ttl)
+    except Exception:
+        app.logger.warning('Saved news restore unavailable; will retry')
+    finally:
+        app.extensions['news_restore']['retry_after'] = monotonic() + 15
+        app.extensions['news_restore']['lock'].release()
 
 
 @api.get('/news')
@@ -75,6 +137,11 @@ def news():
     region = regions.get(raw_region.lower()) if raw_region else 'All'
     if not region:
         raise BadRequest('region must be All, US, Europe, Asia, India, or Macro')
+    sector = request.args.get('sector', 'All').strip() or 'All'
+    sectors = {name.casefold(): name for name in ('All', *SECTORS)}
+    sector = sectors.get(sector.casefold())
+    if sector is None:
+        raise BadRequest('Unknown news sector')
     query = request.args.get('q', '').strip()
     if len(query) > 120:
         raise BadRequest('q must be at most 120 characters')
@@ -91,28 +158,22 @@ def news():
     # Public requests only read saved headlines. Feed fetching is owned by the
     # authenticated background scheduler, never by a visitor's Refresh button.
     if current_app.extensions['market_cache'].get(news_service.key, allow_stale=True) is None:
-        archive = current_app.extensions['news_history'].query({'region': 'All', 'source': 'all', 'limit': '100'})
-        archived_items = archive.get('items', [])
-        source_counts = {feed.id: sum(item['source_id'] == feed.id for item in archived_items)
-                         for feed in news_service.feeds}
-        source_latest = {}
-        for item in archived_items:
-            stamp = item.get('published_at') or item.get('collected_at') or ''
-            source_latest[item['source_id']] = max(source_latest.get(item['source_id']) or '', stamp)
-        archive_sources = [{
-            'id': feed.id, 'name': feed.name,
-            'status': 'ok' if source_counts[feed.id] else ('disabled' if not feed.enabled else 'unavailable'),
-            'count': source_counts[feed.id], 'checked_at': archive.get('checked_at')
-        } for feed in news_service.feeds]
-        collected = max((item.get('collected_at') or '' for item in archived_items), default=None)
-        restored = {
-            'items': archived_items, 'sources': archive_sources, 'updated_at': collected,
-            'last_attempt_at': archive.get('checked_at'), 'status': 'degraded' if archived_items else 'unavailable',
-            'refreshing': False, 'archive_fallback': True
-        }
-        # Rehydrate a cold process from the durable seven-day database archive.
-        current_app.extensions['market_cache'].set(news_service.key, restored, news_service.ttl)
-    result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True)
+        app = current_app._get_current_object()
+        restore = app.extensions['news_restore']
+        if monotonic() >= restore['retry_after'] and restore['lock'].acquire(blocking=False):
+            try:
+                Thread(target=restore_news_snapshot, args=(app,), daemon=True,
+                       name='restore-news-archive').start()
+            except Exception:
+                restore['lock'].release()
+                raise
+        return jsonify(status='pending', refreshing=True, retry_after_seconds=2,
+                       note='Loading saved headlines…')
+    result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True, sector=sector)
+    result['news_alerts_enabled'] = site_values().get('news_alerts_enabled', False)
+    result['photos_enabled'] = site_values().get('rss_images_enabled', True)
+    if not result['photos_enabled']:
+        result['items'] = [{**item, 'image_url': None} for item in result['items']]
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
@@ -162,9 +223,36 @@ def weekly():
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
+def telegram_snapshot():
+    """Share the verified TTL snapshot across page and version requests."""
+    result = service('telegram').snapshot()
+    return {**result, 'version': snapshot_signature(result)}
+
+
+@api.get('/telegram/version')
+def telegram_version():
+    result = telegram_snapshot()
+    return jsonify({key: result.get(key) for key in
+                    ('status', 'version', 'updated_at', 'refreshing', 'note')}), 503 if result['status'] == 'unavailable' else 200
+
+
 @api.get('/telegram')
 def telegram():
-    result = service('telegram').refresh_now() if request.args.get('refresh') == '1' else service('telegram').snapshot()
+    # Legacy callers remain compatible; paged readers never bypass the shared TTL.
+    paged = 'page' in request.args
+    if paged:
+        try:
+            page = max(1, int(request.args['page']))
+        except (TypeError, ValueError):
+            raise BadRequest('Invalid page') from None
+        result = telegram_snapshot()
+        items = result.get('items', [])
+        total = len(items)
+        page = min(page, max(1, (total + 9) // 10))
+        result = {**result, 'items': items[(page - 1) * 10:page * 10],
+                  'page': page, 'page_size': 10, 'total': total}
+    else:
+        result = service('telegram').refresh_now() if request.args.get('refresh') == '1' else service('telegram').snapshot()
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
@@ -191,6 +279,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     logging.getLogger('yfinance').setLevel(logging.CRITICAL)
     cache = MemoryTTLCache(app.config['CACHE_MAX_ENTRIES'])
     app.extensions['market_cache'] = cache
+    app.extensions['news_restore'] = {'lock': Lock(), 'retry_after': 0}
     timeout = app.config['EXTERNAL_TIMEOUT_SECONDS']
     yahoo = YFinanceProvider(timeout)
     fyers = FyersProvider(app.config['FYERS_CLIENT_ID'], app.config['FYERS_ACCESS_TOKEN'], timeout) if app.config['QUOTE_PROVIDER'] == 'fyers' else None
@@ -204,16 +293,22 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         'events': EventsService(cache, yahoo, app.config['EVENTS_CACHE_TTL'], timeout, app.config['EARNINGS_SYMBOLS']),
         'summary': SummaryService(cache, news_service, app.config),
         'weekly': WeeklyService(cache, yahoo, timeout),
-        'telegram': TelegramService(cache, timeout),
+        'telegram': TelegramService(cache, timeout, app.config['NEWS69_BOT_ORIGIN']),
         'article_summaries': ArticleSummaryService(timeout, ai=ArticleAI(app.config)),
     }
     from services.background import BackgroundReads
     app.extensions['background_reads'] = BackgroundReads(app.extensions['market_services'])
     app.register_blueprint(web)
     app.register_blueprint(api)
+    from seo import seo
+    app.register_blueprint(seo)
     app.extensions['site_settings'] = SettingsService(app)
     init_admin(app)
+    from services.email_routes import install_email
+    install_email(app)
     app.extensions['scheduled_news'] = ScheduledNewsRefresh(app)
+    from services.scheduled_news import ScheduledMarketDataRefresh
+    app.extensions['scheduled_market_data'] = ScheduledMarketDataRefresh(app)
     app.register_blueprint(tasks)
 
     request_slots = BoundedSemaphore(8)
@@ -248,7 +343,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
         response.headers['Content-Security-Policy'] = (
             "default-src 'self'; script-src 'self'; style-src 'self'; "
-            "img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            "img-src 'self' data: https:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         # Google access is scoped to public pages and the required tracking hosts.
         if app.config['GOOGLE_ANALYTICS_ID'] and request.endpoint in ('web.index', 'web.legal_page'):
             policy = response.headers['Content-Security-Policy']
@@ -258,7 +353,13 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         # Reopening the dashboard must fetch the current deployed HTML.
         if response.is_json or request.path.startswith('/admin') or request.endpoint in ('web.index', 'web.legal_page'):
             response.headers['Cache-Control'] = 'no-store'
-        return response
+        if request.path.startswith('/email/') or request.path.startswith('/api/email/'):
+            response.headers['Cache-Control'] = 'no-store'
+            response.headers['Referrer-Policy'] = 'no-referrer'
+            response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+        if request.endpoint == 'email_digest.owner_preview':
+            response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+        return optimize_response(response)
 
     @app.errorhandler(HTTPException)
     def http_error(error):
@@ -280,5 +381,10 @@ def create_app(test_config: Mapping | None = None) -> Flask:
 if __name__ == '__main__':
     application = create_app()
     application.run(host=application.config['HOST'], port=application.config['PORT'], debug=False)
+
+
+
+
+
 
 

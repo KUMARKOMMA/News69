@@ -7,12 +7,17 @@
   <meta name="color-scheme" content="light dark">
   <title>{{ site.name }}</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='cron-mobile-4') }}">
-  <script src="{{ url_for('static', filename='js/app.js', v='cron-mobile-4') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='sectors-twitter-1') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_motion.css', v='motion-1') }}">
+  <script src="{{ url_for('static', filename='js/pagination.js', v='numbered-pages-1') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
+  <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='bandwidth-active-tabs-1') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
-</head>
-<body data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/email_digest.css',v='email-1') }}"><script src="{{ url_for('static',filename='js/email_subscription.js',v='email-1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/tab_themes.css', v='1') }}"><script src="{{ url_for('static', filename='js/tab_themes.js', v='1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/news_filters.css', v='1') }}"><script src="{{ url_for('static', filename='js/news_filters.js', v='1') }}" defer></script></head>
+<body class="{{ 'tab-themes' if site.tab_themes_enabled else '' }}" data-tab-theme="news" data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
   <a class="skip-link" href="#news-section">Skip to headlines</a>
   <header class="masthead">
     <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div>{{ site.name }}<span class="brand-caption">GLOBAL MARKET INTELLIGENCE</span></div></div>
@@ -48,13 +53,24 @@
     </section>
     <div id="panel-news" role="tabpanel" aria-labelledby="tab-news" class="content-grid">
       <section id="news-section" class="news-section" aria-labelledby="news-title">
-        <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">Latest news</h2><span id="news-count" class="count-label">Connecting</span></div><div class="news-actions"><span id="cron-news-countdown" class="cron-news-countdown" role="timer" aria-label="Cron refresh countdown"><span id="cron-news-ring" class="cron-news-ring" aria-hidden="true"><span id="cron-news-seconds">30</span></span><span class="cron-news-label"><strong id="cron-news-title">Next update in</strong><small id="cron-news-clock">05:00</small></span></span><button id="refresh-news" class="refresh-button" type="button">↻ Reload saved news</button></div></div>
-        <p id="source-order-note" class="source-order-note" role="status" aria-live="polite">Publisher tabs · latest story update first</p>
+        <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">Latest news</h2><span id="news-count" class="count-label">Connecting</span></div><div class="news-actions"><span id="cron-news-countdown" class="cron-news-countdown" role="timer" aria-label="Cron refresh countdown"><span id="cron-news-ring" class="cron-news-ring" aria-hidden="true"><span id="cron-news-seconds">30</span></span><span class="cron-news-label"><strong id="cron-news-title">Next update in</strong><small id="cron-news-clock">05:00</small></span></span><button id="refresh-news" class="refresh-button" type="button">↻ Reload saved news</button><button id="news-alerts-open" {% if not site.news_alerts_enabled %}hidden{% endif %} class="refresh-button" type="button" aria-expanded="false" aria-controls="news-alerts-settings">🔔 News alerts</button><button id="email-subscribe-open" class="refresh-button email-subscribe-trigger" type="button">📧 Get daily news by email</button></div></div>
+        <div id="news-alerts-settings" class="news-alert-settings" hidden>
+          <label><input id="news-alerts-enabled" type="checkbox">Notify me about new headlines</label>
+          <p>One alert when a scheduled update adds headlines to your current filters. Alerts appear while Latest News is open. This setting is saved on this browser; it does not enable phone or browser push notifications.</p>
+          <button id="news-alerts-close" class="refresh-button" type="button">Close</button>
+        </div>
+        <p id="source-order-note" class="source-order-note" role="status" aria-live="polite">Sources · latest story update first</p>
         <div id="news-source-tabs" class="news-source-tabs" role="tablist" aria-label="News sources">
           <button id="source-all" type="button" role="tab" aria-selected="true" aria-controls="source-news-panel" tabindex="0" data-source="all" data-name="All sources"><span class="source-tab-label">All sources <span class="source-tab-count">—</span></span><small class="source-tab-time">Pinned · all publishers</small></button>
           {% set names = {'reuters':'Reuters', 'cnbc':'CNBC', 'et':'Economic Times', 'moneycontrol':'Moneycontrol', 'mint':'Livemint', 'yahoo':'Yahoo Finance', 'nikkei':'Nikkei Asia', 'investing':'Investing.com', 'axios':'Axios', 'guardian':'The Guardian', 'bbc':'BBC Business', 'fed':'Federal Reserve'} %}
           {% for feed in news_feeds if feed.tab and feed.enabled %}
           <button id="source-{{ feed.id }}" type="button" role="tab" aria-selected="false" aria-controls="source-news-panel" tabindex="-1" data-source="{{ feed.id }}" data-name="{{ names.get(feed.id, feed.name) }}"><span class="source-tab-label">{{ names.get(feed.id, feed.name) }} <span class="source-tab-count">—</span><span class="source-tab-newest" hidden>Newest</span></span><small class="source-tab-time">Waiting for story time</small></button>
+          {% endfor %}
+        </div>
+        <div id="sector-filters" class="sector-filters" role="group" aria-label="Filter news by sector">
+          <span class="sector-filter-label">Sector:</span>
+          {% for sector in ['All', 'Banking', 'IT', 'Energy', 'Auto', 'Pharma', 'FMCG', 'Metals', 'Realty'] %}
+          <button type="button" class="sector-chip{% if sector == 'All' %} active{% endif %}" data-sector="{{ sector }}" aria-pressed="{{ 'true' if sector == 'All' else 'false' }}">{{ sector }}</button>
           {% endfor %}
         </div>
         <div id="current-news-controls" class="news-controls">
@@ -70,7 +86,7 @@
         <div class="news-source-heading"><span id="selected-news-source">All sources · All regions</span><button id="clear-news-filters" type="button" hidden>Clear filters</button></div>
         <p id="news-notice" class="inline-notice" role="status"></p>
         <div id="news-list" class="news-list" aria-busy="true"></div>
-        <nav id="news-pagination" class="news-pagination" aria-label="News pages" hidden><button id="news-previous" class="refresh-button" type="button">← Previous</button><span id="news-page-label" role="status" aria-live="polite"></span><button id="news-next" class="refresh-button" type="button">Next page →</button></nav>
+        <nav id="news-pagination" class="news-pagination" aria-label="News pages" hidden><button id="news-previous" class="refresh-button" type="button">← Previous</button><div id="news-page-numbers" class="page-number-buttons" role="group" aria-label="Page numbers"></div><span id="news-page-label" role="status" aria-live="polite"></span><button id="news-next" class="refresh-button" type="button">Next page →</button></nav>
         <div id="news-footer" class="section-footnote"></div>
         </div>
         <section id="history-news-panel" role="region" aria-labelledby="source-history" hidden>
@@ -80,7 +96,7 @@
           <div class="history-filters"><label>From<input id="history-from" type="date"></label><label>Through<input id="history-to" type="date"></label><label>Publisher<select id="history-source"><option value="all">All publishers</option></select></label><label>Region<select id="history-region">{% for region in ['All', 'US', 'Europe', 'Asia', 'India', 'Macro'] %}<option>{{ region }}</option>{% endfor %}</select></label></div>
           <div class="history-search"><input id="history-search" type="search" maxlength="120" placeholder="Search archived headlines and summaries…" aria-label="Search history"><button id="history-reset" class="refresh-button" type="button">Reset filters</button></div>
           <p id="history-notice" class="inline-notice" role="status">History begins collecting when feeds are checked. Earlier stories appear only if the feeds still provide them.</p>
-          <p id="history-count" class="section-note" role="status" aria-live="polite"></p><div id="history-list" class="news-list"></div><nav id="history-pagination" class="news-pagination" aria-label="News history pages" hidden><button id="history-previous" class="refresh-button" type="button">← Previous</button><span id="history-page-label" role="status" aria-live="polite"></span><button id="history-next" class="refresh-button" type="button">Next page →</button></nav>
+          <p id="history-count" class="section-note" role="status" aria-live="polite"></p><div id="history-list" class="news-list"></div><nav id="history-pagination" class="news-pagination" aria-label="News history pages" hidden><button id="history-previous" class="refresh-button" type="button">← Previous</button><div id="history-page-numbers" class="page-number-buttons" role="group" aria-label="Page numbers"></div><span id="history-page-label" role="status" aria-live="polite"></span><button id="history-next" class="refresh-button" type="button">Next page →</button></nav>
           <p class="section-footnote">Full articles are not stored. Records older than seven days are excluded automatically. Original publisher links remain available.</p>
         </section>
       </section>
@@ -131,13 +147,11 @@
       <p class="section-footnote">Headlines provide context alongside observed market moves. They do not establish what caused a price change. News coverage is a selected sample, not a complete archive.</p>
       <details class="source-panel"><summary>Weekly report sources</summary><ul id="weekly-sources"></ul></details>
     </section>
-    <section id="panel-telegram" role="tabpanel" aria-labelledby="tab-telegram" hidden>
+    <section id="panel-telegram" class="twitter-feed" role="tabpanel" aria-labelledby="tab-telegram" hidden>
       <div class="section-heading"><div><div class="eyebrow">NEWS 69 ON TELEGRAM</div><h2>@news69k</h2></div><a class="refresh-button" href="https://t.me/news69k" target="_blank" rel="noopener noreferrer">Join Channel ↗</a></div>
-      <p class="subtitle">Posts from @news69k follow the owner’s auto-delete settings. Media opens in Telegram.</p>
       <div class="section-heading"><span id="telegram-updated" class="section-note">Updates every 10 seconds while this tab is open</span><button id="refresh-telegram" class="refresh-button" type="button">↻ Refresh posts</button></div>
       <p id="telegram-notice" class="inline-notice" role="status"></p>
-      <div id="telegram-posts" class="news-list" aria-live="polite"></div><nav id="telegram-pagination" class="news-pagination" aria-label="Telegram post pages" hidden><button id="telegram-previous" class="refresh-button" type="button">← Previous</button><span id="telegram-page-label" role="status"></span><button id="telegram-next" class="refresh-button" type="button">Next →</button></nav>
-      <p class="panel-footnote">Posts appear after the bot receives them. Older channel history is not imported. Channel deletions are not automatically synchronized.</p>
+      <div id="telegram-posts" class="news-list" aria-live="polite"></div><nav id="telegram-pagination" class="news-pagination" aria-label="Telegram post pages" hidden><button id="telegram-previous" class="refresh-button" type="button">← Previous</button><div id="telegram-page-numbers" class="page-number-buttons" role="group" aria-label="Page numbers"></div><span id="telegram-page-label" role="status"></span><button id="telegram-next" class="refresh-button" type="button">Next →</button></nav>
     </section>
     <section id="panel-contact" class="panel contact-panel" role="tabpanel" aria-labelledby="tab-contact" hidden>
       <div class="eyebrow">GET IN TOUCH</div><h2>Contact Us</h2>
@@ -148,7 +162,18 @@
     {% include 'partials/footer.html' %}
   </main>
   <div id="announcement" class="sr-only" role="status" aria-live="polite"></div>
+  <aside id="news-alert-toast" class="news-alert-toast" aria-label="News update" hidden>
+    <div role="status" aria-live="polite" aria-atomic="true"><strong id="news-alert-title"></strong><p id="news-alert-details"></p></div>
+    <div class="news-alert-actions"><button id="news-alert-view" class="refresh-button" type="button">View new headlines</button><button id="news-alert-dismiss" class="refresh-button" type="button">Dismiss</button></div>
+  </aside>
   <noscript><p class="notice">JavaScript is required to load quotes, headlines and the event calendar.</p></noscript>
-{% include 'partials/analytics-controls.html' %}</body>
+{% include 'partials/analytics-controls.html' %}{% include 'email/subscription_form.html' %}</body>
 </html>
+
+
+
+
+
+
+
 

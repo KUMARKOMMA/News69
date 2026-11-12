@@ -10,9 +10,12 @@ from werkzeug.exceptions import ServiceUnavailable, BadRequest, Conflict, Unauth
 
 log=logging.getLogger(__name__)
 BOT_ORIGIN='https://telegram-bot-multi-user.onrender.com'
-DEFAULT_SETTINGS={'name':'News 69','contact':'Kumar','email':'kommasvjc@gmail.com','telegram_url':'https://t.me/pikinava','theme':'dark',
+# A sleeping Render Free bot can take about a minute to wake; other external calls stay capped at 8 seconds.
+ADMIN_BRIDGE_TIMEOUT=75
+# External photos wait for the persisted preference on a cold start.
+DEFAULT_SETTINGS={'name':'News 69','contact':'Kumar','email':'kommasvjc@gmail.com','telegram_url':'https://t.me/pikinava','theme':'dark','tab_themes_enabled':True,
  'news_seconds':300,'quotes_seconds':60,'telegram_seconds':10,'new_badge_seconds':5,
- 'tab_labels':{'news':'Latest news','markets':'Markets & indices','assets':'COMMODITIES','horizon':'EVENTS','weekly':'Last Week','telegram':'Telegram','contact':'Contact Us'},'saved_news':True,'ai_summary':True,
+ 'tab_labels':{'news':'Latest news','markets':'Markets & indices','assets':'COMMODITIES','horizon':'EVENTS','weekly':'Last Week','telegram':'Telegram','contact':'Contact Us'},'saved_news':True,'ai_summary':True,'rss_images_enabled':False,'news_alerts_enabled':False,
  'notice':'Not investment advice. Market information is for education and general information only. Verify sources before making financial decisions.'}
 
 
@@ -25,7 +28,8 @@ def bridge(config,path,*,method='GET',payload=None):
     if len(secret)<32:raise ServiceUnavailable('Owner administration is not configured')
     kwargs={'headers':{'Authorization':'Bearer '+secret}}
     if payload is not None:kwargs['json']=payload
-    try:return json.loads(fetch(BOT_ORIGIN+'/bridge/news69/'+path,method=method,timeout=8,**kwargs))
+    try:return json.loads(fetch(config.get('NEWS69_BOT_ORIGIN',BOT_ORIGIN)+'/bridge/news69/'+path,method=method,
+                                   timeout=ADMIN_BRIDGE_TIMEOUT,max_timeout=ADMIN_BRIDGE_TIMEOUT,**kwargs))
     except Exception as error:
         response=getattr(error,'response',None)
         status=getattr(response,'status_code',None)
@@ -77,7 +81,12 @@ class SettingsService:
                        fallback_url=f.get('fallback_url',''),tab=f.get('tab',True),managed=trusted.get(f['id'])!=(f['url'],f.get('fallback_url',''))) for f in value['sources']]
                 if news_lock_held or news.lock.acquire(blocking=False):
                     try:
-                        news.feeds=feeds;news.cache.delete(news.key);self.feed_revision=value['revision']
+                        if news.feeds!=feeds:
+                            news.feeds=feeds;news.cache.delete(news.key)
+                        self.feed_revision=value['revision']
                     finally:
                         if not news_lock_held:news.lock.release()
+
+
+
 
