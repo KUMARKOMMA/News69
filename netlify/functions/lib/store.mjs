@@ -1,21 +1,25 @@
 import { getStore } from "@netlify/blobs";
 
-const store = getStore({ name: "news69-primary", consistency: "strong" });
+// Open the shared store at operation time so each invocation uses the
+// current Netlify Functions storage context instead of a captured token.
+function primaryStore() {
+  return getStore({ name: "news69-primary", consistency: "strong" });
+}
 
 export async function readJSON(key, fallback = null) {
   try {
-    return (await store.get(key, { type: "json" })) ?? fallback;
+    return (await primaryStore().get(key, { type: "json" })) ?? fallback;
   } catch {
     return fallback;
   }
 }
 
 export async function writeJSON(key, value) {
-  await store.setJSON(key, value);
+  await primaryStore().setJSON(key, value);
 }
 
 export async function removeKey(key) {
-  await store.delete(key);
+  await primaryStore().delete(key);
 }
 
 export function jsonResponse(body, status = 200, headers = {}) {
@@ -25,11 +29,19 @@ export function jsonResponse(body, status = 200, headers = {}) {
   });
 }
 
-
 export async function versionedJSON(key) {
-  return await store.getWithMetadata(key, {type:'json'});
+  return await primaryStore().getWithMetadata(key, { type: "json" });
 }
-export async function conditionalJSON(key,value,etag) {
-  const result=await store.setJSON(key,value,etag?{onlyIfMatch:etag}:{onlyIfNew:true});
-  if(!result.modified)throw Object.assign(new Error('Saved data changed. Reload before retrying.'),{status:409});
+
+export async function conditionalJSON(key, value, etag) {
+  const result = await primaryStore().setJSON(
+    key,
+    value,
+    etag ? { onlyIfMatch: etag } : { onlyIfNew: true },
+  );
+  if (!result.modified) {
+    throw Object.assign(new Error("Saved data changed. Reload before retrying."), {
+      status: 409,
+    });
+  }
 }
