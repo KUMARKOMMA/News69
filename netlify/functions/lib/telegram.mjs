@@ -1,5 +1,4 @@
 import { readJSON, writeJSON, versionedJSON, conditionalJSON } from "./store.mjs";
-import { lease } from "./atomic.mjs";
 
 export const CHANNEL = "news69k";
 const emptyState = () => ({
@@ -37,14 +36,9 @@ async function loadBotFeed() {
   const cached = await readJSON(cacheKey, null);
   const cachedAt = Date.parse(cached?.fetched_at || "");
   if (cached?.feed && Number.isFinite(cachedAt) && Date.now() - cachedAt < 10_000) return cached.feed;
-
   if (botFeedInFlight) return botFeedInFlight;
+
   botFeedInFlight = (async () => {
-    const release = await lease("telegram:bot-feed-refresh", 20);
-    if (!release) {
-      if (cached?.feed) return cached.feed;
-      throw new Error("Telegram feed refresh is already in progress");
-    }
     try {
       const configuredBase = process.env.NEWS69_ADMIN_BRIDGE_URL || "https://pikinavbot-kumar2.onrender.com";
       const base = new URL(configuredBase);
@@ -61,10 +55,11 @@ async function loadBotFeed() {
       if (feed?.status !== "ok" || !Array.isArray(feed.items) || feed.items.length > 50) {
         throw new Error("Telegram bridge returned an invalid feed");
       }
+      const channel = /^[a-z][a-z0-9_]{4,31}$/.test(String(feed.channel || "")) ? feed.channel : CHANNEL;
       const normalized = {
         status: "ok",
-        channel: /^[a-z][a-z0-9_]{4,31}$/.test(String(feed.channel || "")) ? feed.channel : CHANNEL,
-        channel_url: `https://t.me/${/^[a-z][a-z0-9_]{4,31}$/.test(String(feed.channel || "")) ? feed.channel : CHANNEL}`,
+        channel,
+        channel_url: `https://t.me/${channel}`,
         items: feed.items.filter((post) => post && typeof post.id === "string").map((post) => ({
           id: post.id.slice(0, 80),
           channel: /^[a-z][a-z0-9_]{4,31}$/.test(String(post.channel || feed.channel || "")) ? (post.channel || feed.channel) : CHANNEL,
@@ -80,13 +75,16 @@ async function loadBotFeed() {
         paused: Boolean(feed.paused),
         note: "",
       };
-      await writeJSON(cacheKey, { feed: normalized, fetched_at: new Date().toISOString() });
+      try {
+        await writeJSON(cacheKey, { feed: normalized, fetched_at: new Date().toISOString() });
+      } catch {
+        // A cache write failure must not hide a successfully fetched public feed.
+      }
       return normalized;
     } catch (error) {
       if (cached?.feed) return cached.feed;
       throw error;
     } finally {
-      await release().catch(() => {});
       botFeedInFlight = null;
     }
   })();
@@ -94,7 +92,12 @@ async function loadBotFeed() {
 }
 
 export async function publicTelegram() {
-  const state = await adminTelegramState();
+  let state;
+  try {
+    state = await adminTelegramState();
+  } catch {
+    state = emptyState();
+  }
   const remote = await loadBotFeed();
   const now = Date.now();
   const hidden = new Set(state.feed.hidden_ids || []);
