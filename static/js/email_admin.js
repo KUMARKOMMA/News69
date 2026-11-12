@@ -57,3 +57,9 @@ document.getElementById('email-preview-slot').addEventListener('change',()=>{
  document.getElementById('email-preview-all').href='/admin/api/email/preview?kind=digest&format=text&slot='+encodeURIComponent(document.getElementById('email-preview-slot').value);
 });
 
+
+document.getElementById('email-webhook-setup')?.addEventListener('click',async()=>{
+ const button=document.getElementById('email-webhook-setup');button.disabled=true;
+ try{const result=await api('email/webhook-setup',{method:'POST',body:'{}'});emailOwnerNote(result.note);}
+ catch(error){emailOwnerNote(error.message,true);}finally{button.disabled=false;}
+});

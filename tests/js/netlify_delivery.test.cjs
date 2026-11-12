@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');const path=require('node:path');const vm=require('node:vm');const crypto=require('node:crypto');
 (async()=>{
+ const webhookWrites=[];let fixtureWebhook=null;
  const rows=new Map();let serial=0,smtpCalls=0,telegramCalls=0,ambiguousEmail=false,ambiguousTelegram=false;
  const backend={
   async getWithMetadata(k){const v=rows.get(k);return v?{data:structuredClone(v.data),etag:v.etag}:null;},
@@ -8,6 +9,8 @@ const fs=require('node:fs');const path=require('node:path');const vm=require('no
  };
  const env={NEWS69_ADMIN_BRIDGE_SECRET:'fixture-admin-secret-at-least-32-characters',EMAIL_TOKEN_SECRET:'fixture-email-secret-at-least-32-characters',EMAIL_TASK_SECRET:'fixture-email-task-secret-at-least-32',EMAIL_WEBHOOK_SECRET:'fixture-webhook-secret-at-least-32',EMAIL_POSTAL_ADDRESS:'Fixture address',BREVO_API_KEY:'fixture-key',BREVO_SENDER_EMAIL:'owner@example.invalid',EMAIL_OWNER_EMAIL:'owner@example.invalid',EMAIL_DELIVERY_ENABLED:'true',NEWS69_PUBLISH_ENABLED:'true',NEWS69_TELEGRAM_BOT_TOKEN:'fixture-token',CONTEXT:'deploy-preview',URL:'https://fixture.example'};
  const context=vm.createContext({Buffer,URL,Request,Response,Headers,Date,Intl,console,structuredClone,process:{env},AbortSignal,fetch:async(url,options={})=>{
+  if(url==='https://api.brevo.com/v3/webhooks?type=transactional')return Response.json({webhooks:[{id:99,type:'transactional',url:'https://unrelated.invalid/callback'},...(fixtureWebhook?[fixtureWebhook]:[])]});
+  if(url==='https://api.brevo.com/v3/webhooks'||url==='https://api.brevo.com/v3/webhooks/42'){const p=JSON.parse(options.body);webhookWrites.push({url,method:options.method,payload:p});fixtureWebhook={...p,id:42};return Response.json({id:42});}
   if(url==='https://api.brevo.com/v3/account')return Response.json({plan:[{type:'free',creditsType:'sendLimit',credits:300}],relay:{enabled:true}});
   if(url==='https://api.brevo.com/v3/senders')return Response.json({senders:[{email:'owner@example.invalid',active:true}]});
   if(url==='https://api.brevo.com/v3/smtp/email'){smtpCalls++;if(ambiguousEmail)throw Error('Fixture timeout');return Response.json({messageId:'fixture-id'});}
@@ -34,6 +37,7 @@ const fs=require('node:fs');const path=require('node:path');const vm=require('no
  async function api(name){const module=await load(path.resolve('netlify/functions/lib/'+name+'.mjs'));await module.evaluate();return module.namespace;}
  const atomic=await api('atomic');await Promise.all(Array.from({length:10},()=>atomic.mutateJSON('counter',{n:0},v=>++v.n)));assert.equal(rows.get('counter').data.n,10,'CAS must not lose concurrent updates');
  const email=await api('email'),pub=await api('publishing');
+ const callback=await email.configureEmailWebhook();await email.configureEmailWebhook();assert.equal(callback.url,'https://fixture.example/api/email/webhook');assert.deepEqual(webhookWrites.map(w=>w.method),['POST','PUT']);assert.equal(webhookWrites[1].url,'https://api.brevo.com/v3/webhooks/42');assert.equal(webhookWrites[0].payload.auth.token,env.EMAIL_WEBHOOK_SECRET);assert.ok(!JSON.stringify(callback).includes(env.EMAIL_WEBHOOK_SECRET));assert.equal(smtpCalls,0,'Webhook configuration must not send messages');
  assert.equal(email.emailUnlocked(),false);assert.equal(pub.publishingUnlocked(),false);
  assert.equal((await email.runEmail()).status,'paused');assert.equal((await pub.runPublishing()).status,'paused');assert.equal(smtpCalls+telegramCalls,0,'Previews must never send');
  const window=email.digestWindow({send_time:'08:00',start_time:'00:00',end_time:'08:00'},'Asia/Kolkata',Date.parse('2026-11-11T03:00:00Z'));

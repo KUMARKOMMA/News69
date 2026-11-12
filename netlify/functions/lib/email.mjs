@@ -21,7 +21,23 @@ function formToken(){const raw=randomBytes(24).toString('base64url')+'.'+(Date.n
 function csrf(request){const supplied=request.headers.get('x-csrf-token')||'',cookie=csrfCookie(request),parts=cookie.split('.');if(request.headers.get('origin')!==new URL(request.url).origin||!equal(cookie,supplied)||parts.length!==3||Number(parts[1])<Date.now()||!equal(parts[2],createHmac('sha256',process.env.NEWS69_ADMIN_BRIDGE_SECRET||'').update(parts.slice(0,2).join('.')).digest('base64url')))throw error('Refresh the email form and try again',403);}
 async function body(request,max=2048){const raw=await request.text();if(Buffer.byteLength(raw)>max)throw error('Request too large',413);let data;try{data=JSON.parse(raw);}catch{throw error('Supply JSON');}if(!data||typeof data!=='object'||Array.isArray(data))throw error('Supply a JSON object');return data;}
 function clean(s){s.quota=s.quota.filter(x=>x.at>Date.now()-DAY);s.attempts=s.attempts.filter(x=>x.at>Date.now()-DAY);s.jobs=[...s.jobs.filter(j=>['pending','sending','claimed'].includes(j.status)),...s.jobs.filter(j=>!['pending','sending','claimed'].includes(j.status)&&Date.parse(j.created_at)>Date.now()-180*DAY).slice(-2500)].sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));for(const [k,v]of Object.entries(s.editions))if(v<Date.now()-180*DAY)delete s.editions[k];}
-async function brevo(path,payload){let res;try{res=await fetch('https://api.brevo.com/v3'+path,{method:payload?'POST':'GET',headers:{'api-key':process.env.BREVO_API_KEY||'','Content-Type':'application/json',Accept:'application/json'},...(payload?{body:JSON.stringify(payload)}:{}),signal:AbortSignal.timeout(8000)});}catch{throw error('Email provider request unconfirmed',503);}let data={};try{data=await res.json();}catch{}return {ok:res.ok,status:res.status,data};}
+async function brevo(path,payload,method=payload?'POST':'GET'){let res;try{res=await fetch('https://api.brevo.com/v3'+path,{method,headers:{'api-key':process.env.BREVO_API_KEY||'','Content-Type':'application/json',Accept:'application/json'},...(payload?{body:JSON.stringify(payload)}:{}),signal:AbortSignal.timeout(8000)});}catch{throw error('Email provider request unconfirmed',503);}let data={};try{data=await res.json();}catch{}return {ok:res.ok,status:res.status,data};}
+export async function configureEmailWebhook(){
+ if(emailMissing().length)throw error('Email setup is incomplete',503);
+ const release=await lease('email:webhook-setup',60);if(!release)throw error('Webhook setup is already running',409);
+ try{
+  const url=origin()+'/api/email/webhook';
+  const listed=await brevo('/webhooks?type=transactional');
+  if(!listed.ok||!Array.isArray(listed.data.webhooks))throw error('Could not read email webhook configuration',503);
+  const own=listed.data.webhooks.filter(w=>w.url===url&&w.type==='transactional');
+  if(own.length>1)throw error('Multiple website callbacks exist; review them in Brevo',409);
+  const payload={url,type:'transactional',description:'News69 delivery status',events:['sent','delivered','hardBounce','softBounce','blocked','spam','invalid','deferred','unsubscribed'],auth:{type:'bearer',token:process.env.EMAIL_WEBHOOK_SECRET}};
+  const id=own[0]?.id;if(id!==undefined&&(!Number.isSafeInteger(id)||id<1))throw error('Invalid provider webhook identifier',503);
+  const saved=await brevo(id?'/webhooks/'+id:'/webhooks',payload,id?'PUT':'POST');
+  if(!saved.ok)throw error('Email webhook setup was rejected by the provider',503);
+  const result={url,configured_at:iso()};await writeJSON('email:webhook-check',result);return result;
+ }finally{await release();}
+}
 export async function verifyEmailProvider(ownerTest=false){
   if(emailMissing().length)throw error('Email setup is incomplete',503);
   const account=await brevo('/account');if(!account.ok)throw error('Could not verify the email provider',409);
@@ -125,6 +141,7 @@ export async function emailAdmin(request,path,data={}){
  if(path==='email')return jsonResponse(await emailStatus());
  if(path==='email/settings'){await mutateJSON(KEY,emptyEmail(),s=>{s.settings=validateEmailSettings(data,s.settings);for(const j of s.jobs)if(j.kind==='digest'&&j.status==='pending')j.status='cancelled';});return jsonResponse(await emailStatus());}
  if(path==='email/check'){await verifyEmailProvider(true);return jsonResponse({ok:true,note:'Brevo free plan, sender and owner address verified.',state:await emailStatus()});}
+ if(path==='email/webhook-setup'){await configureEmailWebhook();return jsonResponse({ok:true,note:'Authenticated delivery-status callback configured for this website. No email sent.'});}
  const url=new URL(request.url),slot=data.slot_id||url.searchParams.get('slot')||'evening';
  if(!['morning','evening'].includes(slot))throw error('Invalid digest slot');
  if(path==='email/preview'){

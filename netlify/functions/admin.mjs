@@ -162,7 +162,7 @@ export default async (request) => {
       await requireCsrf(request); return jsonResponse(await publishingAction(await readBody(request)));
     }
     if (pathname === "email" || pathname.startsWith("email/")) {
-      const allowed = method === "GET" ? ["email", "email/preview"] : method === "POST" ? ["email/settings", "email/check", "email/test"] : [];
+      const allowed = method === "GET" ? ["email", "email/preview"] : method === "POST" ? ["email/settings", "email/check", "email/test", "email/webhook-setup"] : [];
       if (!allowed.includes(pathname)) return responseError("Not found", 404);
       if (method === "POST") await requireCsrf(request);
       else if (!await requireOwner(request)) return responseError("Sign in to continue", 401);
