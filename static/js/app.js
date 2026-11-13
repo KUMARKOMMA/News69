@@ -16,7 +16,7 @@ let newsBoundary = null;
 let newsReloadAt = null;
 let newsReloadTriggered = false;
 const QUOTE_INTERVAL = Number(siteConfig.quotes_seconds || 60) * 1000;
-const TELEGRAM_INTERVAL = Number(siteConfig.telegram_seconds || 10) * 1000;
+const TELEGRAM_INTERVAL = Math.max(60, Number(siteConfig.telegram_seconds) || 60) * 1000;
 const whatsappShare = document.getElementById('whatsapp-share');
 if (whatsappShare) {
   const shareText = (document.title || 'News 69') + ' — ' + window.location.href;
@@ -1094,7 +1094,7 @@ async function refreshTelegram(force = false, page = telegramPage) {
   button.disabled = true;
   button.textContent = 'Refreshing posts…';
   $('telegram-posts').setAttribute('aria-busy', 'true');
-  $('telegram-notice').textContent = 'Checking the latest posts and admin deletions…';
+  $('telegram-notice').textContent = 'Checking Telegram’s public channel preview…';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
@@ -1115,7 +1115,7 @@ async function refreshTelegram(force = false, page = telegramPage) {
       const heading = $('telegram-channel-name'), join = $('telegram-channel-link'), description = $('telegram-channel-description');
       if (heading) heading.textContent = '@' + data.channel;
       if (join) join.href = 'https://t.me/' + data.channel;
-      if (description) description.textContent = 'New posts come from @' + data.channel + '. Retained copies show their original channel and follow the owner’s auto-delete settings.';
+      if (description) description.textContent = 'Recent public posts from @' + data.channel + '. Read directly from Telegram; no saved archive or website hide/expiry rules.';
     }
     telegramItems = data.items;
     telegramTotal = Number.isInteger(data.total) ? data.total : null;
@@ -1123,12 +1123,12 @@ async function refreshTelegram(force = false, page = telegramPage) {
     telegramVersion = data.refreshing ? null : data.version;
     telegramNote = data.note || '';
     renderTelegramPosts();
-    $('telegram-updated').textContent = data.updated_at ? 'Last checked: ' + new Date(data.updated_at).toLocaleTimeString('en-IN', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', second:'2-digit'}) + ' IST' + ' · refreshes every ' + TELEGRAM_INTERVAL / 1000 + ' sec' : 'Waiting for channel posts';
+    $('telegram-updated').textContent = data.updated_at ? 'Latest post: ' + new Date(data.updated_at).toLocaleTimeString('en-IN', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', second:'2-digit'}) + ' IST' + ' · refreshes every ' + TELEGRAM_INTERVAL / 1000 + ' sec' : 'Waiting for channel posts';
   } catch {
     // Do not keep an unverified copy of a post the owner may have deleted.
     telegramItems = []; telegramTotal = 0; telegramVersion = null; renderTelegramPosts();
     $('telegram-updated').textContent = 'Latest posts could not be verified';
-    $('telegram-notice').textContent = 'Refresh failed. Old posts are hidden because they may have been deleted. Please try Refresh posts again.';
+    $('telegram-notice').textContent = 'Telegram’s public preview could not be read. Try Refresh posts again, or open the channel in Telegram.';
   } finally {
     clearTimeout(timer); telegramPending = false; button.disabled = false;
     button.textContent = '↻ Refresh posts';

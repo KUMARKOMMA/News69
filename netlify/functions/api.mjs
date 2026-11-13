@@ -115,7 +115,7 @@ export default async (request, context) => {
       const queued = await triggerBackground(request, [{ type: "article", id: item.id }]);
       return jsonResponse(queued ? { status: "pending" } : { status: "unavailable", note: "Summary unavailable. Read the original article for details." }, queued ? 202 : 200, { "Retry-After": "2" });
     }
-    if (method === "GET" && path === "telegram/version") {const data=await publicTelegram();return jsonResponse({version:createHash("sha256").update(JSON.stringify(data)).digest("hex"),updated_at:new Date().toISOString(),status:data.status});}
+    if (method === "GET" && path === "telegram/version") {const data=await publicTelegram();return jsonResponse({version:createHash("sha256").update(JSON.stringify(data)).digest("hex"),updated_at:data.updated_at,status:data.status,note:data.note},data.status==="unavailable"?503:200);}
     if (method === "GET" && path === "market-data/version") {
       const settings=await site(),quotes=await readJSON("market:quotes",null),events=await readJSON("market:events",null);
       const scope=(value,seconds)=>({version:value?.updated_at||null,schedule:{interval_seconds:seconds,next_scheduled_at:new Date((Math.floor(Date.now()/(seconds*1000))+1)*seconds*1000).toISOString()}});
@@ -123,6 +123,7 @@ export default async (request, context) => {
     }
     if (method === "GET" && path === "telegram") {
       const all=await publicTelegram(),version=createHash("sha256").update(JSON.stringify(all)).digest("hex");
+      if(all.status==="unavailable")return snapshot(request,{...all,version},503);
       if(!url.searchParams.has("page"))return snapshot(request,{...all,version});
       const requested=Number(url.searchParams.get("page"));if(!Number.isInteger(requested)||requested<1)return responseError("Invalid page",400);
       const page=Math.min(requested,Math.max(1,Math.ceil(all.items.length/10)));

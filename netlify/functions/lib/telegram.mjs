@@ -1,4 +1,4 @@
-import { readJSON, writeJSON, versionedJSON, conditionalJSON } from "./store.mjs";
+import { load } from "cheerio";
 
 export const CHANNEL = "news69k";
 const emptyState = () => ({
@@ -21,6 +21,7 @@ const emptyState = () => ({
 });
 
 export async function adminTelegramState() {
+  const { versionedJSON } = await import("./store.mjs");
   const record = await versionedJSON("telegram:state");
   const saved = record?.data;
   const defaults = emptyState();
@@ -29,107 +30,100 @@ export async function adminTelegramState() {
   return value;
 }
 
-let botFeedInFlight = null;
-
-async function loadBotFeed() {
-  const cacheKey = "telegram:bot-feed-cache";
-  const cached = await readJSON(cacheKey, null);
-  const cachedAt = Date.parse(cached?.fetched_at || "");
-  if (cached?.feed && Number.isFinite(cachedAt) && Date.now() - cachedAt < 10_000) return cached.feed;
-  if (botFeedInFlight) return botFeedInFlight;
-
-  botFeedInFlight = (async () => {
-    try {
-      const currentBotOrigin = "https://telegram-bot-multi-user-86lz.onrender.com";
-      const configuredBase = (process.env.NEWS69_ADMIN_BRIDGE_URL || "").trim();
-      const legacyBotOrigins = new Set([
-        "https://pikinavbot-kumar2.onrender.com",
-        "https://telegram-bot-multi-user.onrender.com",
-      ]);
-      const selectedBase = !configuredBase || legacyBotOrigins.has(configuredBase.replace(/\/+$/, ""))
-        ? currentBotOrigin
-        : configuredBase;
-      const base = new URL(selectedBase);
-      if (base.protocol !== "https:" || base.username || base.password || base.pathname !== "/" || base.search || base.hash) {
-        throw new Error("Telegram bridge URL must be an HTTPS origin");
-      }
-      const response = await fetch(new URL("/public/news69-channel", base), {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(8000),
-        redirect: "error",
-      });
-      if (!response.ok) throw new Error(`Telegram bridge returned HTTP ${response.status}`);
-      const feed = await response.json();
-      if (feed?.status !== "ok" || !Array.isArray(feed.items) || feed.items.length > 50) {
-        throw new Error("Telegram bridge returned an invalid feed");
-      }
-      const channel = /^[a-z][a-z0-9_]{4,31}$/.test(String(feed.channel || "")) ? feed.channel : CHANNEL;
-      const normalized = {
-        status: "ok",
-        channel,
-        channel_url: `https://t.me/${channel}`,
-        items: feed.items.filter((post) => post && typeof post.id === "string").map((post) => ({
-          id: post.id.slice(0, 80),
-          channel: /^[a-z][a-z0-9_]{4,31}$/.test(String(post.channel || feed.channel || "")) ? (post.channel || feed.channel) : CHANNEL,
-          message_id: String(post.message_id || ""),
-          text: String(post.text || "").slice(0, 6000),
-          published_at: String(post.published_at || ""),
-          edited_at: post.edited_at ? String(post.edited_at) : null,
-          url: typeof post.url === "string" && /^https:\/\/t\.me\/[a-zA-Z0-9_]+\/\d+$/.test(post.url) ? post.url : "",
-          has_media: Boolean(post.has_media),
-          expires_at: post.expires_at ? String(post.expires_at) : null,
-        })),
-        updated_at: String(feed.updated_at || new Date().toISOString()),
-        paused: Boolean(feed.paused),
-        note: "",
-      };
-      try {
-        await writeJSON(cacheKey, { feed: normalized, fetched_at: new Date().toISOString() });
-      } catch {
-        // A cache write failure must not hide a successfully fetched public feed.
-      }
-      return normalized;
-    } catch (error) {
-      if (cached?.feed) return cached.feed;
-      throw error;
-    } finally {
-      botFeedInFlight = null;
-    }
-  })();
-  return botFeedInFlight;
+// Public feed: no bot credentials, database, Blobs or saved post state.
+const MAX_HTML_BYTES = 2_000_000;
+function channelName(value = process.env.NEWS69_PUBLIC_TELEGRAM_CHANNEL || CHANNEL) {
+  const channel = String(value).trim().replace(/^@/, "").toLowerCase();
+  if (!/^[a-z][a-z0-9_]{4,31}$/.test(channel)) throw new Error("Invalid public Telegram channel");
+  return channel;
 }
 
-export async function publicTelegram() {
-  let state;
-  try {
-    state = await adminTelegramState();
-  } catch {
-    state = emptyState();
+export function parsePublicTelegram(html, requestedChannel = CHANNEL) {
+  const channel = channelName(requestedChannel);
+  const $ = load(html);
+  const messages = $(".tgme_widget_message[data-post]");
+  if (!messages.length && !$(".tgme_channel_history").length) {
+    throw new Error("Telegram public preview is unavailable or its format changed");
   }
-  const remote = await loadBotFeed();
-  const now = Date.now();
-  const hidden = new Set(state.feed.hidden_ids || []);
-  const localById = new Map((state.feed.items || []).map((post) => [String(post.id), post]));
-  const items = remote.items
-    .filter((post) => !hidden.has(post.id) && (!post.expires_at || Date.parse(post.expires_at) > now))
-    .map((post) => {
-      const local = localById.get(post.id);
-      return local && Object.hasOwn(local, "expires_at") ? { ...post, expires_at: local.expires_at } : post;
-    })
-    .filter((post) => !post.expires_at || Date.parse(post.expires_at) > now);
-  const paused = Boolean(state.feed.paused || remote.paused);
+  const found = new Map();
+  messages.each((_, element) => {
+    const message = $(element);
+    const identity = String(message.attr("data-post") || "").match(/^([a-zA-Z][a-zA-Z0-9_]{4,31})\/([0-9]{1,20})$/);
+    if (!identity || identity[1].toLowerCase() !== channel) return;
+    const date = message.find(".tgme_widget_message_date time[datetime]").first().attr("datetime");
+    if (!date || !Number.isFinite(Date.parse(date))) return;
+    const body = message.find(".tgme_widget_message_text").first().clone();
+    body.find("script, style, iframe").remove();
+    body.find("br").replaceWith("\n");
+    let text = body.text().replace(/\r/g, "").replace(/[ \t]+\n/g, "\n").trim().slice(0, 6000);
+    const hasMedia = message.find(".tgme_widget_message_photo_wrap, .tgme_widget_message_video_player, .tgme_widget_message_document_wrap, .tgme_widget_message_voice_player, .tgme_widget_message_sticker_wrap").length > 0;
+    if (!text && !hasMedia) return;
+    if (!text) text = "Media post — open in Telegram to view.";
+    const id = identity[2];
+    found.set(id, {
+      id: channel + "/" + id, channel, message_id: id, text,
+      published_at: new Date(date).toISOString(), edited_at: null,
+      url: "https://t.me/" + channel + "/" + id,
+      has_media: hasMedia, expires_at: null,
+    });
+  });
+  if (messages.length && !found.size) throw new Error("Telegram preview contained no readable posts");
+  const items = [...found.values()].sort((a, b) => {
+    const x = BigInt(a.message_id), y = BigInt(b.message_id);
+    return x === y ? 0 : x > y ? -1 : 1;
+  }).slice(0, 50);
   return {
-    status: "ok",
-    items,
-    channel: remote.channel || state.source.channel || CHANNEL,
-    channel_url: remote.channel_url || `https://t.me/${remote.channel || CHANNEL}`,
-    updated_at: remote.updated_at || null,
-    paused,
-    note: paused ? "Incoming Telegram posts are paused by the owner." : items.length ? "" : "Waiting for new channel posts from the connected bot.",
+    status: "ok", mode: "public-preview", channel,
+    channel_url: "https://t.me/" + channel,
+    items, updated_at: items[0]?.published_at || null, paused: false,
+    note: items.length ? "" : "No posts are available in this channel's public preview.",
   };
 }
 
+async function readPreview(response) {
+  if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) {
+    throw new Error("Telegram public preview request failed");
+  }
+  if (Number(response.headers.get("content-length")) > MAX_HTML_BYTES) throw new Error("Telegram preview is too large");
+  if (!response.body) throw new Error("Telegram preview is empty");
+  const reader = response.body.getReader(), chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_HTML_BYTES) throw new Error("Telegram preview is too large");
+      chunks.push(Buffer.from(value));
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+export async function publicTelegram() {
+  let channel = CHANNEL;
+  try {
+    channel = channelName();
+    const response = await fetch("https://t.me/s/" + channel, {
+      headers: { Accept: "text/html" },
+      signal: AbortSignal.timeout(8000),
+      redirect: "error",
+    });
+    return parsePublicTelegram(await readPreview(response), channel);
+  } catch {
+    return {
+      status: "unavailable", mode: "public-preview", channel,
+      channel_url: "https://t.me/" + channel, items: [], updated_at: null, paused: false,
+      note: "Telegram's public preview is temporarily unavailable. Open the channel in Telegram or try again later.",
+    };
+  }
+}
+
 export async function saveTelegramState(value) {
+  const { conditionalJSON } = await import("./store.mjs");
   await conditionalJSON("telegram:state", value, value.__etag);
 }
 
