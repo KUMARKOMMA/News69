@@ -40,8 +40,16 @@ async function loadBotFeed() {
 
   botFeedInFlight = (async () => {
     try {
-      const configuredBase = process.env.NEWS69_ADMIN_BRIDGE_URL || "https://pikinavbot-kumar2.onrender.com";
-      const base = new URL(configuredBase);
+      const currentBotOrigin = "https://telegram-bot-multi-user-86lz.onrender.com";
+      const configuredBase = (process.env.NEWS69_ADMIN_BRIDGE_URL || "").trim();
+      const legacyBotOrigins = new Set([
+        "https://pikinavbot-kumar2.onrender.com",
+        "https://telegram-bot-multi-user.onrender.com",
+      ]);
+      const selectedBase = !configuredBase || legacyBotOrigins.has(configuredBase.replace(/\/+$/, ""))
+        ? currentBotOrigin
+        : configuredBase;
+      const base = new URL(selectedBase);
       if (base.protocol !== "https:" || base.username || base.password || base.pathname !== "/" || base.search || base.hash) {
         throw new Error("Telegram bridge URL must be an HTTPS origin");
       }
