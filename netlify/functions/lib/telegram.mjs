@@ -1,6 +1,6 @@
 import { load } from "cheerio";
 
-export const CHANNEL = "news69k";
+export const CHANNEL = "knews69";
 const emptyState = () => ({
   moderation: {
     rules: { photo: true, video: false, document: false, forwarded: false, links: false, words: false, duplicate: true, review: false },
