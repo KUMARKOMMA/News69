@@ -16,7 +16,7 @@ let newsBoundary = null;
 let newsReloadAt = null;
 let newsReloadTriggered = false;
 const QUOTE_INTERVAL = Number(siteConfig.quotes_seconds || 60) * 1000;
-const TELEGRAM_INTERVAL = Math.max(60, Number(siteConfig.telegram_seconds) || 60) * 1000;
+const TELEGRAM_INTERVAL = Math.max(10, Number(siteConfig.telegram_seconds) || 10) * 1000;
 const whatsappShare = document.getElementById('whatsapp-share');
 if (whatsappShare) {
   const shareText = (document.title || 'News 69') + ' — ' + window.location.href;
