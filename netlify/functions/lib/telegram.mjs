@@ -1,4 +1,5 @@
 import { load } from "cheerio";
+import { readJSON, writeJSON } from "./store.mjs";
 
 export const CHANNEL = "knews69";
 const emptyState = () => ({
@@ -54,6 +55,7 @@ export function parsePublicTelegram(html, requestedChannel = CHANNEL) {
   const found = new Map();
   let matchedPosts = 0;
   let nextBefore = null;
+  let latestMessageId = null;
   messages.each((_, element) => {
     const message = $(element);
     const identity = String(message.attr("data-post") || "").match(/^([a-zA-Z][a-zA-Z0-9_]{4,31})\/([0-9]{1,20})$/);
@@ -62,8 +64,12 @@ export function parsePublicTelegram(html, requestedChannel = CHANNEL) {
     if (!date || !Number.isFinite(Date.parse(date))) return;
     const messageId = identity[2];
     if (nextBefore === null || BigInt(messageId) < BigInt(nextBefore)) nextBefore = messageId;
+    if (latestMessageId === null || BigInt(messageId) > BigInt(latestMessageId)) latestMessageId = messageId;
     matchedPosts++;
-    const body = message.find(".tgme_widget_message_text").first().clone();
+    const messageBody = message.find(".tgme_widget_message_text").first();
+    const hasLinks = messageBody.find("a[href]").length > 0;
+    const forwarded = message.find(".tgme_widget_message_forwarded_from").length > 0;
+    const body = messageBody.clone();
     body.find("script, style, iframe").remove();
     body.find("br").replaceWith("\n");
     let text = body.text().replace(/\r/g, "").replace(/[ \t]+\n/g, "\n").trim().slice(0, 6000);
@@ -75,7 +81,7 @@ export function parsePublicTelegram(html, requestedChannel = CHANNEL) {
       id: channel + "/" + id, channel, message_id: id, text,
       published_at: new Date(date).toISOString(), edited_at: null,
       url: "https://t.me/" + channel + "/" + id,
-      has_media: hasMedia, expires_at: null,
+      has_media: hasMedia, has_links: hasLinks, forwarded, expires_at: null,
     });
   });
   if (messages.length && !matchedPosts) throw new Error("Telegram preview contained no readable posts");
@@ -88,6 +94,7 @@ export function parsePublicTelegram(html, requestedChannel = CHANNEL) {
     channel_url: "https://t.me/" + channel,
     items, updated_at: items[0]?.published_at || null, paused: false,
     next_before: nextBefore,
+    latest_message_id: latestMessageId,
     note: items.length ? "" : matchedPosts ? "No text-only posts are available in this channel's public preview." : "No posts are available in this channel's public preview.",
   };
 }
@@ -132,6 +139,7 @@ async function loadPublicTelegram(channel) {
   let firstPage = null;
   let olderFailed = false;
   let historyCapped = false;
+  let latestMessageId = null;
 
   for (let page = 0; page < MAX_TELEGRAM_PREVIEW_PAGES && posts.size < MAX_TELEGRAM_TEXT_POSTS; page++) {
     let parsed;
@@ -143,6 +151,9 @@ async function loadPublicTelegram(channel) {
       break;
     }
     if (!firstPage) firstPage = parsed;
+    if (parsed.latest_message_id && (latestMessageId === null || BigInt(parsed.latest_message_id) > BigInt(latestMessageId))) {
+      latestMessageId = parsed.latest_message_id;
+    }
     for (const item of parsed.items) {
       if (!posts.has(item.message_id)) posts.set(item.message_id, item);
     }
@@ -171,7 +182,131 @@ async function loadPublicTelegram(channel) {
     status: "ok", mode: "public-preview", channel,
     channel_url: "https://t.me/" + channel,
     items, updated_at: items[0]?.published_at || null, paused: false, note,
+    latest_message_id: latestMessageId,
   };
+}
+
+function messageId(item) {
+  const value = String(item?.message_id || String(item?.id || "").match(/(?:\/|:)([0-9]+)$/)?.[1] || "");
+  return /^[0-9]+$/.test(value) ? value : null;
+}
+
+function normalizedText(value) {
+  return String(value || "").replace(/\s+/g, " ").trim().toLocaleLowerCase();
+}
+
+function expiryFor(item, minutes, now) {
+  const published = Date.parse(item.published_at || "");
+  if (!Number.isFinite(published)) return null;
+  const expires = published + minutes * 60_000;
+  return expires > now ? new Date(expires).toISOString() : null;
+}
+
+function moderationReasons(item, moderation, recentText) {
+  const rules = moderation.rules || {};
+  const text = normalizedText(item.text);
+  const reasons = [];
+  if (rules.forwarded && item.forwarded) reasons.push("forwarded post");
+  if (rules.links && item.has_links) reasons.push("external link");
+  if (rules.words) {
+    const words = String(moderation.words || "").split(",").map((word) => normalizedText(word)).filter(Boolean);
+    if (words.some((word) => text.includes(word))) reasons.push("selected words");
+  }
+  if (rules.duplicate && text && recentText.has(text)) reasons.push("duplicate");
+  return reasons;
+}
+
+// Scheduled Netlify sync keeps the admin website-copy list current even when
+// the separate bot service is unavailable. The public website remains text-only.
+export async function syncPublicTelegramImports() {
+  const initial = await adminTelegramState();
+  const channel = channelName(initial.source?.channel || initial.feed?.channel || CHANNEL);
+  const parsed = await fetchPublicPreview(channel, null);
+  const cursorKey = `telegram:public-import-cursor:${channel}`;
+  const savedCursor = await readJSON(cursorKey, null);
+  const incomingCursor = parsed.latest_message_id;
+  const now = Date.now();
+  const configuredMinutes = Number(initial.moderation?.default_expiry_minutes);
+  const expiryMinutes = Number.isInteger(configuredMinutes) ? Math.min(10_080, Math.max(1, configuredMinutes)) : 30;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const state = attempt === 0 ? initial : await adminTelegramState();
+    const feed = state.feed || {};
+    const moderation = state.moderation || {};
+    let cursor = savedCursor && String(savedCursor.message_id || "");
+    if (!/^\d+$/.test(cursor || "")) {
+      const priorIds = (feed.items || []).filter((item) => String(item.channel || channel).toLowerCase() === channel)
+        .map(messageId).filter(Boolean);
+      cursor = priorIds.reduce((latest, id) => !latest || BigInt(id) > BigInt(latest) ? id : latest, null);
+    }
+
+    const hidden = new Set(feed.hidden_ids || []);
+    const activeItems = (feed.items || []).filter((item) => !item.hidden && !hidden.has(item.id) && (!item.expires_at || Date.parse(item.expires_at) > now));
+    const pending = (moderation.pending || []).filter((item) => !item.expires_at || Date.parse(item.expires_at) > now);
+    const known = new Set([...activeItems, ...pending].map((item) => item.id));
+    const recentText = new Set([...activeItems, ...pending]
+      .filter((item) => now - Date.parse(item.published_at || "") <= 30 * 60_000)
+      .map((item) => normalizedText(item.text)).filter(Boolean));
+    const nextItems = [...activeItems];
+    const nextPending = [...pending];
+    const log = [...(moderation.log || [])];
+    let imported = 0;
+    let blocked = 0;
+    let reviewed = 0;
+
+    if (!feed.paused) {
+      const newPosts = parsed.items.filter((item) => {
+        const id = messageId(item);
+        return id && (!cursor || BigInt(id) > BigInt(cursor)) && !known.has(item.id) && !hidden.has(item.id);
+      }).sort((a, b) => Date.parse(a.published_at) - Date.parse(b.published_at));
+
+      for (const item of newPosts) {
+        const expiresAt = expiryFor(item, expiryMinutes, now);
+        if (!expiresAt) continue;
+        const post = { ...item, expires_at: expiresAt, has_media: false };
+        const reasons = moderationReasons(post, moderation, recentText);
+        if (reasons.length) {
+          log.unshift({ id: post.id, at: new Date(now).toISOString(), outcome: "blocked", reasons });
+          blocked++;
+          continue;
+        }
+        recentText.add(normalizedText(post.text));
+        if (moderation.rules?.review) {
+          nextPending.push(post);
+          log.unshift({ id: post.id, at: new Date(now).toISOString(), outcome: "review", reasons: [] });
+          reviewed++;
+        } else {
+          nextItems.unshift(post);
+          log.unshift({ id: post.id, at: new Date(now).toISOString(), outcome: "allowed", reasons: [] });
+          imported++;
+        }
+      }
+    }
+
+    const changed = imported + blocked + reviewed > 0 || activeItems.length !== (feed.items || []).length || pending.length !== (moderation.pending || []).length;
+    if (changed) {
+      state.feed = {
+        ...feed, channel, channel_url: `https://t.me/${channel}`,
+        items: nextItems.sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at)).slice(0, 50),
+        updated_at: new Date(now).toISOString(),
+      };
+      state.moderation = { ...moderation, pending: nextPending.slice(-100), log: log.slice(0, 100) };
+      try {
+        await saveTelegramState(state);
+      } catch (error) {
+        if (error?.status === 409 && attempt < 2) continue;
+        throw error;
+      }
+    }
+
+    if (incomingCursor && (!cursor || BigInt(incomingCursor) > BigInt(cursor))) {
+      await writeJSON(cursorKey, { channel, message_id: incomingCursor, checked_at: new Date(now).toISOString() });
+    } else if (!savedCursor && cursor) {
+      await writeJSON(cursorKey, { channel, message_id: cursor, checked_at: new Date(now).toISOString() });
+    }
+    return { channel, checked_at: new Date(now).toISOString(), imported, blocked, reviewed, paused: Boolean(feed.paused) };
+  }
+  throw new Error("Telegram imports changed concurrently; retry on the next schedule");
 }
 
 export async function publicTelegram() {
