@@ -32,6 +32,12 @@ export async function adminTelegramState() {
 
 // Public feed: no bot credentials, database, Blobs or saved post state.
 const MAX_HTML_BYTES = 2_000_000;
+const MAX_TELEGRAM_PREVIEW_PAGES = 4;
+const MAX_TELEGRAM_TEXT_POSTS = 50;
+const TELEGRAM_PREVIEW_CACHE_MS = 10_000;
+let publicTelegramCache = null;
+let publicTelegramCachedAt = 0;
+let publicTelegramPending = null;
 function channelName(value = process.env.NEWS69_PUBLIC_TELEGRAM_CHANNEL || CHANNEL) {
   const channel = String(value).trim().replace(/^@/, "").toLowerCase();
   if (!/^[a-z][a-z0-9_]{4,31}$/.test(channel)) throw new Error("Invalid public Telegram channel");
@@ -47,12 +53,15 @@ export function parsePublicTelegram(html, requestedChannel = CHANNEL) {
   }
   const found = new Map();
   let matchedPosts = 0;
+  let nextBefore = null;
   messages.each((_, element) => {
     const message = $(element);
     const identity = String(message.attr("data-post") || "").match(/^([a-zA-Z][a-zA-Z0-9_]{4,31})\/([0-9]{1,20})$/);
     if (!identity || identity[1].toLowerCase() !== channel) return;
     const date = message.find(".tgme_widget_message_date time[datetime]").first().attr("datetime");
     if (!date || !Number.isFinite(Date.parse(date))) return;
+    const messageId = identity[2];
+    if (nextBefore === null || BigInt(messageId) < BigInt(nextBefore)) nextBefore = messageId;
     matchedPosts++;
     const body = message.find(".tgme_widget_message_text").first().clone();
     body.find("script, style, iframe").remove();
@@ -61,7 +70,7 @@ export function parsePublicTelegram(html, requestedChannel = CHANNEL) {
     const hasMedia = message.find(".tgme_widget_message_photo_wrap, .tgme_widget_message_video_player, .tgme_widget_message_document_wrap, .tgme_widget_message_voice_player, .tgme_widget_message_sticker_wrap").length > 0;
     // This website feed is text-only: omit the entire media post, including its caption.
     if (hasMedia || !text) return;
-    const id = identity[2];
+    const id = messageId;
     found.set(id, {
       id: channel + "/" + id, channel, message_id: id, text,
       published_at: new Date(date).toISOString(), edited_at: null,
@@ -78,6 +87,7 @@ export function parsePublicTelegram(html, requestedChannel = CHANNEL) {
     status: "ok", mode: "public-preview", channel,
     channel_url: "https://t.me/" + channel,
     items, updated_at: items[0]?.published_at || null, paused: false,
+    next_before: nextBefore,
     note: items.length ? "" : matchedPosts ? "No text-only posts are available in this channel's public preview." : "No posts are available in this channel's public preview.",
   };
 }
@@ -105,16 +115,86 @@ async function readPreview(response) {
   }
 }
 
+async function fetchPublicPreview(channel, before) {
+  const url = new URL("https://t.me/s/" + channel);
+  if (before) url.searchParams.set("before", before);
+  const response = await fetch(url, {
+    headers: { Accept: "text/html" },
+    signal: AbortSignal.timeout(5000),
+    redirect: "error",
+  });
+  return parsePublicTelegram(await readPreview(response), channel);
+}
+
+async function loadPublicTelegram(channel) {
+  const posts = new Map();
+  let cursor = null;
+  let firstPage = null;
+  let olderFailed = false;
+  let historyCapped = false;
+
+  for (let page = 0; page < MAX_TELEGRAM_PREVIEW_PAGES && posts.size < MAX_TELEGRAM_TEXT_POSTS; page++) {
+    let parsed;
+    try {
+      parsed = await fetchPublicPreview(channel, cursor);
+    } catch (error) {
+      if (!firstPage) throw error;
+      olderFailed = true;
+      break;
+    }
+    if (!firstPage) firstPage = parsed;
+    for (const item of parsed.items) {
+      if (!posts.has(item.message_id)) posts.set(item.message_id, item);
+    }
+
+    const next = parsed.next_before;
+    if (!next || (cursor !== null && BigInt(next) >= BigInt(cursor))) break;
+    if (page === MAX_TELEGRAM_PREVIEW_PAGES - 1 || posts.size >= MAX_TELEGRAM_TEXT_POSTS) {
+      historyCapped = posts.size < MAX_TELEGRAM_TEXT_POSTS && Boolean(next);
+      break;
+    }
+    cursor = next;
+  }
+
+  const items = [...posts.values()].sort((a, b) => {
+    const x = BigInt(a.message_id), y = BigInt(b.message_id);
+    return x === y ? 0 : x > y ? -1 : 1;
+  }).slice(0, MAX_TELEGRAM_TEXT_POSTS);
+  const note = items.length
+    ? olderFailed ? "Some older Telegram posts could not be loaded; showing the available text posts."
+      : historyCapped ? "Showing the most recent text posts available from Telegram."
+        : ""
+    : olderFailed ? "Older Telegram posts could not be loaded."
+      : firstPage?.note || "No text-only posts are available in this channel's public preview.";
+
+  return {
+    status: "ok", mode: "public-preview", channel,
+    channel_url: "https://t.me/" + channel,
+    items, updated_at: items[0]?.published_at || null, paused: false, note,
+  };
+}
+
 export async function publicTelegram() {
   let channel = CHANNEL;
   try {
     channel = channelName();
-    const response = await fetch("https://t.me/s/" + channel, {
-      headers: { Accept: "text/html" },
-      signal: AbortSignal.timeout(8000),
-      redirect: "error",
-    });
-    return parsePublicTelegram(await readPreview(response), channel);
+    if (publicTelegramCache?.channel === channel && Date.now() - publicTelegramCachedAt < TELEGRAM_PREVIEW_CACHE_MS) {
+      return structuredClone(publicTelegramCache);
+    }
+    if (publicTelegramPending) return structuredClone(await publicTelegramPending);
+
+    const pending = loadPublicTelegram(channel);
+    publicTelegramPending = pending;
+    try {
+      const feed = await pending;
+      if (feed.status === "ok") {
+        publicTelegramCache = feed;
+        publicTelegramCachedAt = Date.now();
+      }
+      return structuredClone(feed);
+    } finally {
+      if (publicTelegramPending === pending) publicTelegramPending = null;
+    }
   } catch {
     return {
       status: "unavailable", mode: "public-preview", channel,
