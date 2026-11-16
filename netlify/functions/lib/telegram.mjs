@@ -46,19 +46,21 @@ export function parsePublicTelegram(html, requestedChannel = CHANNEL) {
     throw new Error("Telegram public preview is unavailable or its format changed");
   }
   const found = new Map();
+  let matchedPosts = 0;
   messages.each((_, element) => {
     const message = $(element);
     const identity = String(message.attr("data-post") || "").match(/^([a-zA-Z][a-zA-Z0-9_]{4,31})\/([0-9]{1,20})$/);
     if (!identity || identity[1].toLowerCase() !== channel) return;
     const date = message.find(".tgme_widget_message_date time[datetime]").first().attr("datetime");
     if (!date || !Number.isFinite(Date.parse(date))) return;
+    matchedPosts++;
     const body = message.find(".tgme_widget_message_text").first().clone();
     body.find("script, style, iframe").remove();
     body.find("br").replaceWith("\n");
     let text = body.text().replace(/\r/g, "").replace(/[ \t]+\n/g, "\n").trim().slice(0, 6000);
     const hasMedia = message.find(".tgme_widget_message_photo_wrap, .tgme_widget_message_video_player, .tgme_widget_message_document_wrap, .tgme_widget_message_voice_player, .tgme_widget_message_sticker_wrap").length > 0;
-    if (!text && !hasMedia) return;
-    if (!text) text = "Media post — open in Telegram to view.";
+    // This website feed is text-only: omit the entire media post, including its caption.
+    if (hasMedia || !text) return;
     const id = identity[2];
     found.set(id, {
       id: channel + "/" + id, channel, message_id: id, text,
@@ -67,7 +69,7 @@ export function parsePublicTelegram(html, requestedChannel = CHANNEL) {
       has_media: hasMedia, expires_at: null,
     });
   });
-  if (messages.length && !found.size) throw new Error("Telegram preview contained no readable posts");
+  if (messages.length && !matchedPosts) throw new Error("Telegram preview contained no readable posts");
   const items = [...found.values()].sort((a, b) => {
     const x = BigInt(a.message_id), y = BigInt(b.message_id);
     return x === y ? 0 : x > y ? -1 : 1;
@@ -76,7 +78,7 @@ export function parsePublicTelegram(html, requestedChannel = CHANNEL) {
     status: "ok", mode: "public-preview", channel,
     channel_url: "https://t.me/" + channel,
     items, updated_at: items[0]?.published_at || null, paused: false,
-    note: items.length ? "" : "No posts are available in this channel's public preview.",
+    note: items.length ? "" : matchedPosts ? "No text-only posts are available in this channel's public preview." : "No posts are available in this channel's public preview.",
   };
 }
 
