@@ -12,7 +12,7 @@
       "source": "Fed",
       "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
       "status": "snapshot",
-      "verified_at": "2026-10-27T00:00:00+00:00",
+      "verified_at": "2026-11-12T00:00:00.000Z",
       "note": "Decision day; exact release time not specified here. Schedule may change."
     },
     {
@@ -26,7 +26,7 @@
       "source": "Fed",
       "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
       "status": "snapshot",
-      "verified_at": "2026-10-27T00:00:00+00:00",
+      "verified_at": "2026-11-12T00:00:00.000Z",
       "note": "Decision day; exact release time not specified here. Schedule may change."
     },
     {
@@ -40,7 +40,7 @@
       "source": "Fed",
       "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
       "status": "snapshot",
-      "verified_at": "2026-10-27T00:00:00+00:00",
+      "verified_at": "2026-11-12T00:00:00.000Z",
       "note": "Decision day; exact release time not specified here. Schedule may change."
     },
     {
@@ -54,7 +54,7 @@
       "source": "Fed",
       "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
       "status": "snapshot",
-      "verified_at": "2026-10-27T00:00:00+00:00",
+      "verified_at": "2026-11-12T00:00:00.000Z",
       "note": "Decision day; exact release time not specified here. Schedule may change."
     },
     {
@@ -68,7 +68,7 @@
       "source": "Fed",
       "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
       "status": "snapshot",
-      "verified_at": "2026-10-27T00:00:00+00:00",
+      "verified_at": "2026-11-12T00:00:00.000Z",
       "note": "Decision day; exact release time not specified here. Schedule may change."
     },
     {
@@ -82,7 +82,7 @@
       "source": "Fed",
       "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
       "status": "snapshot",
-      "verified_at": "2026-10-27T00:00:00+00:00",
+      "verified_at": "2026-11-12T00:00:00.000Z",
       "note": "Decision day; exact release time not specified here. Schedule may change."
     },
     {
@@ -96,7 +96,7 @@
       "source": "Fed",
       "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
       "status": "snapshot",
-      "verified_at": "2026-10-27T00:00:00+00:00",
+      "verified_at": "2026-11-12T00:00:00.000Z",
       "note": "Decision day; exact release time not specified here. Schedule may change."
     },
     {
@@ -110,7 +110,7 @@
       "source": "Fed",
       "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
       "status": "snapshot",
-      "verified_at": "2026-10-27T00:00:00+00:00",
+      "verified_at": "2026-11-12T00:00:00.000Z",
       "note": "Decision day; exact release time not specified here. Schedule may change."
     },
     {
@@ -124,21 +124,7 @@
       "source": "Fed",
       "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
       "status": "snapshot",
-      "verified_at": "2026-10-27T00:00:00+00:00",
-      "note": "Decision day; exact release time not specified here. Schedule may change."
-    },
-    {
-      "id": "Fed-2027-12-08",
-      "title": "Fed policy decision",
-      "kind": "central_bank",
-      "region": "US",
-      "date": "2027-12-08",
-      "starts_at": null,
-      "timezone": "America/New_York",
-      "source": "Fed",
-      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
-      "status": "snapshot",
-      "verified_at": "2026-10-27T00:00:00+00:00",
+      "verified_at": "2026-11-12T00:00:00.000Z",
       "note": "Decision day; exact release time not specified here. Schedule may change."
     },
     {
