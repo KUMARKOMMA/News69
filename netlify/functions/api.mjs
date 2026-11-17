@@ -80,7 +80,8 @@ export default async (request, context) => {
     }
     if (method === "GET" && path === "events") {
       const saved = await readJSON("market:events", null);
-      const fresh = saved && Date.now() - Date.parse(saved.updated_at || 0) < 3_600_000;
+      const forceRefresh = url.searchParams.get("refresh") === "1";
+      const fresh = saved && !forceRefresh && Date.now() - Date.parse(saved.updated_at || 0) < 3_600_000;
       if (fresh) return snapshot(request,cached(saved));
       const queued = await triggerBackground(request, ["events"]);
       return snapshot(request,cached(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, events: [], sources: [], updated_at: null }));
@@ -91,7 +92,8 @@ export default async (request, context) => {
       const monday = new Date(today.getTime() - ((today.getUTCDay() + 6) % 7) * 86_400_000);
       const start = new Date(monday.getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
       const saved = await readJSON(`weekly:${start}`, null);
-      const fresh = saved && Date.now() - Date.parse(saved.updated_at || 0) < 3_600_000;
+      const forceRefresh = url.searchParams.get("refresh") === "1";
+      const fresh = saved && !forceRefresh && Date.now() - Date.parse(saved.updated_at || 0) < 3_600_000;
       if (fresh) return snapshot(request,cached(saved));
       const queued = await triggerBackground(request, ["weekly"]);
       return jsonResponse(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, period_start: start, period_end: null, markets: [], items: [], sources: [] });
