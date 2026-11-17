@@ -136,7 +136,7 @@ function dataPanelVisible(name) {
   return (panels[name] || []).some(panel => !$('panel-' + panel).hidden);
 }
 
-async function requestData(name, path, render, timeout = 90000, replace = false) {
+async function requestData(name, path, render, timeout = 90000, replace = false, followUpPath = path) {
   if (state.requests[name] && !replace) return state.requests[name].promise;
   if (replace && state.requests[name]) state.requests[name].controller.abort();
   const controller = new AbortController();
@@ -171,7 +171,7 @@ async function requestData(name, path, render, timeout = 90000, replace = false)
         notice.textContent += (notice.textContent ? ' ' : '') + 'You’re up to date with saved headlines.';
       }
       if (data.refreshing && ['quotes','events','weekly','summary'].includes(name)) {
-        setTimeout(() => { if (sequence === state.sequences[name] && !document.hidden && dataPanelVisible(name)) requestData(name, path, render, timeout); }, 3000);
+        setTimeout(() => { if (sequence === state.sequences[name] && !document.hidden && dataPanelVisible(name)) requestData(name, followUpPath, render, timeout, false, followUpPath); }, 3000);
       }
     } catch (error) {
       if (sequence !== state.sequences[name]) return;
@@ -623,7 +623,7 @@ function drawNews() {
 function renderEvents(data) {
   state.events = data; savePanelPreview('events', data); drawEvents(); renderSources();
   const bad = (data.sources || []).filter(s => s.status !== "ok");
-  $("events-notice").textContent = bad.length ? "Some sources are unavailable. Saved dates and estimates are labelled below." : "";
+  $("events-notice").textContent = data.refreshing ? "Checking event sources in the background. Saved dates remain visible until the refresh finishes." : bad.length ? "Some sources are unavailable. Saved dates and estimates are labelled below." : "";
 }
 function drawEvents() {
   const all = (state.events?.events || []).filter(e => (state.kind === "all" || e.kind === state.kind) && (e.kind !== "earnings" || state.earningsRegion === "All" || e.region === state.earningsRegion));
@@ -688,11 +688,14 @@ function refreshNews(replace = false) {
   const query = new URLSearchParams({ region: state.region, sector: state.sector, source: state.source, q: state.query, limit: "200" });
   return requestData("news", "/api/news?" + query.toString(), renderNews, 90000, replace);
 }
-function refreshEvents() { return requestData("events", "/api/events", renderEvents); }
+function refreshEvents(force = false) {
+  const endpoint = "/api/events";
+  return requestData("events", force ? endpoint + "?refresh=1" : endpoint, renderEvents, 90000, force, endpoint);
+}
 async function refreshAll(forceNews = false) {
   if (!navigator.onLine) { updateConnection(); return; }
   $("refresh").disabled = true;
-  await Promise.allSettled([...(!$('panel-news').hidden ? [historyView ? loadHistory(historyPage) : refreshNews(forceNews === true)] : []), ...((!$('panel-markets').hidden || !$('panel-assets').hidden) ? [refreshQuotes()] : []), ...(!$('panel-horizon').hidden ? [refreshEvents()] : []), ...(!$('panel-weekly').hidden ? [refreshWeekly()] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
+  await Promise.allSettled([...(!$('panel-news').hidden ? [historyView ? loadHistory(historyPage) : refreshNews(forceNews === true)] : []), ...((!$('panel-markets').hidden || !$('panel-assets').hidden) ? [refreshQuotes()] : []), ...(!$('panel-horizon').hidden ? [refreshEvents(forceNews)] : []), ...(!$('panel-weekly').hidden ? [refreshWeekly(forceNews)] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
   $("refresh").disabled = false;
   if (!$("panel-news").hidden && $("summary-panel")) requestData("summary", "/api/summary", renderSummary);
 }
@@ -945,11 +948,12 @@ $('earnings-region').addEventListener('change', event => {
   drawEvents();
 });
 
-function refreshWeekly() {
+function refreshWeekly(force = false) {
   if (!state.weekly && !state.requests.weekly) {
     loading($("weekly-markets"), 6, "quote"); loading($("weekly-news"), 3, "news");
   }
-  return requestData("weekly", "/api/weekly", renderWeekly, 120000);
+  const endpoint = "/api/weekly";
+  return requestData("weekly", force ? endpoint + "?refresh=1" : endpoint, renderWeekly, 120000, force, endpoint);
 }
 function drawWeeklyNews() {
   const items = state.weekly?.items || [];
@@ -971,7 +975,7 @@ function renderWeekly(data) {
   state.weekly = data;
   savePanelPreview('weekly', data);
   $("weekly-period").textContent = data.period_start + " – " + data.period_end + " · Previous completed week · Updated " + formatTime(data.updated_at, "Asia/Kolkata", true);
-  $("weekly-notice").textContent = data.status !== "ok" ? "Some weekly sources are unavailable. Missing prices and retained data are labelled." : "";
+  $("weekly-notice").textContent = data.refreshing ? "Refreshing the report in the background. The saved report remains visible until it finishes." : data.status !== "ok" ? "Some weekly sources are unavailable. Missing prices and retained data are labelled." : "";
   $("weekly-markets").replaceChildren(); $("weekly-markets").setAttribute("aria-busy", "false");
   for (const market of data.markets || []) {
     const card = element("article", "weekly-market-card");
@@ -992,7 +996,7 @@ function renderWeekly(data) {
 }
 $("refresh-weekly").addEventListener("click", async () => {
   $("refresh-weekly").disabled = true;
-  try { await refreshWeekly(); } finally { $("refresh-weekly").disabled = false; }
+  try { await refreshWeekly(true); } finally { $("refresh-weekly").disabled = false; }
 });
 
 // Telegram text is inserted as textContent; no remote HTML enters the DOM.
