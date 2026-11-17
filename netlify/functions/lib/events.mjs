@@ -27,7 +27,7 @@ function parseBank(bank, html) {
   const days = new Set();
   if (bank === "Fed") {
     $(".fomc-meeting").each((_index, node) => {
-      const heading = $(node).prevAll("h2,h3,h4").first().text();
+      const heading = $(node).closest(".panel").find(".panel-heading h4").first().text();
       const year = Number(heading.match(/(20\d{2})\s+FOMC/i)?.[1]);
       const monthText = $(node).find(".fomc-meeting__month").text().split("/").at(-1)?.trim().slice(0, 3).toLowerCase();
       const numberText = $(node).find(".fomc-meeting__date").text().match(/\d+/g)?.at(-1);
@@ -117,17 +117,45 @@ async function earnings(symbol) {
 }
 
 async function indiaEarnings() {
-  const response = await fetchJson("https://www.nseindia.com/api/corporate-board-meetings?index=equities", { Accept: "application/json,text/plain,*/*", Referer: "https://www.nseindia.com/" });
+  const response = await fetchJson("https://www.nseindia.in/api/event-calendar?index=equities", { Accept: "application/json,text/plain,*/*", Referer: "https://www.nseindia.com/" });
   const rows = await response.json();
   if (!Array.isArray(rows)) throw new Error("NSE response not a list");
-  const events = rows.slice(0, 5000).filter((row) => /financial result/i.test(String(row.bm_purpose || ""))).map((row) => {
-    const match = String(row.bm_date || "").match(/^(\d{1,2})-([A-Za-z]{3})-(20\d{2})$/);
+  const events = rows.slice(0, 5000).filter((row) => /financial result/i.test(String(row.purpose || row.bm_purpose || ""))).map((row) => {
+    const match = String(row.date || row.bm_date || "").match(/^(\d{1,2})-([A-Za-z]{3})-(20\d{2})$/);
     if (!match) return null;
     const day = validDate(Number(match[3]), MONTHS[match[2].toLowerCase()], Number(match[1]));
     if (!day) return null;
-    return { id: `earnings-India-${row.bm_symbol}-${day}`, title: `${row.bm_symbol} financial results`, kind: "earnings", region: "India", date: day, starts_at: null, timezone: "Asia/Kolkata", source: "NSE India", source_url: "https://www.nseindia.com/companies-listing/corporate-filings-board-meetings", status: "scheduled", verified_at: nowIso(), note: "Company board meeting to consider financial results; release time is not confirmed." };
+    return { id: `earnings-India-${row.symbol || row.bm_symbol}-${day}`, title: `${row.symbol || row.bm_symbol} financial results`, kind: "earnings", region: "India", date: day, starts_at: null, timezone: "Asia/Kolkata", source: "NSE India", source_url: "https://www.nseindia.in/companies-listing/corporate-filings-event-calendar", status: "scheduled", verified_at: nowIso(), note: "Company board meeting to consider financial results; release time is not confirmed." };
   }).filter(Boolean);
   return events;
+}
+
+
+async function nasdaqEarnings() {
+  const today = localDate("America/New_York");
+  const days = Array.from({length:14}, (_, i) => new Date(Date.parse(today + "T12:00:00Z") + i * 86400000).toISOString().slice(0,10));
+  const events = [];
+  let checked = 0;
+  // Bound provider concurrency; fetch each day once for all configured symbols.
+  for (let i = 0; i < days.length; i += 3) {
+    await Promise.all(days.slice(i, i+3).map(async date => {
+      try {
+        const response = await fetchJson("https://api.nasdaq.com/api/calendar/earnings?date=" + date);
+        const payload = await response.json();
+        if (!Array.isArray(payload?.data?.rows)) throw new Error("Invalid earnings calendar");
+        checked++;
+        for (const row of payload.data.rows) {
+          const symbol = String(row.symbol || "").toUpperCase();
+          if (!EARNINGS_SYMBOLS.includes(symbol)) continue;
+          events.push({id:`earnings-${symbol}-${date}`, title:symbol + " earnings", kind:"earnings", region:"US",
+            date, starts_at:null, timezone:"America/New_York", source:"Nasdaq",
+            source_url:"https://www.nasdaq.com/market-activity/earnings",
+            status:"estimated", verified_at:nowIso(), note:"Nasdaq calendar estimate; confirm with company investor relations. Fallback coverage: next 14 days."});
+        }
+      } catch { /* Partial calendar coverage remains labelled. */ }
+    }));
+  }
+  return {events, complete:checked === days.length, checked};
 }
 
 export async function getEvents(force = false) {
@@ -138,11 +166,26 @@ export async function getEvents(force = false) {
   const banks = await Promise.all(Object.keys(BANKS).map((bank) => bankLoad(bank, previous)));
   const symbols = await Promise.all(EARNINGS_SYMBOLS.map(async (symbol) => {
     try { return { events: await earnings(symbol), source: { name: `${symbol} earnings`, status: "ok", checked_at: nowIso() } }; }
-    catch { return { events: (previous?.events || []).filter((event) => event.id.startsWith(`earnings-${symbol}-`)), source: { name: `${symbol} earnings`, status: "unavailable", checked_at: nowIso() } }; }
+    catch { return { events: (previous?.events || []).filter((event) => event.id.startsWith(`earnings-${symbol}-`)).map(event => ({...event, status:"stale"})), source: { name: `${symbol} earnings`, status: "unavailable", checked_at: nowIso() } }; }
   }));
+  const failedUS = symbols.filter((group, index) => group.source.status !== "ok" && !/\\.(NS|BO)$/.test(EARNINGS_SYMBOLS[index]));
+  if (failedUS.length) {
+    const fallback = await nasdaqEarnings();
+    for (const group of failedUS) {
+      const symbol = group.source.name.split(" ")[0];
+      const found = fallback.events.filter(event => event.id.startsWith("earnings-" + symbol + "-"));
+      if (found.length || fallback.complete) {
+        const merged = new Map(group.events.map(event => [event.id, event]));
+        for (const event of found) merged.set(event.id, event);
+        group.events = [...merged.values()];
+        group.source = {name:symbol + " earnings (Nasdaq fallback)", status:"ok", checked_at:nowIso(),
+          note:"Yahoo unavailable. Nasdaq coverage: next 14 days; no listing does not mean no future earnings."};
+      }
+    }
+  }
   let india = { events: [], source: { name: "India earnings (NSE)", status: "unavailable", checked_at: nowIso() } };
   try { india = { events: await indiaEarnings(), source: { name: "India earnings (NSE)", status: "ok", checked_at: nowIso() } }; }
-  catch { india.events = (previous?.events || []).filter((event) => event.kind === "earnings" && event.region === "India"); }
+  catch { india.events = (previous?.events || []).filter((event) => event.kind === "earnings" && event.region === "India").map(event => ({...event, status:"stale"})); }
   const groups = [...banks, ...symbols, india];
   const events = upcoming(groups.flatMap((group) => group.events));
   const sources = groups.map((group) => group.source);

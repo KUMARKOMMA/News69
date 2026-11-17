@@ -28,5 +28,8 @@
     }
   };
   try{apply(JSON.parse(document.body.dataset.site||'{}'));}catch{}
-  fetch('/api/site',{cache:'no-store'}).then(response=>response.ok?response.json():null).then(data=>apply(data?.settings)).catch(()=>{});
+  const refresh = () => fetch('/api/site',{cache:'no-store'}).then(response=>response.ok?response.json():null).then(data=>apply(data?.settings)).catch(()=>{});
+  refresh();
+  document.getElementById('tab-contact')?.addEventListener('click', refresh);
+  window.addEventListener('focus', refresh);
 })();
