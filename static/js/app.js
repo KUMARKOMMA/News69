@@ -1104,17 +1104,8 @@ async function refreshTelegram(force = false, page = telegramPage) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
-    if (!force && telegramVersion) {
-      const check = await fetch('/api/telegram/version', {signal:controller.signal, cache:'no-store'});
-      const meta = await check.json();
-      if (!check.ok || meta.status === 'unavailable') throw new Error('Telegram verification failed');
-      if (!meta.refreshing && meta.version === telegramVersion) {
-        $('telegram-notice').textContent = telegramNote;
-        $('telegram-updated').textContent = 'Last checked: ' + telegramPostTime(meta.updated_at) + ' · No new changes';
-        return;
-      }
-    }
-    const {response, data} = await conditionalFeed('/api/telegram?page=' + page, controller.signal);
+    // Fetch the complete bounded feed once; paginate locally without another upstream read.
+    const {response, data} = await conditionalFeed('/api/telegram', controller.signal);
     if (!response.ok && response.status !== 304) throw new Error(data.note || 'Telegram feed unavailable');
     if (!Array.isArray(data.items)) throw new Error('Invalid response');
     if (typeof data.channel === 'string' && /^[a-z][a-z0-9_]{4,31}$/.test(data.channel)) {
@@ -1124,8 +1115,8 @@ async function refreshTelegram(force = false, page = telegramPage) {
       if (description) description.textContent = 'Recent public posts from @' + data.channel + '. Read directly from Telegram; no saved archive or website hide/expiry rules.';
     }
     telegramItems = data.items;
-    telegramTotal = Number.isInteger(data.total) ? data.total : null;
-    telegramPage = data.page || page;
+    telegramTotal = null;
+    telegramPage = page;
     telegramVersion = data.refreshing ? null : data.version;
     telegramNote = data.note || '';
     renderTelegramPosts();
