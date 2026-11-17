@@ -18,6 +18,13 @@
         else node.firstChild.textContent=settings.name;
       });
     }
+    if (settings?.email && /^[^\s@]+@[^\s@]+$/.test(settings.email)) {
+      document.querySelectorAll('.policy-content a[href^="mailto:"], #policy-content a[href^="mailto:"]').forEach(link => {
+        const previous = link.href.slice(7);
+        link.href = 'mailto:' + settings.email;
+        if (link.textContent === previous) link.textContent = settings.email;
+      });
+    }
     const contact=document.querySelector('#panel-contact dl');
     if(contact){
       const values=contact.querySelectorAll('dd');
