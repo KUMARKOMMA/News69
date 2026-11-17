@@ -260,7 +260,7 @@ export default async (request) => {
     }
     if (method === "GET" && pathname === "telegram") {
       if (!(await requireOwner(request))) return responseError("Sign in through your Telegram owner dashboard", 401);
-      return jsonResponse(await adminTelegramState());
+      return jsonResponse({ ...(await adminTelegramState()), sync_status: await readJSON("telegram:sync-status", null) });
     }
     if (method === "POST" && pathname === "telegram") {
       await requireCsrf(request); const data = await readBody(request); const current = await adminTelegramState(); const mod = current.moderation; const feed = current.feed;

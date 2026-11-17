@@ -8,6 +8,7 @@ import { getQuotes, getWeekly } from "./lib/market.mjs";
 import { getEvents } from "./lib/events.mjs";
 import { getArticleSummary } from "./lib/article-summary.mjs";
 import { buildDailySummary } from "./lib/summary.mjs";
+import { syncPublicTelegramImports } from "./lib/telegram.mjs";
 import { readJSON, writeJSON } from "./lib/store.mjs";
 import { createHash } from "node:crypto";
 
@@ -33,6 +34,16 @@ export default async (request) => {
           const result = await runPublishing();
           if (!result.processed) break;
           await new Promise(resolve => setTimeout(resolve, 1150));
+        }
+      }
+      else if (task === "telegram-import") {
+        try {
+          const status = await syncPublicTelegramImports();
+          await writeJSON("telegram:sync-status", { ...status, status: "ok" });
+        } catch (error) {
+          const prior = await readJSON("telegram:sync-status", {});
+          await writeJSON("telegram:sync-status", { ...prior, status: "failed", attempted_at: new Date().toISOString(), error: error?.name || "Error" });
+          throw error;
         }
       }
       else if (task === "quotes") await getQuotes();
