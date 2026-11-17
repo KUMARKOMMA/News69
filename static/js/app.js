@@ -625,7 +625,7 @@ function drawNews() {
 function renderEvents(data) {
   state.events = data; savePanelPreview('events', data); drawEvents(); renderSources();
   const bad = (data.sources || []).filter(s => s.status !== "ok");
-  $("events-notice").textContent = data.refreshing ? "Checking event sources in the background. Saved dates remain visible until the refresh finishes." : bad.length ? "Some sources are unavailable. Saved dates and estimates are labelled below." : "";
+  $("events-notice").textContent = data.refreshing ? "Checking event sources in the background. Saved dates remain visible until the refresh finishes." : bad.length ? "Some event sources have limited coverage. Saved dates and estimates are labelled below." : "";
 }
 function drawEvents() {
   const all = (state.events?.events || []).filter(e => (state.kind === "all" || e.kind === state.kind) && (e.kind !== "earnings" || state.earningsRegion === "All" || e.region === state.earningsRegion));
@@ -648,6 +648,8 @@ function drawEvents() {
       content.append(element("div", "event-detail", event.status === "snapshot" ? "Saved schedule · checked " + (event.verified_at || "").slice(0, 10) :
         event.status === "stale" ? "Cached estimate" : "Estimated date"));
     }
+    content.append(element("div", "event-detail", "Source: " + event.source));
+    if (event.note) content.append(element("div", "event-detail", event.note));
     content.title = (event.note || "") + " Source: " + event.source;
     row.append(calendar, content); $("events").append(row);
   }
@@ -875,6 +877,7 @@ function poll() {
   checkNewsVersion();
   if (!$('panel-markets').hidden || !$('panel-assets').hidden || !$('panel-horizon').hidden) checkMarketDataVersion();
   if (!$('panel-news').hidden && Date.now() - (state.lastPoll.news || 0) >= NEWS_INTERVAL) refreshNews();
+  if (!$('panel-horizon').hidden && Date.now() - (state.lastPoll.events || 0) >= 3600000) refreshEvents();
   if (!$('panel-weekly').hidden && Date.now() - (state.lastPoll.weekly || 0) >= 3600000) refreshWeekly();
   if (!$('panel-news').hidden && $("summary-panel") && Date.now() - (state.lastPoll.summary || 0) >= 3600000) {
     requestData("summary", "/api/summary", renderSummary);
@@ -1202,7 +1205,12 @@ function updateRefreshCountdown() {
   }
   if (selected?.id === 'tab-horizon') {
     if (!marketDataMeta) { label.textContent = 'Checking scheduled events update…'; return; }
-    marketScheduleCountdown('events');
+    const savedAt = Date.parse(state.events?.updated_at || '');
+    const remaining = Math.max(0, Math.ceil(((state.lastPoll.events || Date.now()) + 3600000 - Date.now()) / 1000));
+    label.textContent = state.requests.events || state.events?.refreshing
+      ? 'Events · Checking sources in the background…'
+      : 'Events · Next check in ' + Math.floor(remaining / 60) + 'm · Last updated ' +
+        (Number.isFinite(savedAt) ? formatTime(state.events.updated_at, 'Asia/Kolkata', true) : 'Awaiting first update');
     return;
   }
   const schedules = {
