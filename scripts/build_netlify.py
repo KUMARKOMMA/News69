@@ -95,14 +95,14 @@ def main() -> None:
     app_js = PUBLIC / "static" / "js" / "app.js"
     bootstrap = (ROOT / "static" / "js" / "netlify_bootstrap.js").read_text(encoding="utf-8")
     app_js.write_text(bootstrap + "\n(async () => { await news69NetlifySettings();\n" + app_js.read_text(encoding="utf-8") + "\n})();\n", encoding="utf-8")
-    canonical = os.getenv("NEWS69_PUBLIC_URL", os.getenv("URL", "https://news69-netlify-preview.netlify.app")).rstrip("/")
+    canonical = os.getenv("NEWS69_PUBLIC_URL", os.getenv("URL", "https://news69.online")).rstrip("/")
     from urllib.parse import urlsplit
     parsed = urlsplit(canonical)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
         raise ValueError("NEWS69_PUBLIC_URL must be a canonical HTTPS origin")
     from xml.etree.ElementTree import Element, SubElement, tostring
     root = Element("urlset", xmlns="http://www.sitemaps.org/schemas/sitemap/0.9")
-    for path in ("/", "/privacy", "/terms", "/disclaimer"):
+    for path in ("/", "/privacy/", "/terms/", "/disclaimer/"):
         SubElement(SubElement(root, "url"), "loc").text = canonical + path
     (PUBLIC / "sitemap.xml").write_bytes(tostring(root, encoding="utf-8", xml_declaration=True))
     (PUBLIC / "robots.txt").write_text("User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /email/confirm\nDisallow: /email/unsubscribe\n\nSitemap: " + canonical + "/sitemap.xml\n", encoding="utf-8")
