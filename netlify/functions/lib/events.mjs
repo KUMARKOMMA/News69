@@ -27,7 +27,7 @@ function parseBank(bank, html) {
   const days = new Set();
   if (bank === "Fed") {
     $(".fomc-meeting").each((_index, node) => {
-      const heading = $(node).prevAll("h2,h3,h4").first().text();
+      const heading = $(node).closest(".panel").find(".panel-heading h4").first().text();
       const year = Number(heading.match(/(20\d{2})\s+FOMC/i)?.[1]);
       const monthText = $(node).find(".fomc-meeting__month").text().split("/").at(-1)?.trim().slice(0, 3).toLowerCase();
       const numberText = $(node).find(".fomc-meeting__date").text().match(/\d+/g)?.at(-1);
@@ -138,11 +138,11 @@ export async function getEvents(force = false) {
   const banks = await Promise.all(Object.keys(BANKS).map((bank) => bankLoad(bank, previous)));
   const symbols = await Promise.all(EARNINGS_SYMBOLS.map(async (symbol) => {
     try { return { events: await earnings(symbol), source: { name: `${symbol} earnings`, status: "ok", checked_at: nowIso() } }; }
-    catch { return { events: (previous?.events || []).filter((event) => event.id.startsWith(`earnings-${symbol}-`)), source: { name: `${symbol} earnings`, status: "unavailable", checked_at: nowIso() } }; }
+    catch { return { events: (previous?.events || []).filter((event) => event.id.startsWith(`earnings-${symbol}-`)).map(event => ({...event, status:"stale"})), source: { name: `${symbol} earnings`, status: "unavailable", checked_at: nowIso() } }; }
   }));
   let india = { events: [], source: { name: "India earnings (NSE)", status: "unavailable", checked_at: nowIso() } };
   try { india = { events: await indiaEarnings(), source: { name: "India earnings (NSE)", status: "ok", checked_at: nowIso() } }; }
-  catch { india.events = (previous?.events || []).filter((event) => event.kind === "earnings" && event.region === "India"); }
+  catch { india.events = (previous?.events || []).filter((event) => event.kind === "earnings" && event.region === "India").map(event => ({...event, status:"stale"})); }
   const groups = [...banks, ...symbols, india];
   const events = upcoming(groups.flatMap((group) => group.events));
   const sources = groups.map((group) => group.source);
