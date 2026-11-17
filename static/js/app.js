@@ -146,8 +146,10 @@ async function requestData(name, path, render, timeout = 90000, replace = false,
   const promise = (async () => {
     try {
       let response, data, unchanged;
+      let currentPath = path;
       do {
-        ({response, data, unchanged} = await conditionalFeed(path, controller.signal));
+        ({response, data, unchanged} = await conditionalFeed(currentPath, controller.signal));
+        currentPath = followUpPath;
         if (data.status !== 'pending') break;
         if (document.hidden || !dataPanelVisible(name)) return;
         const notice = $(name + '-notice');
