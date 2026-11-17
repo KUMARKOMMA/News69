@@ -82,7 +82,11 @@ export default async (request, context) => {
       const saved = await readJSON("market:events", null);
       const forceRefresh = url.searchParams.get("refresh") === "1";
       const fresh = saved && !forceRefresh && Date.now() - Date.parse(saved.updated_at || 0) < 3_600_000;
-      if (fresh) return snapshot(request,cached(saved));
+      if (fresh) {
+        const id = createHash("sha256").update(JSON.stringify(["events"])).digest("hex");
+        const active = await readJSON("jobs:background-active:" + id, null);
+        return snapshot(request,cached({...saved, refreshing: Boolean(active?.expires_at > Date.now())}));
+      }
       const queued = await triggerBackground(request, ["events"]);
       return snapshot(request,cached(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, events: [], sources: [], updated_at: null }));
     }

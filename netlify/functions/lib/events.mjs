@@ -142,9 +142,11 @@ async function nasdaqEarnings() {
       try {
         const response = await fetchJson("https://api.nasdaq.com/api/calendar/earnings?date=" + date);
         const payload = await response.json();
-        if (!Array.isArray(payload?.data?.rows)) throw new Error("Invalid earnings calendar");
+        const rows = payload?.data?.rows;
+        const emptyDay = rows === null && payload?.status?.rCode === 200 && Boolean(payload?.data?.asOf);
+        if (!Array.isArray(rows) && !emptyDay) throw new Error("Invalid earnings calendar");
         checked++;
-        for (const row of payload.data.rows) {
+        for (const row of rows || []) {
           const symbol = String(row.symbol || "").toUpperCase();
           if (!EARNINGS_SYMBOLS.includes(symbol)) continue;
           events.push({id:`earnings-${symbol}-${date}`, title:symbol + " earnings", kind:"earnings", region:"US",
@@ -168,7 +170,7 @@ export async function getEvents(force = false) {
     try { return { events: await earnings(symbol), source: { name: `${symbol} earnings`, status: "ok", checked_at: nowIso() } }; }
     catch { return { events: (previous?.events || []).filter((event) => event.id.startsWith(`earnings-${symbol}-`)).map(event => ({...event, status:"stale"})), source: { name: `${symbol} earnings`, status: "unavailable", checked_at: nowIso() } }; }
   }));
-  const failedUS = symbols.filter((group, index) => group.source.status !== "ok" && !/\\.(NS|BO)$/.test(EARNINGS_SYMBOLS[index]));
+  const failedUS = symbols.filter((group, index) => group.source.status !== "ok" && !/\.(NS|BO)$/.test(EARNINGS_SYMBOLS[index]));
   if (failedUS.length) {
     const fallback = await nasdaqEarnings();
     for (const group of failedUS) {
@@ -178,8 +180,8 @@ export async function getEvents(force = false) {
         const merged = new Map(group.events.map(event => [event.id, event]));
         for (const event of found) merged.set(event.id, event);
         group.events = [...merged.values()];
-        group.source = {name:symbol + " earnings (Nasdaq fallback)", status:"ok", checked_at:nowIso(),
-          note:"Yahoo unavailable. Nasdaq coverage: next 14 days; no listing does not mean no future earnings."};
+        group.source = {name:symbol + " earnings (Nasdaq fallback)", status:fallback.complete ? "ok" : "partial", checked_at:nowIso(),
+          note:`Yahoo unavailable. Nasdaq checked ${fallback.checked} of 14 days; dates beyond that window are not covered.`};
       }
     }
   }
