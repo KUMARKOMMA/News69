@@ -430,6 +430,30 @@ function rssStoryImage(item) {
   return anchor;
 }
 
+
+function publicationTimestamp(value) {
+  const wrapper = element('span', 'story-time story-timestamp');
+  const date = value ? new Date(value) : null;
+  if (!date || !Number.isFinite(date.getTime())) {
+    wrapper.textContent = 'Publication time unavailable';
+    return wrapper;
+  }
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone:'Asia/Kolkata', day:'2-digit', month:'short', year:'numeric',
+    hour:'2-digit', minute:'2-digit', hour12:true
+  }).formatToParts(date);
+  const part = type => parts.find(p => p.type === type)?.value || '';
+  const label = part('day') + ' ' + part('month') + ' ' + part('year') + ' · ' +
+    part('hour') + ':' + part('minute') + ' ' + part('dayPeriod').toUpperCase() + ' IST';
+  const time = element('time', 'publication-date', label);
+  time.dateTime = date.toISOString();
+  time.title = 'Publisher publication time';
+  const relative = element('small', 'publication-relative', relativeTime(value));
+  relative.dataset.publishedAt = date.toISOString();
+  wrapper.append(time, relative);
+  return wrapper;
+}
+
 function storyCard(item, historical = false) {
     const card = element("article", "news-card");
     card.dataset.articleId = item.id;
@@ -442,11 +466,7 @@ function storyCard(item, historical = false) {
     const tagClass = ["US", "Europe", "Asia", "India", "Macro"].includes(item.region) ? item.region.toLowerCase() : "macro";
     meta.append(element("span", "tag tag-" + tagClass, item.region), element("span", "", item.source));
     if (item.stale) meta.append(element("span", "status-label", "Cached"));
-    const updated = !historical && sourceStoryTime(item.updated_at) > sourceStoryTime(item.published_at);
-    const stamp = updated ? item.updated_at : item.published_at;
-    const time = element("time", "story-time", historical ? formatTime(stamp, "Asia/Kolkata", true) : (updated ? 'Updated ' : '') + relativeTime(stamp));
-    if (stamp) { time.dateTime = stamp; time.title = (updated ? 'Publisher updated: ' : '') + formatTime(stamp, "Asia/Kolkata", true); }
-    meta.append(time);
+    meta.append(publicationTimestamp(item.published_at));
     for (const sector of (item.sectors || []).slice(0, 2)) meta.append(element('span', 'story-sector', sector));
     const title = element("h3");
     title.append(link(item.url, item.headline));
@@ -883,6 +903,12 @@ function poll() {
     requestData("summary", "/api/summary", renderSummary);
   }
 }
+function refreshPublicationAges() {
+  document.querySelectorAll('.publication-relative[data-published-at]').forEach(node => {
+    node.textContent = relativeTime(node.dataset.publishedAt);
+  });
+}
+setInterval(refreshPublicationAges, 60000);
 function setClock() {
   const now = new Date();
   $("live-clock").dateTime = now.toISOString();
@@ -1304,7 +1330,7 @@ async function loadHistory(targetPage=1, keepSnapshot=false) {
     for(const source of data.publishers){const option=element('option','',source.name);option.value=source.id;options.push(option);}
     $('history-source').replaceChildren(...options);if(options.some(option=>option.value===selected))$('history-source').value=selected;
     for(const item of data.items){
-      const card=element('article','news-card');const meta=element('div','news-meta');meta.append(element('span','tag',item.region),element('span','',item.source),element('time','story-time',formatTime(item.published_at||item.collected_at,'Asia/Kolkata',true)));
+      const card=element('article','news-card');const meta=element('div','news-meta');meta.append(element('span','tag',item.region),element('span','',item.source),publicationTimestamp(item.published_at));
       const heading=element('h3');heading.append(link(item.url,item.headline));card.append(meta,heading,element('p','story-summary',item.summary||'No brief was supplied when this headline was collected. Read the original article for details.'));
       const details=element('details','history-record');details.append(element('summary','','Record details'),element('p','','Published: '+(item.published_at?formatTime(item.published_at,'Asia/Kolkata',true):'Not supplied by publisher')),element('p','','First collected: '+formatTime(item.collected_at,'Asia/Kolkata',true)));card.append(details);$('history-list').append(card);
     }
