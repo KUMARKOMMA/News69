@@ -1,3 +1,5 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
 [build]
   command = "python -m pip install Flask && python scripts/build_netlify.py"
   publish = "public"
@@ -13,6 +15,13 @@
 
 [functions]
   node_bundler = "esbuild"
+
+# Send the default Netlify hostname to the public domain before path rewrites.
+[[redirects]]
+  from = "https://newss69.netlify.app/*"
+  to = "https://news69.online/:splat"
+  status = 301
+  force = true
 
 [[redirects]]
   from = "/admin/poch/tickets"
