@@ -477,7 +477,9 @@ function storyCard(item, historical = false) {
     card.append(element("small", "summary-provenance", genuineSummary(item) ? summaryProvenance(item.summary_kind) : "Reading available article content"));
     if (!genuineSummary(item) || document.body.dataset.articleAi === "true") card.dataset.needsSummary = "true";
     const arrow = element("span", "story-arrow", "↗"); arrow.setAttribute("aria-hidden", "true");
-    card.append(arrow); return card;
+    card.append(arrow);
+    if (globalThis.News69Saved) card.append(globalThis.News69Saved.button(item));
+    return card;
 }
 
 const NEWS_BROWSER_CACHE = 'news69:last-news:v1';
@@ -1332,7 +1334,7 @@ async function loadHistory(targetPage=1, keepSnapshot=false) {
     for(const item of data.items){
       const card=element('article','news-card');const meta=element('div','news-meta');meta.append(element('span','tag',item.region),element('span','',item.source),publicationTimestamp(item.published_at));
       const heading=element('h3');heading.append(link(item.url,item.headline));card.append(meta,heading,element('p','story-summary',item.summary||'No brief was supplied when this headline was collected. Read the original article for details.'));
-      const details=element('details','history-record');details.append(element('summary','','Record details'),element('p','','Published: '+(item.published_at?formatTime(item.published_at,'Asia/Kolkata',true):'Not supplied by publisher')),element('p','','First collected: '+formatTime(item.collected_at,'Asia/Kolkata',true)));card.append(details);$('history-list').append(card);
+      const details=element('details','history-record');details.append(element('summary','','Record details'),element('p','','Published: '+(item.published_at?formatTime(item.published_at,'Asia/Kolkata',true):'Not supplied by publisher')),element('p','','First collected: '+formatTime(item.collected_at,'Asia/Kolkata',true)));card.append(details);if(globalThis.News69Saved)card.append(globalThis.News69Saved.button(item));$('history-list').append(card);
     }
     if(!data.items.length)empty($('history-list'),'No matching archived headlines','Try another date, publisher or keyword. The archive fills as feeds are checked.');
     $('history-count').textContent=(data.items.length?'Showing '+((page-1)*NEWS_PAGE_SIZE+1)+'–'+((page-1)*NEWS_PAGE_SIZE+data.items.length)+' of '+data.total:'0')+' archived headlines · newest first · IST';

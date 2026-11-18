@@ -240,3 +240,22 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 .story-timestamp .publication-relative{font-size:8px;color:var(--muted)}
 .story-timestamp .publication-date{white-space:normal}
 @media(max-width:600px){.news-card .story-timestamp{flex:0 1 auto;margin-left:auto;gap:2px 4px;font-size:9px}}
+
+/* Small browser bookmark controls. */
+.bookmark-button,.saved-news-open{font-size:10px;padding:3px 7px;min-height:28px;border:1px solid var(--border);border-radius:5px;background:transparent;color:var(--muted);cursor:pointer}
+.news-card>.bookmark-button{display:block;margin:8px 0 0 auto}
+.bookmark-button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+.bookmark-status{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:1001;max-width:90vw;font-size:12px;background:var(--panel);color:var(--text);border:1px solid var(--border);padding:8px 12px;border-radius:6px}
+.bookmark-status:empty{display:none}
+.saved-news-dialog{width:min(620px,calc(100vw - 24px));max-height:85vh;overflow:auto;padding:18px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:10px}
+.saved-news-dialog::backdrop{background:#0009}
+.saved-news-heading,.saved-news-pages{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.saved-news-heading h2{font-size:18px;margin:0}
+.saved-news-note,.saved-empty{font-size:11px;color:var(--muted);line-height:1.6}
+.saved-story{padding:13px 0;border-bottom:1px solid var(--border)}
+.saved-story-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px;font-size:9px;color:var(--muted)}
+.saved-story h3{font-size:14px;line-height:1.5;margin:7px 0}
+.saved-story p{font-size:12px;line-height:1.6;color:var(--muted)}
+.saved-story>.bookmark-button{display:block;margin-left:auto}
+.saved-news-pages{font-size:10px;margin-top:12px}
+@media(pointer:coarse){.bookmark-button{min-height:36px}}
