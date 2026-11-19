@@ -13,7 +13,9 @@ css_version=hashlib.sha256((PUBLIC/'static/css/messenger_preview.css').read_byte
 js_version=hashlib.sha256((PUBLIC/'static/js/messenger_preview.js').read_bytes()).hexdigest()[:12]
 html=html.replace('<head>', '<head>\n<meta name="robots" content="noindex,nofollow">\n<link rel="stylesheet" href="/static/css/messenger_preview.css?build='+css_version+'">\n<script src="/static/js/messenger_preview.js?build='+js_version+'" defer></script>')
 html=html.replace('<button id="tab-contact"', '<button id="tab-messenger" role="tab" aria-selected="false" aria-controls="panel-messenger" tabindex="-1" type="button">Messenger</button>\n      <button id="tab-contact"',1)
-html=html.replace('</main>', '<section id="panel-messenger" role="tabpanel" aria-labelledby="tab-messenger" hidden></section>\n</main>',1)
+contact_panel = '<section id="panel-contact"'
+assert html.count(contact_panel) == 1
+html = html.replace(contact_panel, '<section id="panel-messenger" role="tabpanel" aria-labelledby="tab-messenger" hidden></section>\n    ' + contact_panel, 1)
 html=html.replace('<body ', '<body data-messenger-preview="true" ',1)
 html=html.replace('<a class="skip-link"','<div class="messenger-preview-banner">WORKING PREVIEW · Real chat, separate accounts · <a href="https://news69.online" target="_blank" rel="noopener noreferrer">Your live website stays unchanged</a></div>\n<a class="skip-link"',1)
 html=html.replace('id="email-subscribe-open"','disabled title="Email subscriptions are disabled in this preview" id="email-subscribe-open"')
