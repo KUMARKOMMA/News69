@@ -26,6 +26,10 @@ js=js.replace(needle,needle+'\n    if(globalThis.News69Chat) card.append(globalT
 needle="if(globalThis.News69Saved)card.append(globalThis.News69Saved.button(item));"
 assert needle in js
 js=js.replace(needle,needle+"if(globalThis.News69Chat)card.append(globalThis.News69Chat.button(item));")
+# The site fetches its settings before binding tab controls, sometimes after DOMContentLoaded.
+tab_handlers_ready = "$('refresh-news').addEventListener('click', async () => {"
+assert js.count(tab_handlers_ready) == 1
+js = js.replace(tab_handlers_ready, "document.dispatchEvent(new Event('news69:dashboard-tabs-ready'));\n" + tab_handlers_ready)
 app.write_text(js)
 # The app is patched after the original build; fingerprint the final bytes.
 app_version=hashlib.sha256(app.read_bytes()).hexdigest()[:12]
