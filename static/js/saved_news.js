@@ -54,6 +54,24 @@
       if(commit(exists?saved.filter(v=>v.url!==record.url):[record,...saved]))say(exists?'Story removed.':'Saved on this browser.');
     });return b;
   }
+  function actions(item) {
+    const record = normalize(item);
+    if (!record) return node('span');
+    const group = node('div', 'news-card-actions');
+    const share = node('button', 'bookmark-button news-share-button', 'Share');
+    share.type = 'button';
+    share.setAttribute('aria-label', 'Share: ' + record.headline);
+    share.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(record.url);
+        say('Article link copied.');
+      } catch {
+        window.prompt('Copy the original article link:', record.url);
+      }
+    });
+    group.append(button(record), share);
+    return group;
+  }
   function render() {
     const pages=Math.max(1,Math.ceil(saved.length/7));page=Math.min(pages,Math.max(1,page));list.replaceChildren();
     for(const item of saved.slice((page-1)*7,page*7)){
@@ -75,5 +93,5 @@
   document.getElementById('saved-news-prev').addEventListener('click',()=>{page--;render();});
   document.getElementById('saved-news-next').addEventListener('click',()=>{page++;render();});
   window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null){saved=read();sync();if(dialog.open)render();}});
-  globalThis.News69Saved={button};sync();
+  globalThis.News69Saved={button, actions};sync();
 })();

@@ -259,3 +259,6 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 .saved-story>.bookmark-button{display:block;margin-left:auto}
 .saved-news-pages{font-size:10px;margin-top:12px}
 @media(pointer:coarse){.bookmark-button{min-height:36px}}
+
+.news-card-actions{display:flex;justify-content:flex-end;align-items:center;gap:6px;margin-top:8px}
+.news-share-button:hover{color:var(--accent);border-color:var(--accent)}
