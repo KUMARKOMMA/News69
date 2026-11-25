@@ -929,14 +929,27 @@ loading($("indices"), 10, "quote"); loading($("assets"), 3, "news");
 loading($("news-list"), 5, "news"); loading($("events"), 3, "news");
 restoreNewsPreview();
 restorePanelPreviews();
-refreshAll();
 // Inactive panels load only when selected.
 setInterval(poll, 10000);
 setInterval(() => { setToday(); if (state.news) drawNews(); }, 60000);
 
 // Accessible section tabs with arrow-key navigation.
 const dashboardTabs = Array.from(document.querySelectorAll('.dashboard-tabs [role="tab"]'));
-function activateTab(button) {
+const dashboardFragments = {
+  'tab-news': '#latest-news',
+  'tab-markets': '#markets',
+  'tab-assets': '#commodities',
+  'tab-horizon': '#events',
+  'tab-weekly': '#last-week',
+  'tab-telegram': '#x',
+  'tab-contact': '#contact',
+};
+function tabFromLocation() {
+  return dashboardTabs.find(tab => dashboardFragments[tab.id] === location.hash) || $('tab-news');
+}
+function activateTab(button, { updateUrl = true, load = true } = {}) {
+  const hash = dashboardFragments[button.id];
+  if (updateUrl && hash && location.hash !== hash) history.pushState(null, '', hash);
   if (button.id !== 'tab-news') document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   for (const tab of dashboardTabs) {
     const selected = tab === button;
@@ -945,6 +958,7 @@ function activateTab(button) {
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   }
   watchArticleSummaries();
+  if (!load) return;
   if (button.id === 'tab-telegram' && (!telegramVersion || Date.now() - telegramLastPoll >= TELEGRAM_INTERVAL)) refreshTelegram(false);
   if (button.id === 'tab-news') checkNewsVersion();
   if (['tab-markets','tab-assets','tab-horizon'].includes(button.id)) checkMarketDataVersion();
@@ -1367,6 +1381,15 @@ document.addEventListener('news69:view-alert', () => {
   $('news-title').scrollIntoView({block:'start', behavior:'auto'});
 });
 
-
-
-
+// Resolve the initial tab after all panel state and handlers have been initialized.
+function restoreDashboardTab() {
+  const tab = tabFromLocation();
+  if (tab.getAttribute('aria-selected') !== 'true') activateTab(tab, { updateUrl: false });
+}
+window.addEventListener('popstate', restoreDashboardTab);
+window.addEventListener('hashchange', restoreDashboardTab);
+const initialDashboardTab = tabFromLocation();
+if (initialDashboardTab.getAttribute('aria-selected') !== 'true') {
+  activateTab(initialDashboardTab, { updateUrl: false, load: false });
+}
+refreshAll();
