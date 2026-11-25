@@ -651,6 +651,13 @@ function drawNews() {
     requestAnimationFrame(() => {
       const card = document.getElementById('story-' + sharedStoryId);
       if (!card) return;
+      let marker = card.querySelector('.shared-story-label');
+      if (!marker) {
+        marker = element('span', 'shared-story-label', 'Shared story');
+        marker.setAttribute('aria-label', 'This is the story opened from a shared link.');
+        const meta = card.querySelector('.news-meta');
+        if (meta) meta.append(marker); else card.prepend(marker);
+      }
       card.scrollIntoView({block: 'center', behavior: 'smooth'});
       card.classList.add('shared-story-highlight');
     });
