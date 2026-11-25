@@ -62,7 +62,9 @@
     share.type = 'button';
     share.setAttribute('aria-label', 'Share: ' + record.headline);
     share.addEventListener('click', async () => {
-      const origin = document.querySelector('link[rel="canonical"]')?.href || window.location.origin + '/';
+      const canonical = document.querySelector('link[rel="canonical"]')?.href;
+      const isDeployPreview = window.location.hostname.startsWith('deploy-preview-');
+      const origin = isDeployPreview ? window.location.origin + '/' : (canonical || window.location.origin + '/');
       const shareUrl = new URL('/#story=' + encodeURIComponent(item.id), origin).href;
       try {
         await navigator.clipboard.writeText(shareUrl);
