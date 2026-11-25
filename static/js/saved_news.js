@@ -62,11 +62,13 @@
     share.type = 'button';
     share.setAttribute('aria-label', 'Share: ' + record.headline);
     share.addEventListener('click', async () => {
+      const origin = document.querySelector('link[rel="canonical"]')?.href || window.location.origin + '/';
+      const shareUrl = new URL('/#story=' + encodeURIComponent(item.id), origin).href;
       try {
-        await navigator.clipboard.writeText(record.url);
-        say('Article link copied.');
+        await navigator.clipboard.writeText(shareUrl);
+        say('News69 story link copied.');
       } catch {
-        window.prompt('Copy the original article link:', record.url);
+        window.prompt('Copy the News69 story link:', shareUrl);
       }
     });
     group.append(button(record), share);
@@ -95,3 +97,4 @@
   window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null){saved=read();sync();if(dialog.open)render();}});
   globalThis.News69Saved={button, actions};sync();
 })();
+

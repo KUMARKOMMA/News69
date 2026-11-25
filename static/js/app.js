@@ -456,6 +456,7 @@ function publicationTimestamp(value) {
 
 function storyCard(item, historical = false) {
     const card = element("article", "news-card");
+    card.id = "story-" + item.id;
     card.dataset.articleId = item.id;
     if (!historical) {
       const image = rssStoryImage(item);
@@ -613,8 +614,12 @@ $('clear-news-filters').addEventListener('click', () => {
   for (const button of $('region-filters').querySelectorAll('[data-region]')) { const active = button.dataset.region === 'All'; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); }
   applyFilters();
 });
+let revealedStoryId = null;
 function drawNews() {
   const data = state.news;
+  const sharedStoryId = location.hash.startsWith('#story=') ? decodeURIComponent(location.hash.slice(7)) : '';
+  const sharedStoryIndex = sharedStoryId ? (data?.items || []).findIndex(item => item.id === sharedStoryId) : -1;
+  if (sharedStoryIndex >= 0) state.newsPage = Math.floor(sharedStoryIndex / NEWS_PAGE_SIZE) + 1;
   $("news-list").replaceChildren();
   $("news-list").setAttribute("aria-busy", "false");
   $("news-count").textContent = (data.total || 0) + " stories";
@@ -1410,3 +1415,4 @@ if (initialDashboardTab.getAttribute('aria-selected') !== 'true') {
   activateTab(initialDashboardTab, { updateUrl: false, load: false });
 }
 refreshAll();
+
