@@ -66,6 +66,22 @@
       const isDeployPreview = window.location.hostname.startsWith('deploy-preview-');
       const origin = isDeployPreview ? window.location.origin + '/' : (canonical || window.location.origin + '/');
       const shareUrl = new URL('/#story=' + encodeURIComponent(item.id), origin).href;
+      if (typeof navigator.share === 'function') {
+        try {
+          await navigator.share({
+            title: record.headline,
+            text: 'Read this story on News69',
+            url: shareUrl
+          });
+          say('Choose an app to share this story.');
+          return;
+        } catch (error) {
+          if (error?.name === 'AbortError') {
+            say('Sharing cancelled.');
+            return;
+          }
+        }
+      }
       try {
         await navigator.clipboard.writeText(shareUrl);
         say('News69 story link copied.');
