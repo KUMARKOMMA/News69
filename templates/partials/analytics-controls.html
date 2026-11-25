@@ -1,8 +1,8 @@
 {# Preference remains available after either choice. #}
 {% if analytics_id %}
 <section id="analytics-consent" class="analytics-consent" data-measurement-id="{{ analytics_id }}" aria-label="Visitor analytics" hidden>
-  <p><strong>Allow visitor analytics?</strong> Google Analytics uses cookies to help us understand visits. Choose whether to allow it. <a href="{{ url_for('web.legal_page', page='privacy') }}">Privacy Policy</a></p>
-  <div class="analytics-actions"><button id="analytics-allow" type="button">Allow analytics</button><button id="analytics-reject" type="button">Reject</button></div>
+  <p><strong>Visitor analytics</strong> Google Analytics uses cookies to help us understand visits. Analytics is on by default. You can turn it off here. <a href="{{ url_for('web.legal_page', page='privacy') }}">Privacy Policy</a></p>
+  <div class="analytics-actions"><button id="analytics-allow" type="button">Allow analytics</button><button id="analytics-reject" type="button">Turn off analytics</button></div>
 </section>
 <div class="analytics-preferences"><button id="analytics-preferences" type="button">Analytics preferences</button><span id="analytics-status" role="status" aria-live="polite"></span></div>
 {% endif %}

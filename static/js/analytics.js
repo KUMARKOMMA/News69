@@ -1,4 +1,4 @@
-/* Optional GA4 visits: no third-party request until this browser grants permission. */
+/* Optional GA4 visits: enabled by default unless this browser opts out. */
 'use strict';
 (() => {
   const banner = document.getElementById('analytics-consent');
@@ -7,8 +7,8 @@
   if (!/^G-[A-Z0-9]{6,20}$/.test(id)) return;
   const key = 'news69:analytics-consent:v1';
   const status = document.getElementById('analytics-status');
-  let choice = '', started = false, loader;
-  try { choice = localStorage.getItem(key) || ''; } catch { /* Per-tab choice still works. */ }
+  let choice = 'granted', started = false, loader;
+  try { choice = localStorage.getItem(key) === 'denied' ? 'denied' : 'granted'; } catch { /* Per-tab choice still works. */ }
   const cleanUrl = value => {
     try { const url = new URL(value); return url.origin + url.pathname; } catch { return ''; }
   };
@@ -66,7 +66,7 @@
   });
   window.addEventListener('storage', event => {
     if (event.key !== key) return;
-    if (event.newValue === 'granted') { choice = 'granted'; banner.hidden = true; start(); }
+    if (event.newValue !== 'denied') { choice = 'granted'; banner.hidden = true; start(); }
     else { choice = 'denied'; window['ga-disable-' + id] = true; removeCookies(); banner.hidden = event.newValue === 'denied'; status.textContent = 'Analytics off.'; }
   });
   if (choice === 'granted') start();
