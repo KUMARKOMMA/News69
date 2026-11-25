@@ -1,5 +1,5 @@
 /* Theme-aware motion and a quieter public channel feed. */
-.dashboard-tabs button,.news-source-tabs [role=tab],.chip,.page-number-buttons button{
+.dashboard-tabs [role=tab],.news-source-tabs [role=tab],.chip,.page-number-buttons button{
   transition:background-color .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease;
 }
 #telegram-posts.news-list{background:transparent;border:0;overflow:visible}
@@ -25,7 +25,7 @@
 }
 @media(max-width:560px){#telegram-posts .telegram-card{padding:20px}#telegram-posts .telegram-identity{gap:6px}}
 @media(prefers-reduced-motion:reduce){
-  .dashboard-tabs button,.news-source-tabs [role=tab],.chip,.page-number-buttons button,
+  .dashboard-tabs [role=tab],.news-source-tabs [role=tab],.chip,.page-number-buttons button,
   #telegram-posts .telegram-card,.index-grid .quote-card,.weekly-market-card{transition:none!important;animation:none!important}
 }
 

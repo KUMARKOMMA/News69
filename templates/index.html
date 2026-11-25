@@ -1,11 +1,13 @@
+{% set page = dashboard_pages[current_tab] %}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A global view of markets, cross-asset prices and financial headlines.">
+  <meta name="description" content="{{ page.description }}">
   <meta name="color-scheme" content="light dark">
-  <title>{{ site.name }}</title>
+  <title>{{ page.title }}</title>
+  <link rel="canonical" href="{{ public_origin }}{{ page.path }}">
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='card-actions-2') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_motion.css', v='motion-1') }}">
@@ -18,7 +20,7 @@
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
 <link rel="stylesheet" href="{{ url_for('static',filename='css/email_digest.css',v='email-1') }}"><script src="{{ url_for('static',filename='js/email_subscription.js',v='email-1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/tab_themes.css', v='1') }}"><script src="{{ url_for('static', filename='js/tab_themes.js', v='1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/news_filters.css', v='1') }}"><script src="{{ url_for('static', filename='js/news_filters.js', v='1') }}" defer></script></head>
-<body class="{{ 'tab-themes' if site.tab_themes_enabled else '' }}" data-tab-theme="news" data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
+<body class="{{ 'tab-themes' if site.tab_themes_enabled else '' }}" data-tab-theme="{{ current_tab }}" data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
   <a class="skip-link" href="#news-section">Skip to headlines</a>
   <header class="masthead">
     <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div>{{ site.name }}<span class="brand-caption">GLOBAL MARKET INTELLIGENCE</span></div></div>
@@ -33,17 +35,21 @@
   </header>
   <main class="shell">
     <div class="page-heading">
-      <div><div class="eyebrow">NEWS 69 • MARKET INTELLIGENCE</div><h1>{{ site.name }}.</h1><p class="subtitle">The indices, headlines and events moving the global economy.</p></div>
+      <div><div class="eyebrow">NEWS 69 • MARKET INTELLIGENCE</div><h1>{{ page.heading }}</h1><p class="subtitle">{{ page.description }}</p></div>
       <div class="connection"><span id="connection-dot" class="status-dot"></span><span id="connection-text">Connecting to markets</span><small id="last-updated">Waiting for first update</small></div>
     </div>
         <nav class="dashboard-tabs" role="tablist" aria-label="Dashboard sections">
-      <button id="tab-news" role="tab" aria-selected="true" aria-controls="panel-news" tabindex="0" type="button">Latest news</button>
-      <button id="tab-markets" role="tab" aria-selected="false" aria-controls="panel-markets" tabindex="-1" type="button">Markets & indices</button>
-      <button id="tab-assets" role="tab" aria-selected="false" aria-controls="panel-assets" tabindex="-1" type="button">Across asset classes</button>
-      <button id="tab-horizon" role="tab" aria-selected="false" aria-controls="panel-horizon" tabindex="-1" type="button">On the horizon</button>
-      <button id="tab-weekly" role="tab" aria-selected="false" aria-controls="panel-weekly" tabindex="-1" type="button">Last Week</button>
-      <button id="tab-telegram" role="tab" aria-selected="false" aria-controls="panel-telegram" tabindex="-1" type="button">Telegram</button>
-      <button id="tab-contact" role="tab" aria-selected="false" aria-controls="panel-contact" tabindex="-1" type="button">Contact Us</button>
+      {% for key, fragment, label in [
+        ('news', 'latest-news', 'Latest news'), ('markets', 'markets', 'Markets & indices'),
+        ('assets', 'commodities', 'Commodities'), ('horizon', 'events', 'Events'),
+        ('weekly', 'last-week', 'Last Week'), ('telegram', 'x', 'X'), ('contact', 'contact', 'Contact Us')
+      ] %}
+      {% set topic = dashboard_pages.get(key) %}
+      <a id="tab-{{ key }}" href="{{ topic.path if topic else '/#' ~ fragment }}" data-fragment="#{{ fragment }}"
+         {% if topic %}data-title="{{ topic.title }}" data-heading="{{ topic.heading }}" data-description="{{ topic.description }}"{% endif %}
+         role="tab" aria-selected="{{ 'true' if key == current_tab else 'false' }}" aria-controls="panel-{{ key }}"
+         tabindex="{{ 0 if key == current_tab else -1 }}">{{ label }}</a>
+      {% endfor %}
     </nav>
     <p id="refresh-countdown" class="section-note" role="timer" aria-live="off">Preparing automatic refresh…</p>
     <div id="offline" class="notice" role="status" hidden>You’re offline. Previously loaded data may be out of date.</div>
@@ -52,7 +58,7 @@
       <p id="quotes-notice" class="inline-notice" role="status"></p>
       <div id="indices" class="index-grid" aria-busy="true"></div>
     </section>
-    <div id="panel-news" role="tabpanel" aria-labelledby="tab-news" class="content-grid">
+    <div id="panel-news" role="tabpanel" aria-labelledby="tab-news" class="content-grid" {% if current_tab != "news" %}hidden{% endif %}>
       <section id="news-section" class="news-section" aria-labelledby="news-title">
         <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">Latest news</h2><span id="news-count" class="count-label">Connecting</span></div><div class="news-actions"><span id="cron-news-countdown" class="cron-news-countdown" role="timer" aria-label="Cron refresh countdown"><span id="cron-news-ring" class="cron-news-ring" aria-hidden="true"><span id="cron-news-seconds">30</span></span><span class="cron-news-label"><strong id="cron-news-title">Next update in</strong><small id="cron-news-clock">05:00</small></span></span><button id="refresh-news" class="refresh-button" type="button">↻ Reload saved news</button><button id="news-alerts-open" {% if not site.news_alerts_enabled %}hidden{% endif %} class="refresh-button" type="button" aria-expanded="false" aria-controls="news-alerts-settings">🔔 News alerts</button><button id="saved-news-open" class="refresh-button saved-news-open" type="button">Saved (0)</button><button id="email-subscribe-open" class="refresh-button email-subscribe-trigger" type="button">📧 Get daily news by email</button></div></div>
         <div id="news-alerts-settings" class="news-alert-settings" hidden>
@@ -113,16 +119,16 @@
         <details class="source-panel"><summary>Source availability <span id="source-count"></span></summary><ul id="source-list"></ul></details>
       </div>
     </div>
-    <section id="panel-assets" role="tabpanel" aria-labelledby="tab-assets" hidden>
+    <section id="panel-assets" role="tabpanel" aria-labelledby="tab-assets" {% if current_tab != "assets" %}hidden{% endif %}>
       <section class="panel" aria-labelledby="assets-title">
-          <div class="panel-heading"><h2 id="assets-title">Across asset classes</h2><span aria-hidden="true">↗</span></div>
+          <div class="panel-heading"><h2 id="assets-title">Commodity prices</h2><span aria-hidden="true">↗</span></div>
           <div id="assets" class="asset-list" aria-busy="true"></div>
           <p class="panel-footnote">Oil & gold: futures · BTC: USD · USD/INR: ₹ per US$<br>Changes versus the previous session close.</p>
         </section>
     </section>
-    <section id="panel-horizon" role="tabpanel" aria-labelledby="tab-horizon" hidden>
+    <section id="panel-horizon" role="tabpanel" aria-labelledby="tab-horizon" {% if current_tab != "horizon" %}hidden{% endif %}>
       <section class="panel calendar-panel" aria-labelledby="events-title">
-          <div class="panel-heading"><h2 id="events-title">On the horizon</h2><span class="calendar-icon" aria-hidden="true">▦</span></div>
+          <div class="panel-heading"><h2 id="events-title">Economic calendar</h2><span class="calendar-icon" aria-hidden="true">▦</span></div>
           <p class="panel-intro">Policy decisions & major earnings</p>
           <div class="calendar-filters" role="group" aria-label="Filter calendar">
             <button type="button" class="calendar-filter active" data-kind="all" aria-pressed="true">All</button>

@@ -42,9 +42,12 @@ def site_values():
     return {**DEFAULT_SETTINGS, **current_app.extensions['site_settings'].value.get('settings', {})}
 
 
-@web.get('/')
-def index():
-    return render_template('index.html', summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'], news_feeds=service('news').feeds)
+@web.get('/events/', defaults={'current_tab': 'horizon'})
+@web.get('/commodities/', defaults={'current_tab': 'assets'})
+@web.get('/', defaults={'current_tab': 'news'})
+def index(current_tab):
+    from dashboard_pages import ORIGIN, PAGES
+    return render_template('index.html', dashboard_pages=PAGES, current_tab=current_tab, public_origin=ORIGIN, summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'], news_feeds=service('news').feeds)
 
 
 @web.get('/googleb49f8518abba544b.html')
