@@ -1068,12 +1068,10 @@ function renderTelegramPosts() {
   telegramPage = Math.min(pages,Math.max(1,telegramPage));
   const cards = (telegramTotal === null ? telegramItems.slice((telegramPage-1)*10,telegramPage*10) : telegramItems).map(post => {
     const card = element('article', 'news-card telegram-card');
-    const channel = post.channel || 'news69k';
     const id = String(post.id);
     const text = String(post.text || '');
     const meta = element('div', 'news-meta telegram-post-header');
     const identity = element('div', 'telegram-identity');
-    identity.append(link('https://t.me/' + channel, '@' + channel, 'telegram-channel'));
     const posted = element('time', 'story-time', 'Posted ' + telegramPostTime(post.published_at));
     if (post.published_at) posted.dateTime = post.published_at;
     identity.append(posted);
@@ -1140,16 +1138,15 @@ async function refreshTelegram(force = false, page = telegramPage) {
     if (!response.ok && response.status !== 304) throw new Error(data.note || 'Telegram feed unavailable');
     if (!Array.isArray(data.items)) throw new Error('Invalid response');
     if (typeof data.channel === 'string' && /^[a-z][a-z0-9_]{4,31}$/.test(data.channel)) {
-      const heading = $('telegram-channel-name'), join = $('telegram-channel-link'), description = $('telegram-channel-description');
-      if (heading) heading.textContent = '@' + data.channel;
+      const join = $('telegram-channel-link');
       if (join) join.href = 'https://t.me/' + data.channel;
-      if (description) description.textContent = 'Recent public posts from @' + data.channel + '. Read directly from Telegram; no saved archive or website hide/expiry rules.';
     }
     telegramItems = data.items;
     telegramTotal = null;
     telegramPage = page;
     telegramVersion = data.refreshing ? null : data.version;
-    telegramNote = data.note || '';
+    // Suppress the routine feed caption while preserving actionable status messages.
+    telegramNote = data.note === 'Showing the most recent text posts available from Telegram.' ? '' : (data.note || '');
     renderTelegramPosts();
     $('telegram-updated').textContent = data.updated_at ? 'Latest post: ' + new Date(data.updated_at).toLocaleTimeString('en-IN', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', second:'2-digit'}) + ' IST' + ' · refreshes every ' + TELEGRAM_INTERVAL / 1000 + ' sec' : 'Waiting for channel posts';
   } catch {
