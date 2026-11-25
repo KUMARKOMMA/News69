@@ -261,4 +261,5 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 @media(pointer:coarse){.bookmark-button{min-height:36px}}
 
 .news-card-actions{display:flex;justify-content:flex-end;align-items:center;gap:6px;margin-top:8px}
+.news-card.has-story-image > .news-card-actions{grid-column:1 / -1}
 .news-share-button:hover{color:var(--accent);border-color:var(--accent)}
