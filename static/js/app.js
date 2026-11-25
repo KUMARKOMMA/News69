@@ -1129,7 +1129,6 @@ async function refreshTelegram(force = false, page = telegramPage) {
   button.disabled = true;
   button.textContent = 'Refreshing posts…';
   $('telegram-posts').setAttribute('aria-busy', 'true');
-  $('telegram-notice').textContent = 'Checking Telegram’s public channel preview…';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
