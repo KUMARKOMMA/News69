@@ -935,21 +935,27 @@ setInterval(() => { setToday(); if (state.news) drawNews(); }, 60000);
 
 // Accessible section tabs with arrow-key navigation.
 const dashboardTabs = Array.from(document.querySelectorAll('.dashboard-tabs [role="tab"]'));
-const dashboardFragments = {
-  'tab-news': '#latest-news',
-  'tab-markets': '#markets',
-  'tab-assets': '#commodities',
-  'tab-horizon': '#events',
-  'tab-weekly': '#last-week',
-  'tab-telegram': '#x',
-  'tab-contact': '#contact',
-};
+const canonicalLink = document.querySelector('link[rel="canonical"]');
+const publicOrigin = new URL(canonicalLink.href).origin;
 function tabFromLocation() {
-  return dashboardTabs.find(tab => dashboardFragments[tab.id] === location.hash) || $('tab-news');
+  const fragment = dashboardTabs.find(tab => tab.dataset.fragment === location.hash);
+  const path = location.pathname.replace(/\/$/, '') || '/';
+  return fragment || dashboardTabs.find(tab => tab.pathname.replace(/\/$/, '') === path) || $('tab-news');
+}
+function syncPage(button) {
+  const topic = button.dataset.title ? button : null;
+  document.title = topic?.dataset.title || siteConfig.name || 'News 69';
+  const heading = document.querySelector('.page-heading h1');
+  heading.textContent = topic?.dataset.heading || button.textContent;
+  const description = topic?.dataset.description || 'The indices, headlines and events moving the global economy.';
+  document.querySelector('.page-heading .subtitle').textContent = description;
+  document.querySelector('meta[name="description"]').content = description;
+  canonicalLink.href = publicOrigin + (topic?.pathname || '/');
+  if (whatsappShare) whatsappShare.href = 'https://wa.me/?text=' + encodeURIComponent(document.title + ' — ' + location.href);
 }
 function activateTab(button, { updateUrl = true, load = true } = {}) {
-  const hash = dashboardFragments[button.id];
-  if (updateUrl && hash && location.hash !== hash) history.pushState(null, '', hash);
+  if (updateUrl && button.href !== location.href) history.pushState(null, '', button.href);
+  syncPage(button);
   if (button.id !== 'tab-news') document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   for (const tab of dashboardTabs) {
     const selected = tab === button;
@@ -967,7 +973,11 @@ function activateTab(button, { updateUrl = true, load = true } = {}) {
   if (button.id === 'tab-weekly' && (!state.weekly || Date.now() - (state.lastPoll.weekly || 0) >= 3600000)) refreshWeekly();
 }
 for (const [index, button] of dashboardTabs.entries()) {
-  button.addEventListener('click', () => activateTab(button));
+  button.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    activateTab(button);
+  });
   button.addEventListener('keydown', event => {
     const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
     if (!keys.includes(event.key)) return;
@@ -1382,13 +1392,20 @@ document.addEventListener('news69:view-alert', () => {
 });
 
 // Resolve the initial tab after all panel state and handlers have been initialized.
+function normalizeLegacyTab(tab) {
+  if (tab.dataset.fragment === location.hash && (tab.dataset.title || location.pathname !== '/')) {
+    history.replaceState(history.state, '', tab.pathname + location.search + tab.hash);
+  }
+}
 function restoreDashboardTab() {
   const tab = tabFromLocation();
+  normalizeLegacyTab(tab);
   if (tab.getAttribute('aria-selected') !== 'true') activateTab(tab, { updateUrl: false });
 }
 window.addEventListener('popstate', restoreDashboardTab);
 window.addEventListener('hashchange', restoreDashboardTab);
 const initialDashboardTab = tabFromLocation();
+normalizeLegacyTab(initialDashboardTab);
 if (initialDashboardTab.getAttribute('aria-selected') !== 'true') {
   activateTab(initialDashboardTab, { updateUrl: false, load: false });
 }

@@ -4,7 +4,9 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 from flask import Blueprint, Response, current_app
 
 seo = Blueprint('seo', __name__)
-PUBLIC_PATHS = ('/', '/privacy', '/terms', '/disclaimer')
+from dashboard_pages import PAGES
+
+PUBLIC_PATHS = (*(page['path'] for page in PAGES.values()), '/privacy', '/terms', '/disclaimer')
 
 
 def site_origin():

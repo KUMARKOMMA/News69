@@ -11,7 +11,7 @@
       if (button && typeof label === 'string' && label.trim()) button.textContent = label;
     }
     if (typeof settings?.name === 'string' && settings.name.trim()) {
-      document.title = settings.name;
+      if (!document.querySelector('.dashboard-tabs [aria-selected="true"][data-title]')) document.title = settings.name;
       document.querySelectorAll('.brand > div, .legal-brand > span').forEach((node) => {
         const caption=node.querySelector('.brand-caption');
         if(caption){node.firstChild.textContent=settings.name;}
