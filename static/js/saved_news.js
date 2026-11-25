@@ -62,11 +62,31 @@
     share.type = 'button';
     share.setAttribute('aria-label', 'Share: ' + record.headline);
     share.addEventListener('click', async () => {
+      const canonical = document.querySelector('link[rel="canonical"]')?.href;
+      const isDeployPreview = window.location.hostname.startsWith('deploy-preview-');
+      const origin = isDeployPreview ? window.location.origin + '/' : (canonical || window.location.origin + '/');
+      const shareUrl = new URL('/#story=' + encodeURIComponent(item.id), origin).href;
+      if (typeof navigator.share === 'function') {
+        try {
+          await navigator.share({
+            title: record.headline,
+            text: 'Read this story on News69',
+            url: shareUrl
+          });
+          say('Choose an app to share this story.');
+          return;
+        } catch (error) {
+          if (error?.name === 'AbortError') {
+            say('Sharing cancelled.');
+            return;
+          }
+        }
+      }
       try {
-        await navigator.clipboard.writeText(record.url);
-        say('Article link copied.');
+        await navigator.clipboard.writeText(shareUrl);
+        say('News69 story link copied.');
       } catch {
-        window.prompt('Copy the original article link:', record.url);
+        window.prompt('Copy the News69 story link:', shareUrl);
       }
     });
     group.append(button(record), share);
@@ -95,3 +115,4 @@
   window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null){saved=read();sync();if(dialog.open)render();}});
   globalThis.News69Saved={button, actions};sync();
 })();
+
