@@ -647,6 +647,14 @@ function drawNews() {
   $('news-count').textContent = items.length ? 'Showing ' + ((state.newsPage - 1) * NEWS_PAGE_SIZE + 1) + '–' + Math.min(state.newsPage * NEWS_PAGE_SIZE, items.length) + ' of ' + items.length + ' stories' : '0 stories';
   $("announcement").textContent = (data.total || 0) + " matching headlines.";
   if (!data.browser_cached) watchArticleSummaries();
+  if (sharedStoryIndex >= 0) {
+    requestAnimationFrame(() => {
+      const card = document.getElementById('story-' + sharedStoryId);
+      if (!card) return;
+      card.scrollIntoView({block: 'center', behavior: 'smooth'});
+      card.classList.add('shared-story-highlight');
+    });
+  }
 }
 
 function renderEvents(data) {
