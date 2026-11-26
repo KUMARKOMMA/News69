@@ -79,6 +79,18 @@
  .dashboard-js #cron-news-title,.dashboard-js #cron-news-clock{font-size:12px;line-height:1.4}
  .dashboard-js #cron-news-clock{font-variant-numeric:tabular-nums}
 }
+@media (max-width:600px) and (prefers-reduced-motion:no-preference){
+ #mobile-dock a{transition:color 180ms ease}
+ #mobile-dock a b{transition:transform 200ms ease}
+ #mobile-dock a[aria-current] b{transform:translateY(-2px)}
+ #mobile-dock.motion-ready a[aria-current]{box-shadow:none}
+ #mobile-dock.motion-ready::before{content:"";position:absolute;top:0;left:0;height:2px;width:var(--indicator-width);background:var(--accent);transform:translateX(var(--indicator-left));transition:transform 220ms ease-out,width 220ms ease-out;pointer-events:none}
+ #mobile-sheet[open]{animation:sheet-arrival 170ms ease-out}
+}
+@media(prefers-reduced-motion:no-preference){
+ dialog#saved-news-dialog[open]{animation:sheet-arrival 170ms ease-out}
+}
+@keyframes sheet-arrival{from{opacity:.6;translate:0 8px}to{opacity:1;translate:0 0}}
 </style>
 <script>
 // Filters are built by a document listener. Initialize mobile controls as the same event bubbles to window.
@@ -105,6 +117,16 @@ window.addEventListener('DOMContentLoaded',()=>{
  const target=by('tab-'+id),a=dock.querySelector('[data-mobile-tab="'+id+'"]');
  a.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();target.click();if(id==='news'&&!by('history-news-panel').hidden)by('source-all').click();window.scrollTo(0,0)};
  const sync=()=>{if(target.getAttribute('aria-selected')==='true')a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')};sync();new MutationObserver(sync).observe(target,{attributes:true,attributeFilter:['aria-selected']});}
+ function alignIndicator() {
+   const current = dock.querySelector('a[aria-current]');
+   dock.classList.toggle('motion-ready', Boolean(current && current.offsetWidth));
+   if (!current) return;
+   dock.style.setProperty('--indicator-width', current.offsetWidth + 'px');
+   dock.style.setProperty('--indicator-left', current.offsetLeft + 'px');
+ }
+ new MutationObserver(alignIndicator).observe(dock, {subtree:true, attributes:true, attributeFilter:['aria-current']});
+ new ResizeObserver(alignIndicator).observe(dock);
+ alignIndicator();
  const openDigest = () => by('email-subscribe-open').click();
  by('mobile-digest').onclick = openDigest;
  function menuAction(label, icon, action) {
