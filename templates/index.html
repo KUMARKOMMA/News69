@@ -28,7 +28,7 @@
  .mobile-ready .mobile-reader{display:flex}
  .mobile-ready .masthead{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;gap:6px;flex-wrap:wrap}
  .mobile-ready .brand{font-size:18px;gap:7px}.mobile-ready .brand-icon{width:30px;height:30px}
- .mobile-ready .brand-caption,.mobile-ready .masthead #refresh,.mobile-ready .masthead .theme-label,.mobile-ready #today,.mobile-ready .page-heading .subtitle,.mobile-ready .page-heading .eyebrow,.mobile-ready .page-heading .connection,.mobile-ready .dashboard-tabs,.mobile-ready #refresh-countdown,.mobile-ready .news-heading,.mobile-ready #source-order-note{display:none!important}
+ .mobile-ready .brand-caption,.mobile-ready .masthead #refresh,.mobile-ready .masthead .theme-label,.mobile-ready #today,.mobile-ready .page-heading .subtitle,.mobile-ready .page-heading .eyebrow,.mobile-ready .page-heading .connection,.mobile-ready .dashboard-tabs,.mobile-ready #refresh-countdown,.mobile-ready #source-order-note{display:none!important}
  .mobile-ready .header-tools{width:auto;display:flex;gap:3px;align-items:center;flex-wrap:wrap}.mobile-ready #live-clock{font-size:11px}.mobile-ready #whatsapp-share{width:44px;min-height:44px;align-items:center;justify-content:center;padding:0;font-size:0}.mobile-ready #whatsapp-share span{font-size:18px}
  .mobile-ready .shell{width:100%;padding:0 14px}.mobile-ready .page-heading{padding:15px 0 6px;margin:0;min-height:0}.mobile-ready .page-heading h1{font-size:28px;line-height:1.12}
  .mobile-ready .mobile-reader button,.mobile-ready button.mobile-reader{min-height:44px;min-width:44px;align-items:center;justify-content:center;border:0;background:transparent;color:var(--text);font-size:14px;padding:4px}
@@ -60,6 +60,14 @@
  .mobile-ready #whatsapp-share .mobile-whatsapp-logo{display:block;flex:none}
  .mobile-ready #whatsapp-share span{display:none}
  .mobile-ready .masthead #whatsapp-share{background:transparent;border:0;box-shadow:none}
+}
+@media(max-width:600px){
+ .mobile-ready .news-heading{display:flex;justify-content:flex-start;margin:4px 0 8px;padding:0}
+ .mobile-ready .news-heading .heading-group,.mobile-ready .news-heading .news-actions>button,.mobile-ready #cron-news-ring{display:none}
+ .mobile-ready #cron-news-countdown{display:inline-flex;min-height:0;padding:3px 8px;border-radius:8px}
+ .mobile-ready .cron-news-label{display:flex;flex-direction:row;align-items:baseline;gap:6px}
+ .mobile-ready #cron-news-title,.mobile-ready #cron-news-clock{font-size:12px;line-height:1.4}
+ .mobile-ready #cron-news-clock{font-variant-numeric:tabular-nums}
 }
 </style>
 <script>
