@@ -79,6 +79,20 @@
  .dashboard-js #cron-news-title,.dashboard-js #cron-news-clock{font-size:12px;line-height:1.4}
  .dashboard-js #cron-news-clock{font-variant-numeric:tabular-nums}
 }
+@media(max-width:600px){
+ .dashboard-js #mobile-dock{padding-top:4px;gap:2px}
+ #mobile-dock a{margin:0 1px 4px;border-radius:13px;min-height:50px;position:relative;isolation:isolate}
+ #mobile-dock a[aria-current]{box-shadow:none;font-weight:700}
+ #mobile-dock a::before{content:"";position:absolute;inset:2px 0;z-index:-1;border-radius:inherit;background:color-mix(in srgb,var(--accent) 17%,var(--panel));opacity:0}
+ #mobile-dock a[aria-current]::before{opacity:1}
+}
+@media(prefers-reduced-motion:no-preference){
+ #mobile-dock a::before{transition:opacity 160ms ease-out}
+ [role="tabpanel"][id^="panel-"]:not([hidden]){animation:section-arrives 190ms ease-out}
+ #mobile-sheet[open]::backdrop{animation:backdrop-arrives 160ms ease-out}
+}
+@keyframes section-arrives{from{opacity:.76}to{opacity:1}}
+@keyframes backdrop-arrives{from{background:transparent}to{background:#0008}}
 </style>
 <script>
 // Filters are built by a document listener. Initialize mobile controls as the same event bubbles to window.
