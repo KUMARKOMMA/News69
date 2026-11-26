@@ -45,7 +45,7 @@
 }
 </style>
 <script>
-document.addEventListener('DOMContentLoaded',()=>{
+window.addEventListener('load',()=>{
  const by=id=>document.getElementById(id), small=matchMedia('(max-width:600px)');
  const dock=by('mobile-dock'),sheet=by('mobile-sheet'),menu=by('mobile-menu'),body=by('mobile-sheet-body');
  const fields=document.querySelector('.clean-filter-selects'),host=by('current-news-controls');
