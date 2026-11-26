@@ -615,10 +615,34 @@ $('clear-news-filters').addEventListener('click', () => {
   applyFilters();
 });
 let revealedStoryId = null;
+function sharedStoryFromLocation() {
+  if (!location.hash.startsWith('#story=')) return '';
+  try { return decodeURIComponent(location.hash.slice(7)); }
+  catch { return ''; }
+}
+
+function goToNewsPage(page) {
+  if (location.hash.startsWith('#story=')) {
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
+  revealedStoryId = null;
+  state.newsPage = page;
+  drawNews();
+  const firstCard = $('news-list').firstElementChild;
+  if (firstCard && window.matchMedia('(max-width: 600px)').matches) {
+    const header = document.querySelector('.masthead');
+    if (header && ['fixed', 'sticky'].includes(getComputedStyle(header).position)) {
+      firstCard.style.scrollMarginTop = (header.offsetHeight + 8) + 'px';
+    }
+    firstCard.scrollIntoView({block: 'start'});
+  } else {
+    $('news-count').scrollIntoView({block: 'start'});
+  }
+}
 function drawNews() {
   const data = state.news;
-  const sharedStoryId = location.hash.startsWith('#story=') ? decodeURIComponent(location.hash.slice(7)) : '';
-  const sharedStoryIndex = sharedStoryId ? (data?.items || []).findIndex(item => item.id === sharedStoryId) : -1;
+  const sharedStoryId = sharedStoryFromLocation();
+  const sharedStoryIndex = sharedStoryId && revealedStoryId !== sharedStoryId ? (data?.items || []).findIndex(item => item.id === sharedStoryId) : -1;
   if (sharedStoryIndex >= 0) state.newsPage = Math.floor(sharedStoryIndex / NEWS_PAGE_SIZE) + 1;
   $("news-list").replaceChildren();
   $("news-list").setAttribute("aria-busy", "false");
@@ -642,7 +666,7 @@ function drawNews() {
   $('news-next').disabled = state.newsPage === pages;
   $('news-page-label').textContent = 'Page ' + state.newsPage + ' of ' + pages + ' · 7 stories per page';
   globalThis.News69Pagination?.render('news-page-numbers', state.newsPage, pages, page => {
-    state.newsPage = page; drawNews(); $('news-count').scrollIntoView({block:'start'});
+    goToNewsPage(page);
   });
   $('news-count').textContent = items.length ? 'Showing ' + ((state.newsPage - 1) * NEWS_PAGE_SIZE + 1) + '–' + Math.min(state.newsPage * NEWS_PAGE_SIZE, items.length) + ' of ' + items.length + ' stories' : '0 stories';
   $("announcement").textContent = (data.total || 0) + " matching headlines.";
@@ -650,7 +674,7 @@ function drawNews() {
   if (sharedStoryId) {
     requestAnimationFrame(() => {
       const card = document.getElementById('story-' + sharedStoryId);
-      if (!card) return;
+      if (!card || sharedStoryFromLocation() !== sharedStoryId) return;
       let marker = card.querySelector('.shared-story-label');
       if (!marker) {
         marker = element('span', 'shared-story-label', 'Shared story');
@@ -658,7 +682,10 @@ function drawNews() {
         const meta = card.querySelector('.news-meta');
         if (meta) meta.append(marker); else card.prepend(marker);
       }
-      card.scrollIntoView({block: 'center', behavior: 'smooth'});
+      if (revealedStoryId !== sharedStoryId) {
+        revealedStoryId = sharedStoryId;
+        card.scrollIntoView({block: 'center', behavior: 'smooth'});
+      }
       card.classList.add('shared-story-highlight');
     });
   }
@@ -797,8 +824,7 @@ $("search").addEventListener("input", (event) => {
 for (const [id, step] of [['news-previous', -1], ['news-next', 1]]) $(id).addEventListener('click', () => {
   if (!state.news) return;
   const pages = Math.max(1, Math.ceil((state.news.items || []).length / NEWS_PAGE_SIZE));
-  state.newsPage = Math.max(1, Math.min(pages, state.newsPage + step));
-  drawNews(); $('news-count').scrollIntoView({block:'start'});
+  goToNewsPage(Math.max(1, Math.min(pages, state.newsPage + step)));
 });
 document.querySelectorAll(".calendar-filter").forEach(button => button.addEventListener("click", () => {
   state.kind = button.dataset.kind; state.eventLimit = 6;
