@@ -21,7 +21,52 @@
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='css/email_digest.css',v='email-1') }}"><script src="{{ url_for('static',filename='js/email_subscription.js',v='email-1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/tab_themes.css', v='1') }}"><script src="{{ url_for('static', filename='js/tab_themes.js', v='1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/news_filters.css', v='1') }}"><script src="{{ url_for('static', filename='js/news_filters.js', v='1') }}" defer></script></head>
+<link rel="stylesheet" href="{{ url_for('static',filename='css/email_digest.css',v='email-1') }}"><script src="{{ url_for('static',filename='js/email_subscription.js',v='email-1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/tab_themes.css', v='1') }}"><script src="{{ url_for('static', filename='js/tab_themes.js', v='1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/news_filters.css', v='1') }}"><script src="{{ url_for('static', filename='js/news_filters.js', v='1') }}" defer></script><style>
+.mobile-reader,.mobile-sheet{display:none}
+@media(max-width:600px){
+ body.mobile-ready{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+ .mobile-ready .mobile-reader{display:flex}
+ .mobile-ready .masthead{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;gap:6px;flex-wrap:wrap}
+ .mobile-ready .brand{font-size:18px;gap:7px}.mobile-ready .brand-icon{width:30px;height:30px}
+ .mobile-ready .brand-caption,.mobile-ready .masthead #refresh,.mobile-ready .masthead .theme-label,.mobile-ready #today,.mobile-ready .page-heading .subtitle,.mobile-ready .page-heading .eyebrow,.mobile-ready .page-heading .connection,.mobile-ready .dashboard-tabs,.mobile-ready #refresh-countdown,.mobile-ready .news-heading,.mobile-ready #source-order-note{display:none!important}
+ .mobile-ready .header-tools{width:auto;display:flex;gap:3px;align-items:center;flex-wrap:wrap}.mobile-ready #live-clock{font-size:11px}.mobile-ready #whatsapp-share{width:44px;min-height:44px;align-items:center;justify-content:center;padding:0;font-size:0}.mobile-ready #whatsapp-share span{font-size:18px}
+ .mobile-ready .shell{width:100%;padding:0 14px}.mobile-ready .page-heading{padding:15px 0 6px;margin:0;min-height:0}.mobile-ready .page-heading h1{font-size:28px;line-height:1.12}
+ .mobile-ready .mobile-reader button,.mobile-ready button.mobile-reader{min-height:44px;min-width:44px;align-items:center;justify-content:center;border:0;background:transparent;color:var(--text);font-size:14px;padding:4px}
+ body.mobile-ready.news-filters-ready #current-news-controls:not([hidden]){display:flex;padding:0;border:0;margin:10px 0;gap:8px;background:transparent}
+ body.mobile-ready.news-filters-ready #current-news-controls[hidden]{display:none!important}
+ .mobile-ready #current-news-controls>.clean-filter-selects{display:none!important}
+ body.mobile-ready.news-filters-ready #current-news-controls .search-box{flex:1;height:44px}.mobile-ready #search{font-size:16px!important}
+ .mobile-ready .clean-filter-bottom{margin:0!important}.mobile-ready .clean-filter-bottom:not(:has(.clean-filter-actions button:first-child:not([hidden])))>span,.mobile-ready .clean-filter-actions button:last-child{display:none}
+ .mobile-ready #mobile-dock{position:fixed;z-index:30;bottom:0;left:0;right:0;padding:0 3px env(safe-area-inset-bottom);display:grid;grid-template-columns:1fr 1fr minmax(83px,1.35fr) 1fr .8fr;background:var(--panel);border-top:1px solid var(--border)}
+ #mobile-dock a{display:grid;align-content:center;text-align:center;min-height:54px;color:var(--muted);font-size:12px;text-decoration:none}#mobile-dock b{font-size:17px}#mobile-dock [aria-current]{color:var(--accent);box-shadow:inset 0 2px var(--accent)}
+ .mobile-sheet[open]{display:block;position:fixed;inset:auto 0 0;margin:auto;width:100%;max-width:none;max-height:80dvh;padding:18px 18px max(18px,env(safe-area-inset-bottom));border:1px solid var(--border);border-radius:16px 16px 0 0;background:var(--panel);color:var(--text)}
+ .mobile-sheet::backdrop{background:#0008}.mobile-sheet header{display:flex;align-items:center;justify-content:space-between}.mobile-sheet button,.mobile-sheet select{min-height:44px}.mobile-sheet header button{min-width:44px}.mobile-sheet .clean-filter-selects,#mobile-menu{display:grid!important;gap:8px}.mobile-sheet .clean-filter-selects{grid-template-columns:1fr!important}
+ .mobile-ready .news-card:has(.story-image-link){display:flow-root;padding:14px}.mobile-ready .news-card .story-image-link{float:right;width:72px;height:72px;margin:0 0 6px 10px}.mobile-ready .news-card .story-image{width:100%;height:100%;object-fit:cover}.mobile-ready .news-card h3{font-size:18px;line-height:1.35}.mobile-ready .news-card-actions{clear:both;display:flex;justify-content:flex-end}.mobile-ready .news-card-actions button{min-height:44px;min-width:44px}
+}
+</style>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const by=id=>document.getElementById(id), small=matchMedia('(max-width:600px)');
+ const dock=by('mobile-dock'),sheet=by('mobile-sheet'),menu=by('mobile-menu'),body=by('mobile-sheet-body');
+ const fields=document.querySelector('.clean-filter-selects'),host=by('current-news-controls');
+ if(!fields||!host)return;
+ const marker=document.createComment('filter location');fields.before(marker);
+ function close(){if(sheet.open)sheet.close();if(fields.parentNode===body)marker.after(fields)}
+ sheet.addEventListener('close',()=>{if(fields.parentNode===body)marker.after(fields)});
+ function show(title){by('mobile-sheet-title').textContent=title;menu.hidden=title!=='More';menu.style.setProperty('display',menu.hidden?'none':'grid','important');if(title==='Filters')body.append(fields);sheet.showModal()}
+ by('mobile-dismiss').onclick=close;
+ const filters=document.createElement('button');filters.type='button';filters.className='mobile-reader';filters.textContent='Filters';host.append(filters);filters.onclick=()=>show('Filters');
+ by('mobile-more').onclick=()=>show('More');by('mobile-saved').onclick=()=>by('saved-news-open').click();
+ for(const [id,label,sign] of [['news','News','▤'],['markets','Markets','↗'],['assets','Commodities','◇'],['horizon','Events','▦'],['telegram','X','𝕏']]){
+ const target=by('tab-'+id),a=document.createElement('a');a.href=target.href;a.innerHTML='<b aria-hidden="true">'+sign+'</b>'+label;
+ a.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();target.click();if(id==='news'&&!by('history-news-panel').hidden)by('source-all').click();window.scrollTo(0,0)};
+ const sync=()=>{if(target.getAttribute('aria-selected')==='true')a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')};sync();new MutationObserver(sync).observe(target,{attributes:true,attributeFilter:['aria-selected']});dock.append(a)}
+ for(const [label,fn] of [['Last Week',()=>by('tab-weekly').click()],['Contact Us',()=>by('tab-contact').click()],['News History',()=>{by('tab-news').click();by('source-history').click()}],['Latest news',()=>{by('tab-news').click();by('source-all').click()}],['Daily email digest',()=>by('email-subscribe-open').click()],['Refresh',()=>by('refresh').click()]]){
+ const b=document.createElement('button');b.textContent=label;b.onclick=()=>{close();fn()};menu.append(b)}
+ const theme=by('theme').cloneNode(true);theme.removeAttribute('id');theme.value=by('theme').value;theme.onchange=()=>{by('theme').value=theme.value;by('theme').dispatchEvent(new Event('change'));close()};menu.append(theme);
+ small.addEventListener('change',()=>{if(!small.matches)close()});document.body.classList.add('mobile-ready');
+});
+</script></head>
 <body class="{{ 'tab-themes' if site.tab_themes_enabled else '' }}" data-tab-theme="{{ current_tab }}" data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
   <a class="skip-link" href="#news-section">Skip to headlines</a>
   <header class="masthead">
@@ -32,7 +77,7 @@
         <select id="theme" aria-label="Colour theme"><option value="system">◐ System</option><option value="light">☀ Light</option><option value="dark">☾ Dark</option></select>
       </label>
       <a id="whatsapp-share" class="whatsapp-share" href="https://wa.me/" target="_blank" rel="noopener noreferrer" aria-label="Share News 69 on WhatsApp"><span aria-hidden="true">◉</span> WhatsApp</a>
-      <div class="header-clock"><span id="today" class="today"></span><time id="live-clock" aria-label="Current time in Asia/Kolkata" title="Current time in Asia/Kolkata; data update times are shown separately">Connecting clock…</time></div>
+      <button class="mobile-reader" id="mobile-saved" aria-label="Saved stories">Saved</button><button class="mobile-reader" id="mobile-more">More</button><div class="header-clock"><span id="today" class="today"></span><time id="live-clock" aria-label="Current time in Asia/Kolkata" title="Current time in Asia/Kolkata; data update times are shown separately">Connecting clock…</time></div>
     </div>
   </header>
   <main class="shell">
@@ -183,7 +228,7 @@
     <nav class="saved-news-pages" aria-label="Saved news pages"><button id="saved-news-prev" class="bookmark-button" type="button">Previous</button><span id="saved-news-page" role="status"></span><button id="saved-news-next" class="bookmark-button" type="button">Next</button></nav>
   </dialog>
   <noscript><p class="notice">JavaScript is required to load quotes, headlines and the event calendar.</p></noscript>
-{% include 'partials/analytics-controls.html' %}{% include 'email/subscription_form.html' %}</body>
+{% include 'partials/analytics-controls.html' %}{% include 'email/subscription_form.html' %}<nav id="mobile-dock" class="mobile-reader" aria-label="Mobile sections"></nav><dialog class="mobile-sheet" id="mobile-sheet" aria-labelledby="mobile-sheet-title"><header><h2 id="mobile-sheet-title"></h2><button id="mobile-dismiss">Done</button></header><div id="mobile-sheet-body"></div><div id="mobile-menu"></div></dialog></body>
 </html>
 
 
