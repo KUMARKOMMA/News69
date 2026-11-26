@@ -105,6 +105,7 @@ def main() -> None:
     for path in (*(page["path"] for page in DASHBOARD_PAGES.values()), "/privacy/", "/terms/", "/disclaimer/"):
         SubElement(SubElement(root, "url"), "loc").text = canonical + path
     (PUBLIC / "sitemap.xml").write_bytes(tostring(root, encoding="utf-8", xml_declaration=True))
+    shutil.copyfile(ROOT / "ads.txt", PUBLIC / "ads.txt")
     (PUBLIC / "robots.txt").write_text("User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /email/confirm\nDisallow: /email/unsubscribe\n\nSitemap: " + canonical + "/sitemap.xml\n", encoding="utf-8")
     if (ROOT / "static" / "googleb49f8518abba544b.html").exists():
         shutil.copyfile(ROOT / "static" / "googleb49f8518abba544b.html", PUBLIC / "googleb49f8518abba544b.html")
