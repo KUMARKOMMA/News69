@@ -11,6 +11,15 @@
   <title>{{ page.title }}</title>
   <link rel="canonical" href="{{ public_origin }}{{ page.path }}">
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <script>
+    try {
+      const theme = localStorage.getItem('k69-news-theme') || {{ (site.theme or 'dark')|tojson }};
+      if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
+    } catch {
+      document.documentElement.dataset.theme = 'dark';
+    }
+    document.documentElement.classList.add('dashboard-js');
+  </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='shared-story-label-1') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_motion.css', v='motion-1') }}">
   <script src="{{ url_for('static', filename='js/pagination.js', v='numbered-pages-1') }}" defer></script>
@@ -23,32 +32,33 @@
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
 <link rel="stylesheet" href="{{ url_for('static',filename='css/email_digest.css',v='email-1') }}"><script src="{{ url_for('static',filename='js/email_subscription.js',v='email-1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/tab_themes.css', v='1') }}"><script src="{{ url_for('static', filename='js/tab_themes.js', v='1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/news_filters.css', v='1') }}"><script src="{{ url_for('static', filename='js/news_filters.js', v='1') }}" defer></script><style>
 .mobile-reader,.mobile-sheet{display:none}
+.dashboard-js body:not(.news-filters-ready) :is(#news-source-tabs,#sector-filters,#region-filters){visibility:hidden;position:absolute;pointer-events:none}
 @media(max-width:600px){
- body.mobile-ready{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
- .mobile-ready .mobile-reader{display:flex}
- .mobile-ready .masthead{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;gap:6px;flex-wrap:wrap}
- .mobile-ready .brand{font-size:18px;gap:7px}.mobile-ready .brand-icon{width:30px;height:30px}
- .mobile-ready .brand-caption,.mobile-ready .masthead #refresh,.mobile-ready .masthead .theme-label,.mobile-ready #today,.mobile-ready .page-heading .subtitle,.mobile-ready .page-heading .eyebrow,.mobile-ready .page-heading .connection,.mobile-ready .dashboard-tabs,.mobile-ready #refresh-countdown,.mobile-ready #source-order-note{display:none!important}
- .mobile-ready .header-tools{width:auto;display:flex;gap:3px;align-items:center;flex-wrap:wrap}.mobile-ready #live-clock{font-size:11px}.mobile-ready #whatsapp-share{width:44px;min-height:44px;align-items:center;justify-content:center;padding:0;font-size:0}.mobile-ready #whatsapp-share span{font-size:18px}
- .mobile-ready .shell{width:100%;padding:0 14px}.mobile-ready .page-heading{padding:15px 0 6px;margin:0;min-height:0}.mobile-ready .page-heading h1{font-size:28px;line-height:1.12}
- .mobile-ready .mobile-reader button,.mobile-ready button.mobile-reader{min-height:44px;min-width:44px;align-items:center;justify-content:center;border:0;background:transparent;color:var(--text);font-size:14px;padding:4px}
- body.mobile-ready.news-filters-ready #current-news-controls:not([hidden]){display:flex;padding:0;border:0;margin:10px 0;gap:8px;background:transparent}
- body.mobile-ready.news-filters-ready #current-news-controls[hidden]{display:none!important}
- .mobile-ready #current-news-controls>.clean-filter-selects{display:none!important}
- body.mobile-ready.news-filters-ready #current-news-controls .search-box{flex:1;height:44px}.mobile-ready #search{font-size:16px!important}
- .mobile-ready .clean-filter-bottom{margin:0!important}.mobile-ready .clean-filter-bottom:not(:has(.clean-filter-actions button:first-child:not([hidden])))>span,.mobile-ready .clean-filter-actions button:last-child{display:none}
- .mobile-ready #mobile-dock{position:fixed;z-index:30;bottom:0;left:0;right:0;padding:0 3px env(safe-area-inset-bottom);display:grid;grid-template-columns:1fr 1fr minmax(83px,1.35fr) 1fr .8fr;background:var(--panel);border-top:1px solid var(--border)}
+ html.dashboard-js body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+ .dashboard-js .mobile-reader{display:flex}
+ .dashboard-js .masthead{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;gap:6px;flex-wrap:wrap}
+ .dashboard-js .brand{font-size:18px;gap:7px}.dashboard-js .brand-icon{width:30px;height:30px}
+ .dashboard-js .brand-caption,.dashboard-js .masthead #refresh,.dashboard-js .masthead .theme-label,.dashboard-js #today,.dashboard-js .page-heading .subtitle,.dashboard-js .page-heading .eyebrow,.dashboard-js .page-heading .connection,.dashboard-js .dashboard-tabs,.dashboard-js #refresh-countdown,.dashboard-js #source-order-note{display:none!important}
+ .dashboard-js .header-tools{width:auto;display:flex;gap:3px;align-items:center;flex-wrap:wrap}.dashboard-js #live-clock{font-size:11px}.dashboard-js #whatsapp-share{width:44px;min-height:44px;align-items:center;justify-content:center;padding:0;font-size:0}.dashboard-js #whatsapp-share span{font-size:18px}
+ .dashboard-js .shell{width:100%;padding:0 14px}.dashboard-js .page-heading{padding:15px 0 6px;margin:0;min-height:0}.dashboard-js .page-heading h1{font-size:28px;line-height:1.12}
+ .dashboard-js .mobile-reader button,.dashboard-js button.mobile-reader{min-height:44px;min-width:44px;align-items:center;justify-content:center;border:0;background:transparent;color:var(--text);font-size:14px;padding:4px}
+ html.dashboard-js body.news-filters-ready #current-news-controls:not([hidden]){display:flex;padding:0;border:0;margin:10px 0;gap:8px;background:transparent}
+ html.dashboard-js body.news-filters-ready #current-news-controls[hidden]{display:none!important}
+ .dashboard-js #current-news-controls>.clean-filter-selects{display:none!important}
+ html.dashboard-js body.news-filters-ready #current-news-controls .search-box{flex:1;height:44px}.dashboard-js #search{font-size:16px!important}
+ .dashboard-js .clean-filter-bottom{margin:0!important}.dashboard-js .clean-filter-bottom:not(:has(.clean-filter-actions button:first-child:not([hidden])))>span,.dashboard-js .clean-filter-actions button:last-child{display:none}
+ .dashboard-js #mobile-dock{position:fixed;z-index:30;bottom:0;left:0;right:0;padding:0 3px env(safe-area-inset-bottom);display:grid;grid-template-columns:1fr 1fr minmax(83px,1.35fr) 1fr .8fr;background:var(--panel);border-top:1px solid var(--border)}
  #mobile-dock a{display:grid;align-content:center;text-align:center;min-height:54px;color:var(--muted);font-size:12px;text-decoration:none}#mobile-dock b{font-size:17px}#mobile-dock [aria-current]{color:var(--accent);box-shadow:inset 0 2px var(--accent)}
  .mobile-sheet[open]{display:block;position:fixed;inset:auto 0 0;margin:auto;width:100%;max-width:none;max-height:80dvh;padding:18px 18px max(18px,env(safe-area-inset-bottom));border:1px solid var(--border);border-radius:16px 16px 0 0;background:var(--panel);color:var(--text)}
  .mobile-sheet::backdrop{background:#0008}.mobile-sheet header{display:flex;align-items:center;justify-content:space-between}.mobile-sheet button,.mobile-sheet select{min-height:44px}.mobile-sheet header button{min-width:44px}.mobile-sheet .clean-filter-selects,#mobile-menu{display:grid!important;gap:8px}.mobile-sheet .clean-filter-selects{grid-template-columns:1fr!important}
- .mobile-ready .news-card:has(.story-image-link){display:flow-root;padding:14px}.mobile-ready .news-card .story-image-link{float:right;width:72px;height:72px;margin:0 0 6px 10px}.mobile-ready .news-card .story-image{width:100%;height:100%;object-fit:cover}.mobile-ready .news-card h3{font-size:18px;line-height:1.35}.mobile-ready .news-card-actions{clear:both;display:flex;justify-content:flex-end}.mobile-ready .news-card-actions button{min-height:44px;min-width:44px}
+ .dashboard-js .news-card:has(.story-image-link){display:flow-root;padding:14px}.dashboard-js .news-card .story-image-link{float:right;width:72px;height:72px;margin:0 0 6px 10px}.dashboard-js .news-card .story-image{width:100%;height:100%;object-fit:cover}.dashboard-js .news-card h3{font-size:18px;line-height:1.35}.dashboard-js .news-card-actions{clear:both;display:flex;justify-content:flex-end}.dashboard-js .news-card-actions button{min-height:44px;min-width:44px}
 }
 @media(max-width:600px){
- .mobile-ready .masthead,.mobile-ready .header-tools{flex-wrap:nowrap}
- .mobile-ready .header-tools{gap:1px}
- .mobile-ready .header-clock{order:-1;min-width:0;width:auto;margin:0}
- .mobile-ready .masthead button.mobile-reader,.mobile-ready .masthead #whatsapp-share{width:32px;min-width:32px;min-height:40px;padding:0}
- .mobile-ready #mobile-digest{color:var(--accent)}
+ .dashboard-js .masthead,.dashboard-js .header-tools{flex-wrap:nowrap}
+ .dashboard-js .header-tools{gap:1px}
+ .dashboard-js .header-clock{order:-1;min-width:0;width:auto;margin:0}
+ .dashboard-js .masthead button.mobile-reader,.dashboard-js .masthead #whatsapp-share{width:32px;min-width:32px;min-height:40px;padding:0}
+ .dashboard-js #mobile-digest{color:var(--accent)}
  #mobile-menu button,#mobile-menu label{display:flex;align-items:center;gap:12px;text-align:left;padding:6px 10px;background:transparent;color:var(--text);border:0;font:inherit}
  #mobile-menu button span{color:var(--accent);width:20px}
  #mobile-menu button::after{content:'›';margin-left:auto;color:var(--muted)}
@@ -57,21 +67,21 @@
 }
 .mobile-whatsapp-logo{display:none}
 @media(max-width:600px){
- .mobile-ready #whatsapp-share .mobile-whatsapp-logo{display:block;flex:none}
- .mobile-ready #whatsapp-share span{display:none}
- .mobile-ready .masthead #whatsapp-share{background:transparent;border:0;box-shadow:none}
+ .dashboard-js #whatsapp-share .mobile-whatsapp-logo{display:block;flex:none}
+ .dashboard-js #whatsapp-share span{display:none}
+ .dashboard-js .masthead #whatsapp-share{background:transparent;border:0;box-shadow:none}
 }
 @media(max-width:600px){
- .mobile-ready .news-heading{display:flex;justify-content:flex-start;margin:4px 0 8px;padding:0}
- .mobile-ready .news-heading .heading-group,.mobile-ready .news-heading .news-actions>button,.mobile-ready #cron-news-ring{display:none}
- .mobile-ready #cron-news-countdown{display:inline-flex;min-height:0;padding:3px 8px;border-radius:8px}
- .mobile-ready .cron-news-label{display:flex;flex-direction:row;align-items:baseline;gap:6px}
- .mobile-ready #cron-news-title,.mobile-ready #cron-news-clock{font-size:12px;line-height:1.4}
- .mobile-ready #cron-news-clock{font-variant-numeric:tabular-nums}
+ .dashboard-js .news-heading{display:flex;justify-content:flex-start;margin:4px 0 8px;padding:0}
+ .dashboard-js .news-heading .heading-group,.dashboard-js .news-heading .news-actions>button,.dashboard-js #cron-news-ring{display:none}
+ .dashboard-js #cron-news-countdown{display:inline-flex;min-height:0;padding:3px 8px;border-radius:8px}
+ .dashboard-js .cron-news-label{display:flex;flex-direction:row;align-items:baseline;gap:6px}
+ .dashboard-js #cron-news-title,.dashboard-js #cron-news-clock{font-size:12px;line-height:1.4}
+ .dashboard-js #cron-news-clock{font-variant-numeric:tabular-nums}
 }
 </style>
 <script>
-window.addEventListener('load',()=>{
+document.addEventListener('DOMContentLoaded',()=>{
  const by=id=>document.getElementById(id), small=matchMedia('(max-width:600px)');
  const dock=by('mobile-dock'),sheet=by('mobile-sheet'),menu=by('mobile-menu'),body=by('mobile-sheet-body');
  const fields=document.querySelector('.clean-filter-selects'),host=by('current-news-controls');
@@ -90,10 +100,10 @@ window.addEventListener('load',()=>{
  by('mobile-dismiss').onclick=close;
  const filters=document.createElement('button');filters.type='button';filters.className='mobile-reader';filters.textContent='Filters';host.append(filters);filters.onclick=()=>show('Filters');
  by('mobile-more').onclick=()=>show('More');by('mobile-saved').onclick=()=>by('saved-news-open').click();
- for(const [id,label,sign] of [['news','News','▤'],['markets','Markets','↗'],['assets','Commodities','◇'],['horizon','Events','▦'],['telegram','X','𝕏']]){
- const target=by('tab-'+id),a=document.createElement('a');a.href=target.href;a.innerHTML='<b aria-hidden="true">'+sign+'</b>'+label;
+ for(const id of ['news','markets','assets','horizon','telegram']){
+ const target=by('tab-'+id),a=dock.querySelector('[data-mobile-tab="'+id+'"]');
  a.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();target.click();if(id==='news'&&!by('history-news-panel').hidden)by('source-all').click();window.scrollTo(0,0)};
- const sync=()=>{if(target.getAttribute('aria-selected')==='true')a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')};sync();new MutationObserver(sync).observe(target,{attributes:true,attributeFilter:['aria-selected']});dock.append(a)}
+ const sync=()=>{if(target.getAttribute('aria-selected')==='true')a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')};sync();new MutationObserver(sync).observe(target,{attributes:true,attributeFilter:['aria-selected']});}
  const openDigest = () => by('email-subscribe-open').click();
  by('mobile-digest').onclick = openDigest;
  function menuAction(label, icon, action) {
@@ -132,7 +142,7 @@ window.addEventListener('load',()=>{
    show('News update times');
  });
  menuAction('Refresh','↻', () => by('refresh').click());
- small.addEventListener('change',()=>{if(!small.matches)close()});document.body.classList.add('mobile-ready');
+ small.addEventListener('change',()=>{if(!small.matches)close()});
 });
 </script></head>
 <body class="{{ 'tab-themes' if site.tab_themes_enabled else '' }}" data-tab-theme="{{ current_tab }}" data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
@@ -169,7 +179,7 @@ window.addEventListener('load',()=>{
     </nav>
     <p id="refresh-countdown" class="section-note" role="timer" aria-live="off">Preparing automatic refresh…</p>
     <div id="offline" class="notice" role="status" hidden>You’re offline. Previously loaded data may be out of date.</div>
-    <section id="panel-markets" role="tabpanel" aria-labelledby="tab-markets" class="indices-section" hidden>
+    <section id="panel-markets" role="tabpanel" aria-labelledby="tab-markets" class="indices-section" {% if current_tab != "markets" %}hidden{% endif %}>
       <div class="section-heading"><h2 id="indices-title">Global indices</h2><span class="section-note">Auto-refresh · 60 sec <span class="info-separator">/</span> Quotes may be delayed</span></div>
       <p id="quotes-notice" class="inline-notice" role="status"></p>
       <div id="indices" class="index-grid" aria-busy="true"></div>
@@ -260,7 +270,7 @@ window.addEventListener('load',()=>{
           <p class="panel-footnote">Dates shown in the event’s local timezone. Earnings are estimates; schedules can change.</p>
         </section>
     </section>
-    <section id="panel-weekly" role="tabpanel" aria-labelledby="tab-weekly" hidden>
+    <section id="panel-weekly" role="tabpanel" aria-labelledby="tab-weekly" {% if current_tab != "weekly" %}hidden{% endif %}>
       <div class="section-heading"><h2>Last week's market report</h2><button id="refresh-weekly" class="refresh-button" type="button">↻ Refresh report</button></div>
       <p id="weekly-period" class="subtitle">Previous completed Monday–Sunday week.</p>
       <p id="weekly-notice" class="inline-notice" role="status"></p>
@@ -270,13 +280,13 @@ window.addEventListener('load',()=>{
       <p class="section-footnote">Headlines provide context alongside observed market moves. They do not establish what caused a price change. News coverage is a selected sample, not a complete archive.</p>
       <details class="source-panel"><summary>Weekly report sources</summary><ul id="weekly-sources"></ul></details>
     </section>
-    <section id="panel-telegram" class="twitter-feed" role="tabpanel" aria-labelledby="tab-telegram" hidden>
+    <section id="panel-telegram" class="twitter-feed" role="tabpanel" aria-labelledby="tab-telegram" {% if current_tab != "telegram" %}hidden{% endif %}>
       <div class="section-heading"><a id="telegram-channel-link" class="refresh-button" href="https://t.me/news69k" target="_blank" rel="noopener noreferrer">Join Channel ↗</a><button id="refresh-telegram" class="refresh-button" type="button">↻ Refresh posts</button></div>
       <div class="section-heading"><span id="telegram-updated" class="section-note">Updates every 10 seconds while this tab is open</span></div>
       <p id="telegram-notice" class="inline-notice" role="status"></p>
       <div id="telegram-posts" class="news-list" aria-live="polite"></div><nav id="telegram-pagination" class="news-pagination" aria-label="Telegram post pages" hidden><button id="telegram-previous" class="refresh-button" type="button">← Previous</button><div id="telegram-page-numbers" class="page-number-buttons" role="group" aria-label="Page numbers"></div><span id="telegram-page-label" role="status"></span><button id="telegram-next" class="refresh-button" type="button">Next →</button></nav>
     </section>
-    <section id="panel-contact" class="panel contact-panel" role="tabpanel" aria-labelledby="tab-contact" hidden>
+    <section id="panel-contact" class="panel contact-panel" role="tabpanel" aria-labelledby="tab-contact" {% if current_tab != "contact" %}hidden{% endif %}>
       <div class="eyebrow">GET IN TOUCH</div><h2>Contact Us</h2>
       <p>Questions, feedback or suggestions for News 69?</p>
       <dl><dt>Name</dt><dd>{{ site.contact }}</dd><dt>Email</dt><dd><a href="mailto:{{ site.email }}">{{ site.email }}</a></dd><dt>Telegram bot</dt><dd><a href="{{ site.telegram_url }}" target="_blank" rel="noopener noreferrer">Open Telegram ↗</a></dd></dl>
@@ -297,7 +307,16 @@ window.addEventListener('load',()=>{
     <nav class="saved-news-pages" aria-label="Saved news pages"><button id="saved-news-prev" class="bookmark-button" type="button">Previous</button><span id="saved-news-page" role="status"></span><button id="saved-news-next" class="bookmark-button" type="button">Next</button></nav>
   </dialog>
   <noscript><p class="notice">JavaScript is required to load quotes, headlines and the event calendar.</p></noscript>
-{% include 'partials/analytics-controls.html' %}{% include 'email/subscription_form.html' %}<nav id="mobile-dock" class="mobile-reader" aria-label="Mobile sections"></nav><dialog class="mobile-sheet" id="mobile-sheet" aria-labelledby="mobile-sheet-title"><header><h2 id="mobile-sheet-title"></h2><button id="mobile-dismiss">Done</button></header><div id="mobile-sheet-body"></div><div id="mobile-menu"></div></dialog></body>
+{% include 'partials/analytics-controls.html' %}{% include 'email/subscription_form.html' %}<nav id="mobile-dock" class="mobile-reader" aria-label="Mobile sections">
+  {% for key, fragment, label, icon in [
+    ('news', 'latest-news', 'News', '▤'), ('markets', 'markets', 'Markets', '↗'),
+    ('assets', 'commodities', 'Commodities', '◇'), ('horizon', 'events', 'Events', '▦'),
+    ('telegram', 'x', 'X', '𝕏')
+  ] %}
+  {% set topic = dashboard_pages.get(key) %}
+  <a data-mobile-tab="{{ key }}" href="{{ topic.path if topic else '/#' ~ fragment }}"{% if key == current_tab %} aria-current="page"{% endif %}><b aria-hidden="true">{{ icon }}</b>{{ label }}</a>
+  {% endfor %}
+</nav><dialog class="mobile-sheet" id="mobile-sheet" aria-labelledby="mobile-sheet-title"><header><h2 id="mobile-sheet-title"></h2><button id="mobile-dismiss">Done</button></header><div id="mobile-sheet-body"></div><div id="mobile-menu"></div></dialog></body>
 </html>
 
 
