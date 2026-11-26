@@ -43,6 +43,18 @@
  .mobile-sheet::backdrop{background:#0008}.mobile-sheet header{display:flex;align-items:center;justify-content:space-between}.mobile-sheet button,.mobile-sheet select{min-height:44px}.mobile-sheet header button{min-width:44px}.mobile-sheet .clean-filter-selects,#mobile-menu{display:grid!important;gap:8px}.mobile-sheet .clean-filter-selects{grid-template-columns:1fr!important}
  .mobile-ready .news-card:has(.story-image-link){display:flow-root;padding:14px}.mobile-ready .news-card .story-image-link{float:right;width:72px;height:72px;margin:0 0 6px 10px}.mobile-ready .news-card .story-image{width:100%;height:100%;object-fit:cover}.mobile-ready .news-card h3{font-size:18px;line-height:1.35}.mobile-ready .news-card-actions{clear:both;display:flex;justify-content:flex-end}.mobile-ready .news-card-actions button{min-height:44px;min-width:44px}
 }
+@media(max-width:600px){
+ .mobile-ready .masthead,.mobile-ready .header-tools{flex-wrap:nowrap}
+ .mobile-ready .header-tools{gap:1px}
+ .mobile-ready .header-clock{order:-1;min-width:0;width:auto;margin:0}
+ .mobile-ready .masthead button.mobile-reader,.mobile-ready .masthead #whatsapp-share{width:32px;min-width:32px;min-height:40px;padding:0}
+ .mobile-ready #mobile-digest{color:var(--accent)}
+ #mobile-menu button,#mobile-menu label{display:flex;align-items:center;gap:12px;text-align:left;padding:6px 10px;background:transparent;color:var(--text);border:0;font:inherit}
+ #mobile-menu button span{color:var(--accent);width:20px}
+ #mobile-menu button::after{content:'›';margin-left:auto;color:var(--muted)}
+ #mobile-menu label select{margin-left:auto}
+ #mobile-menu button:nth-child(3){border-top:1px solid var(--border)}
+}
 </style>
 <script>
 window.addEventListener('load',()=>{
@@ -52,7 +64,7 @@ window.addEventListener('load',()=>{
  if(!fields||!host)return;
  const marker=document.createComment('filter location');fields.before(marker);
  function close(){if(sheet.open)sheet.close();if(fields.parentNode===body)marker.after(fields)}
- sheet.addEventListener('close',()=>{if(fields.parentNode===body)marker.after(fields)});
+ sheet.addEventListener('close',()=>{if(sheet.open)return;if(fields.parentNode===body)marker.after(fields);body.querySelector('[data-schedule]')?.remove()});
  function show(title){by('mobile-sheet-title').textContent=title;menu.hidden=title!=='More';menu.style.setProperty('display',menu.hidden?'none':'grid','important');if(title==='Filters')body.append(fields);sheet.showModal()}
  by('mobile-dismiss').onclick=close;
  const filters=document.createElement('button');filters.type='button';filters.className='mobile-reader';filters.textContent='Filters';host.append(filters);filters.onclick=()=>show('Filters');
@@ -61,9 +73,44 @@ window.addEventListener('load',()=>{
  const target=by('tab-'+id),a=document.createElement('a');a.href=target.href;a.innerHTML='<b aria-hidden="true">'+sign+'</b>'+label;
  a.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();target.click();if(id==='news'&&!by('history-news-panel').hidden)by('source-all').click();window.scrollTo(0,0)};
  const sync=()=>{if(target.getAttribute('aria-selected')==='true')a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')};sync();new MutationObserver(sync).observe(target,{attributes:true,attributeFilter:['aria-selected']});dock.append(a)}
- for(const [label,fn] of [['Last Week',()=>by('tab-weekly').click()],['Contact Us',()=>by('tab-contact').click()],['News History',()=>{by('tab-news').click();by('source-history').click()}],['Latest news',()=>{by('tab-news').click();by('source-all').click()}],['Daily email digest',()=>by('email-subscribe-open').click()],['Refresh',()=>by('refresh').click()]]){
- const b=document.createElement('button');b.textContent=label;b.onclick=()=>{close();fn()};menu.append(b)}
- const theme=by('theme').cloneNode(true);theme.removeAttribute('id');theme.value=by('theme').value;theme.onchange=()=>{by('theme').value=theme.value;by('theme').dispatchEvent(new Event('change'));close()};menu.append(theme);
+ const openDigest = () => by('email-subscribe-open').click();
+ by('mobile-digest').onclick = openDigest;
+ function menuAction(label, icon, action) {
+   const button = document.createElement('button');
+   button.type = 'button';
+   const sign = document.createElement('span');
+   sign.setAttribute('aria-hidden','true');
+   sign.textContent = icon;
+   button.append(sign, label);
+   button.onclick = () => { close(); action(); };
+   menu.append(button);
+ }
+ menuAction('Last Week','▦', () => by('tab-weekly').click());
+ menuAction('Contact Us','◇', () => by('tab-contact').click());
+ menuAction('News History','◷', () => { by('tab-news').click(); by('source-history').click(); });
+ menuAction('News sources','≡', () => { by('tab-news').click(); by('source-all').click(); show('Filters'); fields.querySelector('select')?.focus(); });
+ menuAction('Daily email digest','✉', openDigest);
+ const themeLabel = document.createElement('label');
+ themeLabel.textContent = 'Theme';
+ const theme = by('theme').cloneNode(true);
+ theme.removeAttribute('id');
+ theme.value = by('theme').value;
+ theme.onchange = () => {
+   by('theme').value = theme.value;
+   by('theme').dispatchEvent(new Event('change'));
+   close();
+ };
+ themeLabel.append(theme);
+ menu.append(themeLabel);
+ menuAction('News update times','◷', () => {
+   by('tab-news').click();
+   const schedule = document.createElement('p');
+   schedule.dataset.schedule = 'true';
+   schedule.textContent = by('refresh-countdown').textContent;
+   body.append(schedule);
+   show('News update times');
+ });
+ menuAction('Refresh','↻', () => by('refresh').click());
  small.addEventListener('change',()=>{if(!small.matches)close()});document.body.classList.add('mobile-ready');
 });
 </script></head>
@@ -76,8 +123,9 @@ window.addEventListener('load',()=>{
       <label class="theme-label"><span class="sr-only">Colour theme</span>
         <select id="theme" aria-label="Colour theme"><option value="system">◐ System</option><option value="light">☀ Light</option><option value="dark">☾ Dark</option></select>
       </label>
+      <button type="button" class="mobile-reader" id="mobile-digest" aria-label="Daily email digest" title="Daily email digest"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg></button>
       <a id="whatsapp-share" class="whatsapp-share" href="https://wa.me/" target="_blank" rel="noopener noreferrer" aria-label="Share News 69 on WhatsApp"><span aria-hidden="true">◉</span> WhatsApp</a>
-      <button class="mobile-reader" id="mobile-saved" aria-label="Saved stories">Saved</button><button class="mobile-reader" id="mobile-more">More</button><div class="header-clock"><span id="today" class="today"></span><time id="live-clock" aria-label="Current time in Asia/Kolkata" title="Current time in Asia/Kolkata; data update times are shown separately">Connecting clock…</time></div>
+      <button class="mobile-reader" id="mobile-saved" aria-label="Saved stories"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button><button class="mobile-reader" id="mobile-more" aria-label="More">•••</button><div class="header-clock"><span id="today" class="today"></span><time id="live-clock" aria-label="Current time in Asia/Kolkata" title="Current time in Asia/Kolkata; data update times are shown separately">Connecting clock…</time></div>
     </div>
   </header>
   <main class="shell">
