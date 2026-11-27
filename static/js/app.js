@@ -17,11 +17,26 @@ let newsReloadAt = null;
 let newsReloadTriggered = false;
 const QUOTE_INTERVAL = Number(siteConfig.quotes_seconds || 60) * 1000;
 const TELEGRAM_INTERVAL = Math.max(10, Number(siteConfig.telegram_seconds) || 10) * 1000;
-const whatsappShare = document.getElementById('whatsapp-share');
-if (whatsappShare) {
-  const shareText = (document.title || 'News 69') + ' — ' + window.location.href;
-  whatsappShare.href = 'https://wa.me/?text=' + encodeURIComponent(shareText);
-}
+const siteShare = document.getElementById('site-share');
+siteShare?.addEventListener('click', async () => {
+  const url = window.location.href;
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({title: document.title, url});
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    const status = document.getElementById('saved-news-status');
+    status.textContent = 'Page link copied';
+    setTimeout(() => { if (status.textContent === 'Page link copied') status.textContent = ''; }, 2500);
+  } catch {
+    window.prompt('Copy this page link', url);
+  }
+});
 const NEWS_PAGE_SIZE = 7;
 const state = {
   region: "All", sector: "All", source: "all", query: "", news: null, quotes: null, events: null, weekly: null,
@@ -997,7 +1012,7 @@ function syncPage(button) {
   document.querySelector('.page-heading .subtitle').textContent = description;
   document.querySelector('meta[name="description"]').content = description;
   canonicalLink.href = publicOrigin + (topic?.pathname || '/');
-  if (whatsappShare) whatsappShare.href = 'https://wa.me/?text=' + encodeURIComponent(document.title + ' — ' + location.href);
+
 }
 function activateTab(button, { updateUrl = true, load = true } = {}) {
   if (updateUrl && button.href !== location.href) history.pushState(null, '', button.href);
