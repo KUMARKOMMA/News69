@@ -1051,7 +1051,7 @@ loading($("news-list"), 5, "news"); loading($("events"), 3, "news");
 restoreNewsPreview();
 restorePanelPreviews();
 // Inactive panels load only when selected.
-setInterval(poll, 10000);
+setInterval(poll, 60000);
 setInterval(() => { setToday(); if (state.news && !pendingNews && !readingNews()) drawNews(); }, 60000);
 
 // Accessible section tabs with arrow-key navigation.
