@@ -1,27 +1,45 @@
-import { env } from "cloudflare:workers";
 import { createHash, randomUUID } from "node:crypto";
 import { mutateJSON } from "./atomic.mjs";
 
-export async function triggerBackground(request, jobs) {
-  const names = jobs.map(job => typeof job === "string" ? job : job.type + ":" + job.id).sort();
-  const id = createHash("sha256").update(JSON.stringify(names)).digest("hex");
-  const key = "jobs:background-active:" + id;
-  const token = randomUUID();
-  const now = Date.now();
-  const acquired = await mutateJSON(key, {}, state => {
-    if (state.expires_at > now) return false;
-    Object.assign(state, { jobs, token, expires_at: now + 900000 });
-    return true;
-  });
-  if (!acquired) return true;
-  try {
-    await env.JOBS.send({ jobs, created_at: now, token, key });
-    return true;
-  } catch (error) {
-    await mutateJSON(key, {}, state => { if (state.token === token) state.expires_at = 0; });
-    throw error;
-  }
+const queueKey = "jobs:background-queue";
+
+function taskName(task) {
+  return typeof task === "string" ? task : task.type + ":" + task.id;
 }
 
-// The queue calls runBackground directly. The HTTP token endpoint is private to Netlify.
-export async function consumeBackgroundToken() { return null; }
+function taskHash(task) {
+  return createHash("sha256").update(JSON.stringify([taskName(task)])).digest("hex");
+}
+
+export async function triggerBackground(_request, jobs) {
+  const now = Date.now();
+
+  for (const task of jobs) {
+    const activeKey = "jobs:background-active:" + taskHash(task);
+    const token = randomUUID();
+    const acquired = await mutateJSON(activeKey, {}, state => {
+      if (state.expires_at > now) return false;
+      Object.assign(state, { jobs: [task], token, expires_at: now + 900000 });
+      return true;
+    });
+
+    if (!acquired) continue;
+
+    try {
+      await mutateJSON(queueKey, [], pending => {
+        pending.push({ jobs: [task], created_at: now, token, activeKey });
+      });
+    } catch (error) {
+      await mutateJSON(activeKey, {}, state => {
+        if (state.token === token) state.expires_at = 0;
+      });
+      throw error;
+    }
+  }
+
+  return true;
+}
+
+export async function takeNextBackgroundJob() {
+  return mutateJSON(queueKey, [], pending => pending.shift() || null);
+}

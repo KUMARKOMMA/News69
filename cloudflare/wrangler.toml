@@ -9,7 +9,7 @@ command = "node prepare.mjs"
 cwd = "."
 
 [alias]
-"@netlify/blobs" = "./bucket.mjs"
+"@netlify/blobs" = "./d1-store.mjs"
 "cheerio" = "cheerio/slim"
 
 [vars]
@@ -18,19 +18,10 @@ EMAIL_DELIVERY_ENABLED = "false"
 NEWS69_PUBLISH_ENABLED = "false"
 NEWS69_DELIVERY_CUTOVER_READY = "false"
 
-[[r2_buckets]]
+[[d1_databases]]
 binding = "NEWS69_STATE"
-bucket_name = "news69-state-preview"
-
-[[queues.producers]]
-binding = "JOBS"
-queue = "news69-jobs-preview"
-
-[[queues.consumers]]
-queue = "news69-jobs-preview"
-max_batch_size = 1
-max_retries = 0
-dead_letter_queue = "news69-jobs-failed-preview"
+database_name = "news69-state-preview"
+database_id = "replace-with-preview-d1-database-id"
 
 [[ratelimits]]
 name = "PASSWORD_LIMIT"
@@ -48,4 +39,4 @@ namespace_id = "6903"
 simple = { limit = 30, period = 60 }
 
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["*/1 * * * *"]
