@@ -14,7 +14,7 @@ const TAB_KEYS=["news","markets","assets","horizon","weekly","telegram"];
 async function publicTabAccess(context){
  let settings;
  if (context?.publicSettingsUrl) {
-   const response = await fetch(context.publicSettingsUrl, { redirect: "error" });
+   const response = await fetch(context.publicSettingsUrl, { redirect: "follow" });
    if (!response.ok) throw new Error("Production settings unavailable");
    settings = (await response.json()).settings;
    if (!settings || typeof settings.tab_access?.global !== "boolean" || !settings.tab_access.tabs) {
