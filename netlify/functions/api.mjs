@@ -27,7 +27,7 @@ async function publicTabAccess(context){
  return {global:access.global===true,tabs:Object.fromEntries(TAB_KEYS.map(key=>[key,access.tabs?.[key]!==false]))};
 }
 function accessForPath(path,url){
- if(path==="news"||path==="news/version"||path==="news/history"||path==="summary"||/^news\/[^/]+\/summary$/.test(path))return ["news"];
+ if(path==="news"||path==="news/snapshot"||path==="news/version"||path==="news/history"||path==="summary"||/^news\/[^/]+\/summary$/.test(path))return ["news"];
  if(path==="quotes") {
   const tab=url.searchParams.get("tab");
   return tab==="markets"?["markets"]:tab==="assets"?["assets"]:["markets","assets"];
@@ -71,6 +71,10 @@ export default async (request, context) => {
         const allowed=!access.global&&required.some(key=>access.tabs[key]);
         if(!allowed)return responseError("This News69 tab is temporarily locked by the owner.",423);
       }
+    }
+    if (method === "GET" && path === "news/snapshot") {
+      const data = await readJSON("news:current", null);
+      return jsonResponse(data || { error: { message: "News snapshot unavailable" } }, data ? 200 : 503);
     }
     if (method === "GET" && path === "news") {
       const regions = new Set(["All", "US", "Europe", "Asia", "India", "Macro"]);
