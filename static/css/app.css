@@ -27,7 +27,7 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 .news-actions{display:flex;gap:12px;align-items:center}.news-actions button{padding:8px 12px}.news-heading{flex-wrap:wrap}.earnings-region-label{display:flex;gap:10px;align-items:center;margin:12px 0;font-size:11px;color:var(--muted)}
 .earnings-region-label select{padding:8px;border:1px solid var(--border);border-radius:5px;background:var(--panel);color:var(--text);min-height:40px}
 .contact-panel{max-width:700px;padding:32px}.contact-panel h2{font-size:28px}.contact-panel p,.contact-panel dt{color:var(--muted)}.contact-panel dd{margin:0 0 15px;overflow-wrap:anywhere}.contact-panel dt{font-size:11px;text-transform:uppercase;letter-spacing:1px}.contact-email{display:inline-block;padding:12px 20px;background:#972437;color:#ffe3a0;border:1px solid #d3a452;border-radius:6px}
-#panel-markets{min-height:400px}#panel-news{margin-top:0}
+#panel-markets{min-height:0}#panel-news{margin-top:0}
 
 /* Full-width sections and up to three lines of source-grounded story briefs. */
 #panel-news.content-grid{grid-template-columns:minmax(0,1fr)}.news-extras{min-width:0}.news-extras .summary-panel{margin-bottom:20px}
