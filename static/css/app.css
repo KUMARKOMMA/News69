@@ -288,3 +288,7 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
   .content-grid{margin-top:10px}
   .footer{margin-top:16px}
 }
+
+/* Scheduled updates replace the dashboard's manual refresh controls. */
+#refresh,#refresh-news,#refresh-history,#refresh-countdown,#show-fresh-news,
+[id^="refresh-"]{display:none!important}
