@@ -54,6 +54,12 @@
   force = true
 
 [[redirects]]
+  from = "/api/site"
+  to = "https://news69-worker.kommasvjc.workers.dev/api/site"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/schedule"
   to = "https://news69-worker.kommasvjc.workers.dev/api/schedule"
   status = 200

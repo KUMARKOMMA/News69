@@ -20,7 +20,25 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     if (isProduction(env) && path === "/api/site" && request.method === "GET") {
-      return fetch(publicSettingsUrl, { headers: { Accept: "application/json" } });
+      const response = await fetch(publicSettingsUrl, { headers: { Accept: "application/json" }, cache: "no-store" });
+      if (!response.ok) return response;
+      const result = new Response(response.body, response);
+      try {
+        const config = await result.clone().json();
+        const revision = config.schedule_revision;
+        if (Number.isSafeInteger(revision) && revision >= 0) {
+          const values = validateIntervals(config.settings.collection_intervals || defaults);
+          const key = "snapshot:interval-config";
+          const current = await readJSON(key, null);
+          if (!current || current.revision < revision) {
+            await mutateJSON(key, { revision: -1 }, record => {
+              if (record.revision < revision) Object.assign(record, { revision, values });
+            });
+          }
+          result.headers.set("X-News69-Schedule-Revision", String(revision));
+        }
+      } catch (error) { console.error("Schedule sync failed", error.name); }
+      return result;
     }
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     if (path === "/api/preview/run" && env.NEWS69_TIMER_DEMO === "true" && request.method === "POST") {
@@ -82,17 +100,6 @@ export default {
 
   async scheduled(controller, env) {
     const request = new Request("https://news69-timers-preview.invalid/");
-    if (isProduction(env)) {
-      try {
-        const response = await fetch(publicSettingsUrl, { signal: AbortSignal.timeout(8000) });
-        if (response.ok) {
-          const settings = (await response.json()).settings;
-          const values = validateIntervals(settings.collection_intervals || defaults);
-          const previous = await readJSON("snapshot:intervals", {});
-          if (JSON.stringify(values) !== JSON.stringify(previous)) await writeJSON("snapshot:intervals", values);
-        }
-      } catch (error) { console.error("Schedule settings unavailable", error.name); }
-    }
     await enqueueDue(request, controller.scheduledTime);
     for (let count = 0; count < 2; count++) {
       const job = await takeNextBackgroundJob();

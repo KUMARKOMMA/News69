@@ -110,7 +110,7 @@ export default async (request, context) => {
     }
     if (method === "GET" && path === "site") {
       const saved = await readJSON("admin:state", null);
-      return jsonResponse({ sources: (saved?.sources || (await import("./lib/feeds.mjs")).DEFAULT_SOURCES).map(({id,name,region,enabled,tab})=>({id,name,region,enabled,tab})), settings: await site(), policies: saved?.policies || {}, ai_available: process.env.ARTICLE_AI_ENABLED === "true" && Boolean(process.env.GEMINI_API_KEY) });
+      return jsonResponse({ schedule_revision: saved?.revision ?? 0, sources: (saved?.sources || (await import("./lib/feeds.mjs")).DEFAULT_SOURCES).map(({id,name,region,enabled,tab})=>({id,name,region,enabled,tab})), settings: { ...DEFAULT_SETTINGS, ...saved?.settings }, policies: saved?.policies || {}, ai_available: process.env.ARTICLE_AI_ENABLED === "true" && Boolean(process.env.GEMINI_API_KEY) });
     }
     if (method === "GET" && path === "quotes") {
       const requestedTab = url.searchParams.get("tab");
