@@ -102,3 +102,30 @@ body.tab-themes #panel-horizon .event-kind{color:var(--tab-accent);letter-spacin
     to { opacity: 1; transform: none; }
   }
 }
+
+.motion-picker {
+  display: flex; align-items: center; justify-content: flex-end; gap: .6rem;
+  margin: .5rem 0; color: var(--muted); font-size: .8125rem;
+}
+.motion-picker select {
+  color: var(--text); background: var(--panel); border: 1px solid var(--border);
+  border-radius: .6rem; min-height: 40px; padding: .3rem .65rem; font: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body.tab-themes[data-motion-choice="unfold"] .tab-theme-enter {
+    animation: preview-unfold 300ms cubic-bezier(.2,.7,.3,1);
+    transform-origin: center top;
+  }
+  body.tab-themes[data-motion-choice="focus"] .tab-theme-enter {
+    animation: preview-focus 210ms ease-out;
+    transform-origin: center top;
+  }
+  @keyframes preview-unfold {
+    from { transform: perspective(900px) rotateX(-6deg) translateY(12px); opacity: .7; }
+    to { transform: none; opacity: 1; }
+  }
+  @keyframes preview-focus {
+    from { transform: scale(.98); opacity: .45; }
+    to { transform: none; opacity: 1; }
+  }
+}

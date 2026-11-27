@@ -6,6 +6,25 @@
   try { enabled = JSON.parse(body.dataset.site || '{}').tab_themes_enabled !== false; } catch { /* Server-rendered class remains the fallback. */ }
   const tabs = Array.from(document.querySelectorAll('.dashboard-tabs [role="tab"]'));
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const picker = document.getElementById('motion-choice');
+  if (picker) {
+    try {
+      const remembered = sessionStorage.getItem('news69-preview-motion');
+      if (Array.from(picker.options).some(option => option.value === remembered)) picker.value = remembered;
+    } catch { /* Preferences can stay in memory. */ }
+    body.dataset.motionChoice = picker.value;
+    picker.addEventListener('change', () => {
+      body.dataset.motionChoice = picker.value;
+      try { sessionStorage.setItem('news69-preview-motion', picker.value); } catch {}
+      const tab = tabs.find(node => node.getAttribute('aria-selected') === 'true');
+      const panel = tab && document.getElementById(tab.getAttribute('aria-controls'));
+      if (panel && enabled && !reducedMotion.matches) {
+        panel.classList.remove('tab-theme-enter');
+        void panel.offsetWidth;
+        panel.classList.add('tab-theme-enter');
+      }
+    });
+  }
   let previousTab = null;
   function apply(animate = false) {
     body.classList.toggle('tab-themes', enabled);

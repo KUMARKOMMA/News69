@@ -161,6 +161,9 @@ window.addEventListener('DOMContentLoaded',()=>{
     </div>
   </header>
   <main class="shell">
+    <label class="motion-picker">Preview animation
+      <select id="motion-choice"><option value="unfold">Unfold</option><option value="focus">Focus</option><option value="slide">Directional slide</option></select>
+    </label>
     <div class="page-heading">
       <div><div class="eyebrow">NEWS 69 • MARKET INTELLIGENCE</div><h1>{{ page.heading }}</h1><p class="subtitle">{{ page.description }}</p></div>
       <div class="connection"><span id="connection-dot" class="status-dot"></span><span id="connection-text">Connecting to markets</span><small id="last-updated">Waiting for first update</small></div>
