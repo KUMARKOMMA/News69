@@ -162,7 +162,7 @@ export default async (request, context) => {
       if (cached) return jsonResponse(cached);
       const settings = await site();
       if (process.env.GEMINI_ENABLED !== "true" || !process.env.GEMINI_API_KEY || settings.ai_summary === false) return jsonResponse({ status: "disabled", text: null });
-      const queued = await triggerBackground(request, ["summary"]);
+      const queued = context?.scheduledSnapshotsOnly ? false : await triggerBackground(request, ["summary"]);
       return jsonResponse(queued ? { status: "pending", note: "Preparing the daily headline digest…" } : { status: "unavailable", text: null, note: "Daily summary unavailable" }, queued ? 202 : 200, { "Retry-After": "2" });
     }
     const articleMatch = path.match(/^news\/([0-9a-f]{20})\/summary$/);
@@ -172,7 +172,7 @@ export default async (request, context) => {
       if (!item) return responseError("Article not found; refresh the headlines", 404);
       const cached = await readJSON(`article-summary:${item.id}`, null);
       if (cached && Date.now() - Date.parse(cached.generated_at || 0) < 86_400_000) return jsonResponse(cached.result);
-      const queued = await triggerBackground(request, [{ type: "article", id: item.id }]);
+      const queued = context?.scheduledSnapshotsOnly ? false : await triggerBackground(request, [{ type: "article", id: item.id }]);
       return jsonResponse(queued ? { status: "pending" } : { status: "unavailable", note: "Summary unavailable. Read the original article for details." }, queued ? 202 : 200, { "Retry-After": "2" });
     }
     if (method === "GET" && path === "telegram/version") {const data=await (context?.scheduledSnapshotsOnly ? readJSON("telegram:public-snapshot", { status: "pending", items: [], updated_at: null, note: "Waiting for the first scheduled Telegram update." }) : publicTelegram());return jsonResponse({version:createHash("sha256").update(JSON.stringify(data)).digest("hex"),updated_at:data.updated_at,status:data.status,note:data.note},data.status==="unavailable"?503:200);}

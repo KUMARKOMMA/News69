@@ -10,9 +10,7 @@ import poch from "./.generated/functions/poch-login.mjs";
 import password from "./.generated/functions/password-login.mjs";
 import email from "./.generated/functions/email-public.mjs";
 import { runBackground } from "./.generated/functions/data-refresh-background.mjs";
-import { triggerBackground, takeNextBackgroundJob } from "./.generated/functions/lib/background.mjs";
-
-const publicSettingsUrl = "https://news69.online/.netlify/functions/api/site";
+import { takeNextBackgroundJob } from "./.generated/functions/lib/background.mjs";
 
 export default {
   async fetch(request, env) {
@@ -74,6 +72,12 @@ export default {
       const job = await takeNextBackgroundJob();
       if (!job) break;
       const name = job.jobs[0];
+      if (typeof name !== "string" || !Object.hasOwn(defaults, name)) {
+        try { await runBackground(job); }
+        catch { /* The background handler records its own failure. */ }
+        finally { if (job.activeKey) await writeJSON(job.activeKey, { expires_at: 0, jobs: [] }); }
+        continue;
+      }
       const key = "snapshot:schedule:" + name;
       const state = await readJSON(key, {});
       await writeJSON(key, { ...state, status: "running", started_at: new Date().toISOString() });
