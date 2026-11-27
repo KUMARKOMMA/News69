@@ -6,6 +6,8 @@ import email from "./.generated/functions/email-public.mjs";
 import { runBackground } from "./.generated/functions/data-refresh-background.mjs";
 import { triggerBackground, takeNextBackgroundJob } from "./.generated/functions/lib/background.mjs";
 
+const publicSettingsUrl = "https://news69.online/.netlify/functions/api/site";
+
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
@@ -13,7 +15,7 @@ export default {
     // The Netlify admin dashboard owns public settings, policies and AI availability.
     // Use the function URL so a public /api/site rewrite cannot loop back here.
     if (path === "/api/site" && request.method === "GET") {
-      const response = await fetch("https://news69.online/.netlify/functions/api/site", {
+      const response = await fetch(publicSettingsUrl, {
         headers: { Accept: "application/json" },
         redirect: "error",
       });
@@ -46,7 +48,7 @@ export default {
       return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
     }
 
-    return handler(request, { ip, scheduler: "Cloudflare Cron Triggers", storage: "Cloudflare D1" });
+    return handler(request, { ip, publicSettingsUrl, scheduler: "Cloudflare Cron Triggers", storage: "Cloudflare D1" });
   },
 
   async scheduled(controller, env) {
