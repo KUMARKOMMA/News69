@@ -152,6 +152,7 @@ export async function refreshNews() {
   const items = results.flatMap((result) => result.items).sort((a, b) => storyTime(b).localeCompare(storyTime(a))).slice(0, Math.max(60, 60 * sources.length));
   const good = results.filter((result) => result.status.status === "ok").length;
   const payload = { items, sources: results.map((result) => result.status), updated_at: good ? new Date().toISOString() : old?.updated_at || null, status: good === enabled.length ? "ok" : items.length ? "degraded" : "unavailable", refreshing: false, last_attempt_at: new Date().toISOString() };
+  if (!good && old?.items?.length) return { ...old, status: "degraded" };
   await writeJSON("news:current", payload);
   if (items.length) { await archive(items); await enqueuePublishing(items); }
   return payload;
@@ -224,4 +225,5 @@ export async function getHistory(params = {}) {
   const total = items.length, limit = Math.min(100, Math.max(1, Number(params.get("limit")) || 7)), offset = Math.max(0, Number(params.get("offset")) || 0);
   return { status: "ok", items: items.slice(offset, offset + limit).map((item) => ({ ...item, collected_at: item.collected_at || item.updated_at, summary_kind: item.summary ? "publisher_excerpt" : "unavailable" })), total, offset, limit, has_more: offset + limit < total, as_of: asOf.toISOString(), retention_days: 7, timezone: "Asia/Kolkata", publishers, checked_at: now.toISOString() };
 }
+
 

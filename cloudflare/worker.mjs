@@ -1,4 +1,10 @@
 import api from "./.generated/functions/api.mjs";
+import { defaults, validateIntervals, scheduleStatus, enqueueDue } from "./schedules.mjs";
+import { readJSON, writeJSON } from "./.generated/functions/lib/store.mjs";
+import { mutateJSON } from "./.generated/functions/lib/atomic.mjs";
+import { getQuotes, getWeekly } from "./.generated/functions/lib/market.mjs";
+import { getEvents } from "./.generated/functions/lib/events.mjs";
+import { publicTelegram } from "./.generated/functions/lib/telegram.mjs";
 import admin from "./.generated/functions/admin.mjs";
 import poch from "./.generated/functions/poch-login.mjs";
 import password from "./.generated/functions/password-login.mjs";
@@ -12,17 +18,22 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-    // The Netlify admin dashboard owns public settings, policies and AI availability.
-    // Use the function URL so a public /api/site rewrite cannot loop back here.
-    if (path === "/api/site" && request.method === "GET") {
-      const response = await fetch(publicSettingsUrl, {
-        headers: { Accept: "application/json" },
-        redirect: "follow",
-      }).catch(() => null);
-      if (!response?.ok || !response.headers.get("content-type")?.includes("application/json")) {
-        return Response.json({ error: { message: "Site settings unavailable" } }, { status: 503 });
-      }
-      return response;
+    if (path === "/api/schedule" && request.method === "GET") {
+      return Response.json(await scheduleStatus());
+    }
+    // This endpoint is compiled into an isolated demonstration Worker only.
+    if (path === "/api/preview/schedule" && env.NEWS69_TIMER_DEMO === "true") {
+      if (request.method === "POST") {
+        if (request.headers.get("origin") !== new URL(request.url).origin) return new Response("Origin rejected", { status: 403 });
+        try {
+          const body = await request.json();
+          const values = validateIntervals(body);
+          await mutateJSON("admin:state", {}, state => {
+            state.settings = { ...state.settings, collection_intervals: values };
+          });
+        } catch (error) { return Response.json({ error: { message: error.message } }, { status: 400 }); }
+      } else if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+      return Response.json(await scheduleStatus());
     }
 
     let handler, limiter;
@@ -48,17 +59,40 @@ export default {
       return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
     }
 
-    return handler(request, { ip, publicSettingsUrl, scheduler: "Cloudflare Cron Triggers", storage: "Cloudflare D1" });
+    return handler(request, { ip, scheduledSnapshotsOnly: true, scheduler: "Cloudflare Cron Triggers", storage: "Cloudflare D1" });
   },
 
   async scheduled(controller, env) {
-    const request = new Request("https://news69.online/api/tasks/refresh-news");
-    const minute = new Date(controller.scheduledTime).getUTCMinutes();
-
-    if (minute % 5 === 0) await triggerBackground(request, ["news"]);
-    if (minute % 5 === 2) await triggerBackground(request, ["quotes"]);
-
-    const job = await takeNextBackgroundJob();
-    if (job) await runBackground(job);
+    const request = new Request("https://news69-timers-preview.invalid/");
+    await enqueueDue(request, controller.scheduledTime);
+    for (let count = 0; count < 2; count++) {
+      const job = await takeNextBackgroundJob();
+      if (!job) break;
+      const name = job.jobs[0];
+      const key = "snapshot:schedule:" + name;
+      const state = await readJSON(key, {});
+      await writeJSON(key, { ...state, status: "running", started_at: new Date().toISOString() });
+      try {
+        let result;
+        if (name === "markets" || name === "commodities") result = await getQuotes(name === "markets" ? "markets" : "assets");
+        else if (name === "telegram") {
+          result = await publicTelegram();
+          if (result.status === "ok") await writeJSON("telegram:public-snapshot", result);
+        } else if (name === "events") result = await getEvents(true);
+        else if (name === "weekly") result = await getWeekly();
+        else {
+          await runBackground(job);
+          result = await readJSON("news:current", {});
+        }
+        const available = ["ok", "degraded"].includes(result?.status);
+        await writeJSON(key, { ...state, status: available ? result.status : "failed",
+          finished_at: new Date().toISOString(), last_success_at: available ? result.updated_at || new Date().toISOString() : state.last_success_at || null });
+      } catch (error) {
+        await writeJSON(key, { ...state, status: "failed", finished_at: new Date().toISOString(),
+          error: "Provider refresh failed. Previous saved data is retained." });
+      } finally {
+        if (job.activeKey) await writeJSON(job.activeKey, { expires_at: 0, jobs: [] });
+      }
+    }
   }
 };

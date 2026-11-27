@@ -1,4 +1,4 @@
-name = "news69-worker"
+name = "news69-timers-preview"
 main = "worker.mjs"
 compatibility_date = "2025-10-01"
 compatibility_flags = ["nodejs_compat"]
@@ -14,14 +14,15 @@ cwd = "."
 
 [vars]
 NEWS69_RUNTIME_CONTEXT = "preview"
+NEWS69_TIMER_DEMO = "true"
 EMAIL_DELIVERY_ENABLED = "false"
 NEWS69_PUBLISH_ENABLED = "false"
 NEWS69_DELIVERY_CUTOVER_READY = "false"
 
 [[d1_databases]]
 binding = "NEWS69_STATE"
-database_name = "news69-state-preview"
-database_id = "replace-with-preview-d1-database-id"
+database_name = "news69-timers-preview"
+database_id = "508a4c69-f826-4adc-a91a-8ace05be6478"
 
 [[ratelimits]]
 name = "PASSWORD_LIMIT"
@@ -40,3 +41,4 @@ simple = { limit = 30, period = 60 }
 
 [triggers]
 crons = ["*/1 * * * *"]
+
