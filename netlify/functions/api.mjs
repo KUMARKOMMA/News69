@@ -21,7 +21,8 @@ function accessForPath(path,url){
   const tab=url.searchParams.get("tab");
   return tab==="markets"?["markets"]:tab==="assets"?["assets"]:["markets","assets"];
  }
- if(path==="events"||path==="market-data/version")return ["horizon","markets","assets"];
+ if(path==="events")return ["horizon"];
+ if(path==="market-data/version")return ["horizon","markets","assets"];
  if(path==="weekly")return ["weekly"];
  if(path==="telegram"||path==="telegram/version")return ["telegram"];
  return [];
@@ -51,10 +52,11 @@ export default async (request, context) => {
   const path = url.pathname.replace(/^\/\.netlify\/functions\/api\/?/, "").replace(/^\/api\/?/, "");
   const method = request.method.toUpperCase();
   try {
+    let access;
     if(method==="GET"){
       const required=accessForPath(path,url);
       if(required.length){
-        const access=await publicTabAccess();
+        access=await publicTabAccess();
         const allowed=!access.global&&required.some(key=>access.tabs[key]);
         if(!allowed)return responseError("This News69 tab is temporarily locked by the owner.",423);
       }
@@ -96,7 +98,12 @@ export default async (request, context) => {
       return jsonResponse({ sources: (saved?.sources || (await import("./lib/feeds.mjs")).DEFAULT_SOURCES).map(({id,name,region,enabled,tab})=>({id,name,region,enabled,tab})), settings: await site(), policies: saved?.policies || {}, ai_available: process.env.ARTICLE_AI_ENABLED === "true" && Boolean(process.env.GEMINI_API_KEY) });
     }
     if (method === "GET" && path === "quotes") {
-      const saved = await readJSON("market:quotes", null);
+      const current = await readJSON("market:quotes", null);
+      const requested = url.searchParams.get("tab");
+      const saved = current && { ...current, quotes: (current.quotes || []).filter(quote => {
+        const tab = quote.kind === "asset" ? "assets" : "markets";
+        return access.tabs[tab] && (!["markets", "assets"].includes(requested) || requested === tab);
+      }) };
       const fresh = saved && Date.now() - Date.parse(saved.updated_at || 0) < Number((await site()).quotes_seconds || 60) * 1000;
       if (fresh) return snapshot(request,cached(saved));
       const queued = await triggerBackground(request, ["quotes"]);
@@ -209,7 +216,7 @@ export default async (request, context) => {
       const [news, quotes, events] = await Promise.all([readJSON("news:current", null), readJSON("market:quotes", null), readJSON("market:events", null)]);
       const providers = { news: { status: news?.status || "unavailable", updated_at: news?.updated_at || null }, quotes: { status: quotes?.status || "unavailable", updated_at: quotes?.updated_at || null }, events: { status: events?.status || "unavailable", updated_at: events?.updated_at || null }, weekly: { status: "on-demand" } };
       const unhealthy = Object.values(providers).some((value) => ["degraded", "unavailable"].includes(value.status));
-      return jsonResponse({ status: unhealthy ? "degraded" : "ok", phase: 8, timestamp: new Date().toISOString(), display_timezone: "Asia/Kolkata", providers, background: { platform: "Netlify Scheduled Functions", schedule: "*/5 * * * *" }, cache: { backend: "Netlify Blobs", scope: "shared durable store" } });
+      return jsonResponse({ status: unhealthy ? "degraded" : "ok", phase: 8, timestamp: new Date().toISOString(), display_timezone: "Asia/Kolkata", providers, background: { platform: context?.scheduler || "Netlify Scheduled Functions", schedule: "*/5 * * * *" }, cache: { backend: context?.storage || "Netlify Blobs", scope: "shared durable store" } });
     }
     return responseError("Not found", 404);
   } catch (error) {

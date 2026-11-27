@@ -27,7 +27,7 @@ export default {
     else return new Response("Not found", { status: 404 });
     if (limiter && !(await limiter.limit({ key: ip })).success)
       return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
-    return handler(request, { ip });
+    return handler(request, { ip, scheduler: "Cloudflare Cron Triggers", storage: "Cloudflare R2" });
   },
   async scheduled() {
     const request = new Request("https://news69.online/api/tasks/refresh-news");
