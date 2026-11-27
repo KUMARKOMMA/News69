@@ -127,7 +127,7 @@ async function archive(items) {
 }
 
 export async function refreshNews() {
-  const response = await fetch("https://news69-worker-preview.kommasvjc.workers.dev/api/news/snapshot", {
+  const response = await fetch("https://news69-worker.kommasvjc.workers.dev/api/news/snapshot", {
     headers: { Accept: "application/json" },
     signal: AbortSignal.timeout(15000),
   });
