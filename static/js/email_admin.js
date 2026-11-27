@@ -12,6 +12,7 @@ function paintEmailOwner(state){
   document.getElementById('email-'+slot.id+'-start').value=slot.start_time;
   document.getElementById('email-'+slot.id+'-end').value=slot.end_time;
  }
+ document.getElementById('email-delivery-delay').value=state.settings.delivery_delay_minutes ?? 20;
  document.getElementById('email-timezone').value=state.settings.timezone;
  document.getElementById('email-count-total').textContent=state.subscribers;
  document.getElementById('email-count-confirmed').textContent=state.confirmed;
@@ -24,14 +25,14 @@ function paintEmailOwner(state){
  for(const record of state.deliveries){const row=document.createElement('tr');for(const text of [formatTime(record.created_at),record.kind+(record.slot_id?' · '+record.slot_id:''),record.status,record.attempts,record.error||'—']){const cell=document.createElement('td');cell.textContent=String(text);row.append(cell);}host.append(row);}
  if(!state.deliveries.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=5;cell.textContent='No email delivery records.';row.append(cell);host.append(row);}
  const active=state.settings.slots.filter(slot=>slot.enabled).map(slot=>slot.id+' '+slot.send_time).join(' · ');
- emailOwnerNote((!state.setup.live_enabled?'Live delivery locked · ':'')+(state.settings.enabled&&active?active+' '+state.settings.timezone:'Digests paused'));
+ emailOwnerNote((!state.setup.live_enabled?'Live delivery locked · ':'')+(state.settings.enabled&&active?active+' '+state.settings.timezone+' · delivery delay '+(state.settings.delivery_delay_minutes ?? 20)+' min':'Digests paused'));
 }
 async function loadEmailDigest(){try{paintEmailOwner(await api('email'));}catch(error){emailOwnerNote(error.message,true);}}
 document.getElementById('email-owner-reload').addEventListener('click',loadEmailDigest);
 document.getElementById('email-settings-form').addEventListener('input',changed);
 document.getElementById('email-settings-form').addEventListener('submit',async event=>{
  event.preventDefault();const button=document.getElementById('email-save-settings');button.disabled=true;
- try{await api('email/settings',{method:'POST',body:JSON.stringify({revision:emailOwnerRevision,enabled:document.getElementById('email-enabled').checked,slots:['morning','evening'].map(id=>({id,enabled:document.getElementById('email-'+id+'-enabled').checked,send_time:document.getElementById('email-'+id+'-send').value,start_time:document.getElementById('email-'+id+'-start').value,end_time:document.getElementById('email-'+id+'-end').value})),timezone:document.getElementById('email-timezone').value})});dirty=false;await loadEmailDigest();emailOwnerNote('Email schedule saved. Existing news refresh and bot settings are unchanged.');}
+ try{await api('email/settings',{method:'POST',body:JSON.stringify({revision:emailOwnerRevision,enabled:document.getElementById('email-enabled').checked,delivery_delay_minutes:document.getElementById('email-delivery-delay').valueAsNumber,slots:['morning','evening'].map(id=>({id,enabled:document.getElementById('email-'+id+'-enabled').checked,send_time:document.getElementById('email-'+id+'-send').value,start_time:document.getElementById('email-'+id+'-start').value,end_time:document.getElementById('email-'+id+'-end').value})),timezone:document.getElementById('email-timezone').value})});dirty=false;await loadEmailDigest();emailOwnerNote('Email schedule and delivery delay saved.');}
  catch(error){emailOwnerNote(error.message,true);}finally{button.disabled=false;}
 });
 document.getElementById('email-check-provider').addEventListener('click',async()=>{
