@@ -178,6 +178,15 @@ window.addEventListener('DOMContentLoaded',()=>{
  };
  themeLabel.append(theme);
  menu.append(themeLabel);
+ const animation = by('animation-setting');
+ const animationHome = document.createComment('desktop animation setting');
+ animation.before(animationHome);
+ function placeAnimationSetting() {
+   if (small.matches) themeLabel.after(animation);
+   else animationHome.after(animation);
+ }
+ placeAnimationSetting();
+ small.addEventListener('change', placeAnimationSetting);
  menuAction('News update times','◷', () => {
    by('tab-news').click();
    const schedule = document.createElement('p');
@@ -205,7 +214,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     </div>
   </header>
   <main class="shell">
-    <label class="motion-picker">Preview animation
+    <label class="motion-picker" id="animation-setting">Animation
       <select id="motion-choice"><option value="slide">Directional slide</option><option value="unfold">Unfold</option><option value="focus">Focus</option></select>
     </label>
     <div class="page-heading">
