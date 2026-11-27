@@ -1537,6 +1537,12 @@ refreshAll();
 
 
 (() => {
+  if (location.hostname === 'news69-timers-preview.kommasvjc.workers.dev') {
+    document.documentElement.classList.add('timer-preview');
+    const previewStyle = document.createElement('style');
+    previewStyle.textContent = '#refresh,#refresh-news,#refresh-history,#refresh-weekly,#refresh-telegram{display:none!important}';
+    document.head.append(previewStyle);
+  }
   window.news69ScheduledSnapshots = true;
   const scopes = { news: 'news', markets: 'markets', assets: 'commodities', horizon: 'events', weekly: 'weekly', telegram: 'telegram' };
   const timers = {};
