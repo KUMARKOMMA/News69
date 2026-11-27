@@ -1545,7 +1545,7 @@ refreshAll();
   let status = null, offset = 0, checking = false, unavailable = false;
   const formatter = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
   const style = document.createElement('style');
-  style.textContent = '.shared-timer{display:flex;gap:8px 18px;flex-wrap:wrap;align-items:center;padding:12px 16px;margin:0 0 16px;border:1px solid var(--border,#344150);border-radius:12px;font-size:13px;font-variant-numeric:tabular-nums;background:var(--card,#14202b);color:var(--text,#e7eef5)}.shared-timer strong{font-size:14px}.shared-timer small{opacity:.75}#cron-news-countdown,#refresh-countdown{display:none!important}@media(max-width:600px){.shared-timer{display:grid;gap:5px;padding:12px;font-size:12px}}';
+  style.textContent = '.shared-timer{grid-column:1/-1;align-self:start;min-height:0!important;height:auto!important;display:flex;gap:8px 18px;flex-wrap:wrap;align-items:center;padding:12px 16px;margin:0 0 16px;border:1px solid var(--border,#344150);border-radius:12px;font-size:13px;font-variant-numeric:tabular-nums;background:var(--card,#14202b);color:var(--text,#e7eef5)}.shared-timer strong{font-size:14px}.shared-timer small{opacity:.75}#cron-news-countdown,#refresh-countdown{display:none!important}@media(max-width:600px){.shared-timer{display:grid;gap:5px;padding:12px;font-size:12px}}';
   document.head.append(style);
   for (const [panel, scope] of Object.entries(scopes)) {
     const host = document.getElementById('panel-' + panel);

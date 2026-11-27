@@ -18,6 +18,11 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    if (path === "/api/preview/run" && env.NEWS69_TIMER_DEMO === "true" && request.method === "POST") {
+      if (request.headers.get("origin") !== new URL(request.url).origin) return new Response("Origin rejected", { status: 403 });
+      await this.scheduled({ scheduledTime: Date.now() }, env);
+      return Response.json(await scheduleStatus());
+    }
     if (path === "/api/schedule" && request.method === "GET") {
       return Response.json(await scheduleStatus());
     }
