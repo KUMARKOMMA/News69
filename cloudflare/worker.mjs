@@ -89,9 +89,9 @@ export default {
           await runBackground(job);
           result = await readJSON("news:current", {});
         }
-        const available = ["ok", "degraded"].includes(result?.status);
+        const available = result?.status === "ok" || result?.status === "degraded" && result.sources?.some(source => source.status === "ok");
         await writeJSON(key, { ...state, status: available ? result.status : "failed",
-          finished_at: new Date().toISOString(), last_success_at: available ? result.updated_at || new Date().toISOString() : state.last_success_at || null });
+          finished_at: new Date().toISOString(), last_success_at: available ? new Date().toISOString() : state.last_success_at || null });
       } catch (error) {
         await writeJSON(key, { ...state, status: "failed", finished_at: new Date().toISOString(),
           error: "Provider refresh failed. Previous saved data is retained." });
