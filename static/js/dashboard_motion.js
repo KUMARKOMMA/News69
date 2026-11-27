@@ -19,19 +19,14 @@
     if (!cards.length) return; // Loading placeholders can briefly replace the same stories.
     const previous = previousNews.get(host) || new Set();
     const visible = new Set();
-    let position = 0;
     for (const card of cards) {
       const key = card.dataset.articleId || card.querySelector('h3 a').href;
       visible.add(key);
       if (previous.has(key) || preference.matches || typeof card.animate !== 'function') continue;
       if (card.id && location.hash === '#story=' + encodeURIComponent(card.dataset.articleId)) continue;
-      const offset = position % 2 === 0 ? -12 : 12;
-      const duration = 140;
-      const animation = card.animate([
-        {opacity: 0, transform: 'translateX(' + offset + 'px)'},
-        {opacity: 1, transform: 'translateX(0)'}
-      ], {duration, delay: position * duration, fill: 'backwards', easing: 'cubic-bezier(.15,.7,.25,1)'});
-      position++;
+      const animation = card.animate([{opacity: .35}, {opacity: 1}], {
+        duration: 140, easing: 'ease-out'
+      });
       running.add(animation);
       animation.onfinish = animation.oncancel = () => running.delete(animation);
     }

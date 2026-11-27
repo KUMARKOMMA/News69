@@ -518,18 +518,58 @@ function restoreNewsPreview() {
 }
 let historyView = false;
 let newsProgressTimer;
-function renderNews(data) {
+let pendingNews = null;
+let displayedNewsScope = null;
+let receivedNewsVersion = null;
+const freshButton = $('show-fresh-news');
+function newsScope() {
+  return JSON.stringify([state.region, state.sector, state.source, state.query]);
+}
+function clearPendingNews() {
+  pendingNews = null;
+  freshButton.hidden = true;
+}
+function readingNews() {
+  const list = $('news-list');
+  if (!state.news?.items?.length || displayedNewsScope !== newsScope() ||
+      historyView || $('panel-news').hidden || !list.querySelector('.news-card')) return false;
+  return state.newsPage > 1 || list.contains(document.activeElement) ||
+    (window.scrollY > 0 && list.getBoundingClientRect().top < window.innerHeight);
+}
+function renderNews(data, explicit = false) {
+  const scope = newsScope();
+  const shared = sharedStoryFromLocation();
+  const needsSharedStory = shared && !document.getElementById('story-' + shared) &&
+    data.items?.some(item => item.id === shared);
+  const hold = !explicit && !needsSharedStory && displayedNewsScope === scope &&
+    (pendingNews !== null || readingNews());
+  if (!data.browser_cached && data.cache?.updated_at) receivedNewsVersion = data.cache.updated_at;
   document.dispatchEvent(new CustomEvent('news69:snapshot', {detail: {
-    data, scope: JSON.stringify([state.region, state.sector, state.source, state.query]),
-    active: !historyView && !$('panel-news').hidden
+    data, scope,
+    active: !hold && !historyView && !$('panel-news').hidden
   }}));
   if (!data.browser_cached && typeof data.photos_enabled === 'boolean') siteConfig.rss_images_enabled = data.photos_enabled;
   clearTimeout(newsProgressTimer);
   if (data.refreshing) newsProgressTimer = setTimeout(() => { if (!document.hidden && dataPanelVisible('news')) refreshNews(); }, 1500);
-  state.news = data;
   $('refresh-news').disabled = Boolean(data.refreshing);
   $('refresh-news').textContent = data.refreshing ? 'Refreshing feeds…' : '↻ Reload saved news';
   saveNewsPreview(data);
+  if (hold) {
+    if (data.refreshing || data.archive_fallback || !data.items?.length) return;
+    const currentIds = new Set(state.news.items.map(item => item.id));
+    const added = new Set(data.items.map(item => item.id).filter(id => id && !currentIds.has(id))).size;
+    if (!added) { clearPendingNews(); return; }
+    pendingNews = data;
+    freshButton.textContent = added + (added === 1 ? ' new story ↑' : ' new stories ↑');
+    freshButton.hidden = false;
+    return;
+  }
+  showNewsSnapshot(data);
+}
+function showNewsSnapshot(data) {
+  clearPendingNews();
+  displayedNewsScope = newsScope();
+  state.news = data;
   renderSourceTabs(data);
   drawNews();
   const bad = (data.sources || []).filter(s => s.status !== "ok" && s.status !== "disabled" && (state.source === "all" || s.id === state.source));
@@ -643,8 +683,11 @@ function goToNewsPage(page) {
   revealedStoryId = null;
   state.newsPage = page;
   drawNews();
+  scrollToNewsStart();
+}
+function scrollToNewsStart() {
   const firstCard = $('news-list').firstElementChild;
-  if (firstCard && window.matchMedia('(max-width: 600px)').matches) {
+  if (firstCard) {
     const header = document.querySelector('.masthead');
     if (header && ['fixed', 'sticky'].includes(getComputedStyle(header).position)) {
       firstCard.style.scrollMarginTop = (header.offsetHeight + 8) + 'px';
@@ -654,6 +697,18 @@ function goToNewsPage(page) {
     $('news-count').scrollIntoView({block: 'start'});
   }
 }
+function openFreshNews() {
+  if (!pendingNews) return;
+  const data = pendingNews;
+  if (location.hash.startsWith('#story=')) history.replaceState(history.state, '', location.pathname + location.search);
+  revealedStoryId = null;
+  state.newsPage = 1;
+  showNewsSnapshot(data);
+  const first = $('news-list').querySelector('.news-card h3 a');
+  first?.focus({preventScroll:true});
+  scrollToNewsStart();
+}
+freshButton.addEventListener('click', openFreshNews);
 function drawNews() {
   const data = state.news;
   const sharedStoryId = sharedStoryFromLocation();
@@ -772,9 +827,12 @@ function updateConnection() {
   $("last-updated").textContent = times.length ? times.map(([label, t]) => label + " " + formatTime(t)).join(" · ") : "Waiting for first update";
 }
 function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuotes); }
-function refreshNews(replace = false) {
+function refreshNews(replace = false, explicit = false) {
+  const scope = newsScope();
   const query = new URLSearchParams({ region: state.region, sector: state.sector, source: state.source, q: state.query, limit: "10000" });
-  return requestData("news", "/api/news?" + query.toString(), renderNews, 90000, replace);
+  return requestData("news", "/api/news?" + query.toString(), data => {
+    if (scope === newsScope()) renderNews(data, explicit);
+  }, 90000, replace);
 }
 function refreshEvents(force = false) {
   const endpoint = "/api/events";
@@ -783,11 +841,13 @@ function refreshEvents(force = false) {
 async function refreshAll(forceNews = false) {
   if (!navigator.onLine) { updateConnection(); return; }
   $("refresh").disabled = true;
-  await Promise.allSettled([...(!$('panel-news').hidden ? [historyView ? loadHistory(historyPage) : refreshNews(forceNews === true)] : []), ...((!$('panel-markets').hidden || !$('panel-assets').hidden) ? [refreshQuotes()] : []), ...(!$('panel-horizon').hidden ? [refreshEvents(forceNews)] : []), ...(!$('panel-weekly').hidden ? [refreshWeekly(forceNews)] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
+  await Promise.allSettled([...(!$('panel-news').hidden ? [historyView ? loadHistory(historyPage) : refreshNews(forceNews === true, forceNews === true)] : []), ...((!$('panel-markets').hidden || !$('panel-assets').hidden) ? [refreshQuotes()] : []), ...(!$('panel-horizon').hidden ? [refreshEvents(forceNews)] : []), ...(!$('panel-weekly').hidden ? [refreshWeekly(forceNews)] : []), ...(!$('panel-telegram').hidden ? [refreshTelegram(true)] : [])]);
   $("refresh").disabled = false;
   if (!$("panel-news").hidden && $("summary-panel")) requestData("summary", "/api/summary", renderSummary);
 }
 function applyFilters() {
+  clearPendingNews();
+  receivedNewsVersion = null;
   document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   if (historyView) leaveNewsHistory();
   clearTimeout(newsProgressTimer);
@@ -796,7 +856,7 @@ function applyFilters() {
   $('news-pagination').hidden = true;
   $("news-count").textContent = "Searching";
   if (!state.news) loading($("news-list"), 3, "news");
-  refreshNews(true);
+  refreshNews(true, true);
 }
 function applyTheme(theme) {
   if (theme === "system") delete document.documentElement.dataset.theme;
@@ -871,14 +931,14 @@ async function checkNewsVersion() {
     if (typeof data.tab_themes_enabled === 'boolean') document.dispatchEvent(new CustomEvent('news69:tab-themes', {detail:data.tab_themes_enabled}));
     const photosChanged = typeof data.photos_enabled === 'boolean' && data.photos_enabled !== (siteConfig.rss_images_enabled !== false);
     if (typeof data.photos_enabled === 'boolean') siteConfig.rss_images_enabled = data.photos_enabled;
-    if (photosChanged && state.news) drawNews();
+    if (photosChanged && state.news && !readingNews() && !pendingNews) drawNews();
     if (data.schedule) {
       newsSchedule = data.schedule;
       newsServerOffset = Date.parse(data.schedule.server_time) - Date.now();
       updateRefreshCountdown();
     }
     if (!document.hidden && !historyView && !$('panel-news').hidden &&
-        ((data.version && data.version !== state.news?.cache?.updated_at) || photosChanged)) await refreshNews();
+        ((data.version && data.version !== (receivedNewsVersion || state.news?.cache?.updated_at)) || photosChanged)) await refreshNews();
   } catch { /* Keep the normal refresh timer and existing headlines on failure. */ }
   finally { clearTimeout(timer); newsVersionPending = false; }
 }
@@ -992,7 +1052,7 @@ restoreNewsPreview();
 restorePanelPreviews();
 // Inactive panels load only when selected.
 setInterval(poll, 10000);
-setInterval(() => { setToday(); if (state.news) drawNews(); }, 60000);
+setInterval(() => { setToday(); if (state.news && !pendingNews && !readingNews()) drawNews(); }, 60000);
 
 // Accessible section tabs with arrow-key navigation.
 const dashboardTabs = Array.from(document.querySelectorAll('.dashboard-tabs [role="tab"]'));
@@ -1052,7 +1112,7 @@ $('refresh-news').addEventListener('click', async () => {
   $('refresh-news').disabled = true;
   $('refresh-news').textContent = 'Loading saved news…';
   clearTimeout(newsProgressTimer);
-  await refreshNews(true);
+  await refreshNews(true, true);
 });
 $('earnings-region').addEventListener('change', event => {
   state.earningsRegion = event.target.value; state.eventLimit = 6;
@@ -1443,6 +1503,7 @@ $('history-reset').addEventListener('click',()=>{clearTimeout(historySearchTimer
 
 // The saved stories are already rendered; viewing an alert needs no network call.
 document.addEventListener('news69:view-alert', () => {
+  if (pendingNews && !historyView && !$('panel-news').hidden) { openFreshNews(); return; }
   if (historyView) leaveNewsHistory();
   $('tab-news').click();
   state.newsPage = 1;

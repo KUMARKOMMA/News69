@@ -79,6 +79,15 @@
  .dashboard-js #cron-news-title,.dashboard-js #cron-news-clock{font-size:12px;line-height:1.4}
  .dashboard-js #cron-news-clock{font-variant-numeric:tabular-nums}
 }
+#show-fresh-news:not([hidden]) {
+  position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:32;
+  min-height:40px; padding:7px 16px; border-radius:999px; white-space:nowrap;
+  background:var(--panel); border:1px solid var(--accent); color:var(--accent);
+  box-shadow:0 3px 14px #0003;
+}
+@media(max-width:600px){
+  #show-fresh-news:not([hidden]){bottom:calc(66px + env(safe-area-inset-bottom))}
+}
 </style>
 <script>
 // Filters are built by a document listener. Initialize mobile controls as the same event bubbles to window.
@@ -197,7 +206,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   </header>
   <main class="shell">
     <label class="motion-picker">Preview animation
-      <select id="motion-choice"><option value="unfold">Unfold</option><option value="focus">Focus</option><option value="slide">Directional slide</option></select>
+      <select id="motion-choice"><option value="slide">Directional slide</option><option value="unfold">Unfold</option><option value="focus">Focus</option></select>
     </label>
     <div class="page-heading">
       <div><div class="eyebrow">NEWS 69 • MARKET INTELLIGENCE</div><h1>{{ page.heading }}</h1><p class="subtitle">{{ page.description }}</p></div>
@@ -257,6 +266,7 @@ window.addEventListener('DOMContentLoaded',()=>{
         <div id="source-news-panel" role="tabpanel" aria-labelledby="source-all">
         <div class="news-source-heading"><span id="selected-news-source">All sources · All regions</span><button id="clear-news-filters" type="button" hidden>Clear filters</button></div>
         <p id="news-notice" class="inline-notice" role="status"></p>
+        <button id="show-fresh-news" class="refresh-button" type="button" hidden></button>
         <div id="news-list" class="news-list" aria-busy="true"></div>
         <nav id="news-pagination" class="news-pagination" aria-label="News pages" hidden><button id="news-previous" class="refresh-button" type="button">← Previous</button><div id="news-page-numbers" class="page-number-buttons" role="group" aria-label="Page numbers"></div><span id="news-page-label" role="status" aria-live="polite"></span><button id="news-next" class="refresh-button" type="button">Next page →</button></nav>
         <div id="news-footer" class="section-footnote"></div>
