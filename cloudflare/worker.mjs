@@ -3,7 +3,6 @@ import admin from "./.generated/functions/admin.mjs";
 import poch from "./.generated/functions/poch-login.mjs";
 import password from "./.generated/functions/password-login.mjs";
 import email from "./.generated/functions/email-public.mjs";
-import delivery from "./.generated/functions/delivery-schedule.mjs";
 import { runBackground } from "./.generated/functions/data-refresh-background.mjs";
 import { triggerBackground, takeNextBackgroundJob } from "./.generated/functions/lib/background.mjs";
 
@@ -11,6 +10,19 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    // The Netlify admin dashboard owns public settings, policies and AI availability.
+    // Use the function URL so a public /api/site rewrite cannot loop back here.
+    if (path === "/api/site" && request.method === "GET") {
+      const response = await fetch("https://news69.online/.netlify/functions/api/site", {
+        headers: { Accept: "application/json" },
+        redirect: "error",
+      });
+      if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) {
+        return Response.json({ error: { message: "Site settings unavailable" } }, { status: 503 });
+      }
+      return response;
+    }
+
     let handler, limiter;
 
     if (path === "/admin/api/password-session") {
@@ -43,9 +55,6 @@ export default {
 
     if (minute % 5 === 0) await triggerBackground(request, ["news"]);
     if (minute % 5 === 2) await triggerBackground(request, ["quotes"]);
-
-    const deliveryResult = await delivery(request);
-    if (!deliveryResult.ok) throw new Error("Delivery scheduling failed");
 
     const job = await takeNextBackgroundJob();
     if (job) await runBackground(job);
