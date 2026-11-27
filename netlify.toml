@@ -60,6 +60,18 @@
   force = true
 
 [[redirects]]
+  from = "/api/telegram"
+  to = "https://news69-worker-preview.kommasvjc.workers.dev/api/telegram"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/telegram/version"
+  to = "https://news69-worker-preview.kommasvjc.workers.dev/api/telegram/version"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/api/:splat"
   status = 200
