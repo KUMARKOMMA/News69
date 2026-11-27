@@ -13,14 +13,36 @@
     'weekly-markets':['.weekly-market-card',{transform:'translateY(7px)'}],
     'weekly-news':['.news-card',{transform:'translateY(7px)'}]
   };
+  const previousNews = new WeakMap();
+  function revealNews(host) {
+    const cards = Array.from(host.querySelectorAll('.news-card')).filter(card => card.querySelector('h3 a'));
+    if (!cards.length) return; // Loading placeholders can briefly replace the same stories.
+    const previous = previousNews.get(host) || new Set();
+    const visible = new Set();
+    for (const card of cards) {
+      const key = card.dataset.articleId || card.querySelector('h3 a').href;
+      visible.add(key);
+      if (previous.has(key) || preference.matches || typeof card.animate !== 'function') continue;
+      if (card.id && location.hash === '#story=' + encodeURIComponent(card.dataset.articleId)) continue;
+      const animation = card.animate([{opacity: .35}, {opacity: 1}], {
+        duration: 140, easing: 'ease-out'
+      });
+      running.add(animation);
+      animation.onfinish = animation.oncancel = () => running.delete(animation);
+    }
+    previousNews.set(host, visible);
+  }
   function play(host,force=false) {
     if(document.hidden || !host.getClientRects().length)return;
+    if (host.id === 'news-list' || host.id === 'history-list') { revealNews(host); return; }
     const [selector,start]=styles[host.id];
     const cards=[...host.querySelectorAll(selector)].slice(0,10);
     const signature=cards.map(card=>card.dataset.articleId || card.querySelector('h3,h4,.asset-name')?.textContent || card.textContent).join('|');
     const changed=signatures.get(host)!==signature;
     signatures.set(host,signature);
-    if(preference.matches || (!changed&&!force))return;
+    if (preference.matches || (!changed && !force)) return;
+    // The themed panel supplies a single transition when switching sections.
+    if (force && document.body.classList.contains('tab-themes')) return;
     cards.forEach((card,index)=>{
       if(typeof card.animate!=='function')return;
       owned.get(card)?.cancel();

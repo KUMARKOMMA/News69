@@ -17,13 +17,6 @@ body.tab-themes :is(.news-card,.quote-card,.asset-card,.telegram-card,.panel,.ev
 body.tab-themes :is(.news-card,.quote-card,.telegram-card):hover{transform:translateY(-2px);border-color:var(--tab-accent);box-shadow:0 8px 22px rgba(var(--tab-rgb),.08)}
 body.tab-themes .quote-card{background:linear-gradient(150deg,rgba(var(--tab-rgb),.07),transparent 65%),var(--panel)}
 body.tab-themes [data-region].active,body.tab-themes [data-sector].active{border-color:var(--tab-accent);color:var(--tab-accent);background:rgba(var(--tab-rgb),.1)}
-body.tab-themes .tab-theme-enter{animation:tab-theme-reveal .38s ease-out both}
-body.tab-themes .tab-theme-enter :is(.news-card,.quote-card,.event-card,.telegram-card){animation:tab-theme-card .42s ease-out both}
-body.tab-themes .tab-theme-enter :is(.news-card,.quote-card,.event-card,.telegram-card):nth-child(2){animation-delay:.04s}
-body.tab-themes .tab-theme-enter :is(.news-card,.quote-card,.event-card,.telegram-card):nth-child(3){animation-delay:.08s}
-body.tab-themes .tab-theme-enter :is(.news-card,.quote-card,.event-card,.telegram-card):nth-child(4){animation-delay:.12s}
-@keyframes tab-theme-reveal{from{opacity:.25;transform:translateY(5px)}to{opacity:1;transform:none}}
-@keyframes tab-theme-card{from{opacity:.3;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){body.tab-themes *,body.tab-themes *:before,body.tab-themes *:after{animation:none!important;transition:none!important}}
 
 /* Revised commodity board and calendar themes, scoped to their existing panels. */
@@ -41,10 +34,98 @@ body.tab-themes #panel-horizon .event-row:before{content:'';position:absolute;wi
 body.tab-themes #panel-horizon .event-date{border-radius:10px;border:1px solid rgba(var(--tab-rgb),.35);background:rgba(var(--tab-rgb),.1);color:var(--tab-accent);padding:10px;min-width:62px}
 body.tab-themes #panel-horizon .event-title{font-size:15px;color:var(--text)}
 body.tab-themes #panel-horizon .event-kind{color:var(--tab-accent);letter-spacing:1px}
-body.tab-themes .tab-theme-enter :is(.asset-row,.event-row){animation:tab-theme-card .4s ease-out both}
-body.tab-themes .tab-theme-enter :is(.asset-row,.event-row):nth-child(2){animation-delay:.04s}
-body.tab-themes .tab-theme-enter :is(.asset-row,.event-row):nth-child(3){animation-delay:.08s}
 @media(max-width:850px){body.tab-themes #panel-assets .asset-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:500px){body.tab-themes #panel-assets .asset-list{grid-template-columns:1fr}body.tab-themes #panel-assets .asset-row{padding:18px;gap:10px}body.tab-themes #panel-horizon .event-row{padding:12px;gap:12px}}
-@media(prefers-reduced-motion:reduce){body.tab-themes .tab-theme-enter :is(.asset-row,.event-row){animation:none}}
 
+/* The panel enters from the side of the selected tab. Navigation stays still. */
+@media (prefers-reduced-motion: no-preference) {
+  body.tab-themes .shell:has(> .tab-theme-enter) { overflow-x: clip; }
+  body.tab-themes .tab-theme-enter {
+    --entry-x: 32px;
+    animation: section-arrival 260ms cubic-bezier(.2,.75,.25,1);
+  }
+  body.tab-themes .tab-theme-enter[data-entry-direction="back"] { --entry-x: -32px; }
+  @keyframes section-arrival {
+    from { transform: translateX(var(--entry-x)); }
+    to { transform: translateX(0); }
+  }
+}
+@media (max-width: 600px) {
+  #mobile-dock a[aria-current] { box-shadow: none; }
+  #mobile-dock a b {
+    position: relative;
+    justify-self: center;
+    width: 28px;
+    line-height: 22px;
+  }
+  #mobile-dock a b::before, #mobile-dock a b::after {
+    content: "";
+    position: absolute;
+    box-sizing: border-box;
+    width: 7px;
+    height: 7px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  #mobile-dock a b::before {
+    top: 0;
+    left: 0;
+    border-top: 2px solid;
+    border-left: 2px solid;
+    border-top-left-radius: 3px;
+    transform: translate(3px,3px);
+  }
+  #mobile-dock a b::after {
+    right: 0;
+    bottom: 0;
+    border-bottom: 2px solid;
+    border-right: 2px solid;
+    border-bottom-right-radius: 3px;
+    transform: translate(-3px,-3px);
+  }
+  #mobile-dock a[aria-current] b::before, #mobile-dock a[aria-current] b::after {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 600px) and (prefers-reduced-motion: no-preference) {
+  #mobile-dock a b::before, #mobile-dock a b::after {
+    transition: opacity 120ms ease-out, transform 175ms ease-out;
+  }
+  #mobile-sheet[open] #mobile-menu:not([hidden]) > * {
+    animation: menu-line-in 160ms ease-out backwards;
+  }
+  #mobile-sheet[open] #mobile-menu > :nth-child(2) { animation-delay: 18ms; }
+  #mobile-sheet[open] #mobile-menu > :nth-child(n+3) { animation-delay: 36ms; }
+  @keyframes menu-line-in {
+    from { opacity: .5; transform: translateX(-6px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+.motion-picker {
+  display: flex; align-items: center; justify-content: flex-end; gap: .6rem;
+  margin: .5rem 0; color: var(--muted); font-size: .8125rem;
+}
+.motion-picker select {
+  color: var(--text); background: var(--panel); border: 1px solid var(--border);
+  border-radius: .6rem; min-height: 40px; padding: .3rem .65rem; font: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body.tab-themes[data-motion-choice="unfold"] .tab-theme-enter {
+    animation: preview-unfold 300ms cubic-bezier(.2,.7,.3,1);
+    transform-origin: center top;
+  }
+  body.tab-themes[data-motion-choice="focus"] .tab-theme-enter {
+    animation: preview-focus 210ms ease-out;
+    transform-origin: center top;
+  }
+  @keyframes preview-unfold {
+    from { transform: perspective(900px) rotateX(-6deg) translateY(12px); opacity: .7; }
+    to { transform: none; opacity: 1; }
+  }
+  @keyframes preview-focus {
+    from { transform: scale(.98); opacity: .45; }
+    to { transform: none; opacity: 1; }
+  }
+}
