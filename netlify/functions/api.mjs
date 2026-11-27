@@ -177,7 +177,7 @@ export default async (request, context) => {
     }
     if (method === "GET" && path === "telegram/version") {const data=await (context?.scheduledSnapshotsOnly ? readJSON("telegram:public-snapshot", { status: "pending", items: [], updated_at: null, note: "Waiting for the first scheduled Telegram update." }) : publicTelegram());return jsonResponse({version:createHash("sha256").update(JSON.stringify(data)).digest("hex"),updated_at:data.updated_at,status:data.status,note:data.note},data.status==="unavailable"?503:200);}
     if (method === "GET" && path === "market-data/version") {
-      const settings=await site(),quotes=await readJSON("market:quotes",null),events=await readJSON("market:events",null);
+      const settings=await site(),quotes=context?.scheduledSnapshotsOnly ? await readJSON("market:quotes:markets",null) : await readJSON("market:quotes",null),events=await readJSON("market:events",null);
       const scope=(value,seconds)=>({version:value?.updated_at||null,schedule:{interval_seconds:seconds,next_scheduled_at:new Date((Math.floor(Date.now()/(seconds*1000))+1)*seconds*1000).toISOString()}});
       return jsonResponse({server_time:new Date().toISOString(),tab_themes_enabled:settings.tab_themes_enabled!==false,quotes:scope(quotes,Number(settings.quotes_seconds)||60),events:scope(events,21600)});
     }
@@ -237,8 +237,8 @@ export default async (request, context) => {
       return jsonResponse({ status: state?.status || "unavailable", updated_at: state?.updated_at || null, last_attempt_at: state?.last_attempt_at || null });
     }
     if (method === "GET" && path === "health") {
-      const [news, quotes, events] = await Promise.all([readJSON("news:current", null), readJSON("market:quotes", null), readJSON("market:events", null)]);
-      const providers = { news: { status: news?.status || "unavailable", updated_at: news?.updated_at || null }, quotes: { status: quotes?.status || "unavailable", updated_at: quotes?.updated_at || null }, events: { status: events?.status || "unavailable", updated_at: events?.updated_at || null }, weekly: { status: "on-demand" } };
+      const [news, quotes, events] = await Promise.all([readJSON("news:current", null), readJSON(context?.scheduledSnapshotsOnly ? "market:quotes:markets" : "market:quotes", null), readJSON("market:events", null)]);
+      const providers = { news: { status: news?.status || "unavailable", updated_at: news?.updated_at || null }, quotes: { status: quotes?.status || "unavailable", updated_at: quotes?.updated_at || null }, events: { status: events?.status || "unavailable", updated_at: events?.updated_at || null }, weekly: { status: context?.scheduledSnapshotsOnly ? "scheduled" : "on-demand" } };
       const unhealthy = Object.values(providers).some((value) => ["degraded", "unavailable"].includes(value.status));
       return jsonResponse({ status: unhealthy ? "degraded" : "ok", phase: 8, timestamp: new Date().toISOString(), display_timezone: "Asia/Kolkata", providers, background: { platform: context?.scheduler || "Netlify Scheduled Functions", schedule: "*/5 * * * *" }, cache: { backend: context?.storage || "Netlify Blobs", scope: "shared durable store" } });
     }
