@@ -1,17 +1,23 @@
 /* Authenticated owner controls. All content is rendered through textContent. */
 'use strict';
 const $=id=>document.getElementById(id);
-let feedCheckTimer;
+let feedCheckTimer, feedCheckDeadline;
 async function showFeedHealth(){
  try{
   const value=await api('sources/health');const host=$('feed-health');host.replaceChildren();
   for(const source of value.sources){const row=node('p','');row.textContent=source.name+' · '+source.status+' · checked '+formatTime(source.checked_at)+' · last success '+formatTime(source.last_success_at)+' · newest story '+formatTime(source.newest_story_at)+(source.retry_after_seconds?' · retry in '+source.retry_after_seconds+'s':'')+(source.failure_reason?' · '+source.failure_reason:'');host.append(row);}
   if(!value.sources.length)host.textContent=value.refreshing?'Checking feeds…':'No feed check results yet.';
-  clearTimeout(feedCheckTimer);if(value.refreshing)feedCheckTimer=setTimeout(showFeedHealth,2000);
-  else $('check-all-feeds').disabled=false;
+  clearTimeout(feedCheckTimer);
+  if(value.refreshing&&Date.now()<feedCheckDeadline){
+   feedCheckTimer=setTimeout(showFeedHealth,2000);
+   return;
+  }
+  $('check-all-feeds').disabled=false;
+  if(value.refreshing)notice('The feed check is taking longer than expected. You can retry.',true);
+  else notice('RSS feed check finished.');
  }catch(error){$('check-all-feeds').disabled=false;notice(error.message,true);}
 }
-$('check-all-feeds').addEventListener('click',async()=>{const button=$('check-all-feeds');button.disabled=true;try{await api('sources/check',{method:'POST',body:'{}'});await showFeedHealth();}catch(error){button.disabled=false;notice(error.message,true);}});
+$('check-all-feeds').addEventListener('click',async()=>{const button=$('check-all-feeds');button.disabled=true;feedCheckDeadline=Date.now()+120000;notice('Checking RSS feeds…');try{await api('sources/check',{method:'POST',body:'{}'});await showFeedHealth();}catch(error){button.disabled=false;notice(error.message,true);}});
 let postSourceRevision=0;
 function sourceInfo(source){
  const available=source?.can_change===true;
@@ -41,13 +47,15 @@ function toast(message){$('toast').textContent=message;$('toast').hidden=false;c
 function showLogin(message){$('admin-workspace').hidden=true;$('admin-login').hidden=false;$('logout').hidden=true;if(message)$('login-message').textContent=message;}
 async function api(path,options={}){
  const response=await fetch('/admin/api/'+path,{credentials:'same-origin',cache:'no-store',...options,headers:{...(options.body?{'Content-Type':'application/json','X-CSRF-Token':csrfToken}:{}),...options.headers}});
- const value=await response.json();
- if(!response.ok){const message=value.error?.message||value.note||'Request failed';if(response.status===401)showLogin('Session expired. Continue through your Telegram owner login.');throw Error(message);}
+ if(response.status===401)showLogin('Session expired. Continue through your owner login.');
+ const value=await response.json().catch(()=>null);
+ if(!response.ok)throw Error(value?.error?.message||value?.note||`Request failed (HTTP ${response.status}). Try again.`);
+ if(value===null)throw Error('The server returned an unexpected response. Try again.');
  return value;
 }
 function changed(){dirty=true;notice('Unsaved changes. Save the relevant section before leaving.');}
 function confirmDiscard(){return !dirty||window.confirm('Discard unsaved changes and reload the saved configuration?');}
-function screen(name){if(name!==currentScreen&&dirty){if(!confirmDiscard())return;dirty=false;policiesDraft={...config.policies};fillSettings();renderPolicies();}currentScreen=name;document.querySelectorAll('[data-panel]').forEach(n=>n.hidden=n.dataset.panel!==name);document.querySelectorAll('[data-screen]').forEach(n=>{if(n.dataset.screen===name)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});if(name==='telegram'){loadTelegram();scheduleTelegramPoll();}else clearTimeout(telegramPollTimer);if(name==='overview')overview();if(name==='email')loadEmailDigest();window.scrollTo({top:0});}
+function screen(name){const entering=name!==currentScreen;if(entering&&dirty){if(!confirmDiscard())return;dirty=false;policiesDraft={...config.policies};fillSettings();renderPolicies();}currentScreen=name;document.querySelectorAll('[data-panel]').forEach(n=>n.hidden=n.dataset.panel!==name);document.querySelectorAll('[data-screen]').forEach(n=>{if(n.dataset.screen===name)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});if(name==='telegram'){loadTelegram();scheduleTelegramPoll();}else clearTimeout(telegramPollTimer);if(name==='overview')overview();if(name==='email'&&entering)loadEmailDigest();window.scrollTo({top:0});}
 function switchButton(label,enabled,handler){const button=node('button','switch');button.type='button';button.setAttribute('role','switch');button.setAttribute('aria-checked',String(enabled));button.setAttribute('aria-label',label);button.addEventListener('click',handler);return button;}
 function formatTime(value){return value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'Not recorded';}
 async function load(){config=await api('state');csrfToken=config.csrf;dirty=false;policiesDraft={...config.policies};$('admin-workspace').hidden=false;$('admin-login').hidden=true;$('logout').hidden=false;renderSources();fillSettings();renderPolicies();renderHistory();overview();notice('Settings loaded. Changes are saved to the private website store.');}
@@ -124,7 +132,7 @@ $('save-post-lifetime').addEventListener('click',async()=>{
 $('blocked-words').addEventListener('input',()=>{if(telegram){telegram.moderation.words=$('blocked-words').value;dirty=true;}});$('save-moderation').addEventListener('click',async()=>{if(!telegram)return;try{await api('telegram',{method:'POST',body:JSON.stringify({action:'rules',config:{rules:telegram.moderation.rules,words:$('blocked-words').value,revision:telegram.moderation.revision}})});await loadTelegram(true);dirty=false;notice('Moderation rules saved.');}catch(error){notice(error.message,true);}});$('pause').addEventListener('click',async()=>{if(!telegram)return;try{await api('telegram',{method:'POST',body:JSON.stringify({action:'pause',paused:!telegram.feed.paused})});await loadTelegram(true);}catch(error){notice(error.message,true);}});
 $('check-services').addEventListener('click',async()=>{try{const value=await api('status');$('service-status').hidden=false;$('service-status').textContent=JSON.stringify(value,null,2);}catch(error){notice(error.message,true);}});
 $('restore-backup').addEventListener('change',async()=>{const file=$('restore-backup').files[0];if(!file)return;try{if(file.size>150000)throw Error('Backup exceeds 150 KB');const backup=JSON.parse(await file.text());if(backup.format!=='news69-admin-backup-v1'||!backup.config)throw Error('Unsupported backup format');if(window.confirm('Replace sources, settings and policy text using this backup? Download a current backup first if needed.'))await persist({...backup.config,revision:config.revision});}catch(error){notice(error.message,true);}finally{$('restore-backup').value='';}});
-$('reset-all').addEventListener('click',async()=>{if(!confirmDiscard())return;try{await load();}catch(error){notice(error.message,true);}});$('logout').addEventListener('click',async()=>{try{await api('logout',{method:'POST',body:'{}'});showLogin('Signed out.');config=null;csrfToken='';}catch(error){notice(error.message,true);}});
+$('reset-all').addEventListener('click',async()=>{if(!confirmDiscard())return;try{await load();if(currentScreen==='email')await loadEmailDigest();}catch(error){notice(error.message,true);}});$('logout').addEventListener('click',async()=>{try{await api('logout',{method:'POST',body:'{}'});showLogin('Signed out.');config=null;csrfToken='';}catch(error){notice(error.message,true);}});
 document.querySelectorAll('[data-screen]').forEach(button=>button.addEventListener('click',()=>screen(button.dataset.screen)));document.querySelectorAll('[data-go]').forEach(button=>button.addEventListener('click',()=>screen(button.dataset.go)));window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 (async()=>{try{const params=new URLSearchParams(location.hash.slice(1));const ticket=params.get('ticket');if(ticket){window.history.replaceState(null,'',location.pathname);$('login-message').textContent='Verifying owner sign-in…';await api('session',{method:'POST',body:JSON.stringify({ticket})});}await load();}catch(error){showLogin(error.message);}})();
 
