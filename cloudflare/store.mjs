@@ -1,0 +1,41 @@
+import { getStore } from "@netlify/blobs";
+
+function primaryStore() {
+  return getStore({ name: "news69-primary", consistency: "strong" });
+}
+
+export async function readJSON(key, fallback = null) {
+  return (await primaryStore().get(key, { type: "json" })) ?? fallback;
+}
+
+export async function writeJSON(key, value) {
+  await primaryStore().setJSON(key, value);
+}
+
+export async function removeKey(key) {
+  await primaryStore().delete(key);
+}
+
+export function jsonResponse(body, status = 200, headers = {}) {
+  return Response.json(body, {
+    status,
+    headers: { "Cache-Control": "no-store", ...headers },
+  });
+}
+
+export async function versionedJSON(key) {
+  return await primaryStore().getWithMetadata(key, { type: "json" });
+}
+
+export async function conditionalJSON(key, value, etag) {
+  const result = await primaryStore().setJSON(
+    key,
+    value,
+    etag ? { onlyIfMatch: etag } : { onlyIfNew: true },
+  );
+  if (!result.modified) {
+    throw Object.assign(new Error("Saved data changed. Reload before retrying."), {
+      status: 409,
+    });
+  }
+}
