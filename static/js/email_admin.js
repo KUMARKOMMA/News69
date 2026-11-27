@@ -1,10 +1,13 @@
 /* Owner-only email controls reuse the existing authenticated API and CSRF token. */
 'use strict';
 let emailOwnerRevision=0;
-let emailOwnerState=null;
+let emailFormVersion=0;
+let emailSaving=false;
 function emailOwnerNote(text,error=false){const host=document.getElementById('email-owner-status');host.textContent=text;host.classList.toggle('email-error',error);}
-function paintEmailOwner(state){
- emailOwnerState=state;emailOwnerRevision=state.settings.revision;
+function paintEmailOwner(state,updateForm=true){
+ if(updateForm){
+ document.getElementById('email-save-settings').disabled=emailSaving;
+ emailOwnerRevision=state.settings.revision;
  document.getElementById('email-enabled').checked=state.settings.enabled;
  for(const slot of state.settings.slots){
   document.getElementById('email-'+slot.id+'-enabled').checked=slot.enabled;
@@ -14,6 +17,7 @@ function paintEmailOwner(state){
  }
  document.getElementById('email-delivery-delay').value=state.settings.delivery_delay_minutes ?? 20;
  document.getElementById('email-timezone').value=state.settings.timezone;
+ }
  document.getElementById('email-count-total').textContent=state.subscribers;
  document.getElementById('email-count-confirmed').textContent=state.confirmed;
  document.getElementById('email-count-used').textContent=state.allowance.reserved_24h;
@@ -27,17 +31,41 @@ function paintEmailOwner(state){
  const active=state.settings.slots.filter(slot=>slot.enabled).map(slot=>slot.id+' '+slot.send_time).join(' · ');
  emailOwnerNote((!state.setup.live_enabled?'Live delivery locked · ':'')+(state.settings.enabled&&active?active+' '+state.settings.timezone+' · delivery delay '+(state.settings.delivery_delay_minutes ?? 20)+' min':'Digests paused'));
 }
-async function loadEmailDigest(){try{paintEmailOwner(await api('email'));}catch(error){emailOwnerNote(error.message,true);}}
-document.getElementById('email-owner-reload').addEventListener('click',loadEmailDigest);
-document.getElementById('email-settings-form').addEventListener('input',changed);
+async function loadEmailDigest(replaceForm=true){
+ const version=emailFormVersion;
+ try{
+  const state=await api('email');
+  const updateForm=replaceForm&&version===emailFormVersion;
+  paintEmailOwner(state,updateForm);
+  if(updateForm&&currentScreen==='email')dirty=false;
+ }catch(error){emailOwnerNote(error.message,true);}
+}
+document.getElementById('email-owner-reload').addEventListener('click',()=>{
+ if(!emailSaving&&confirmDiscard())loadEmailDigest();
+});
+document.getElementById('email-settings-form').addEventListener('input',()=>{
+ emailFormVersion++;
+ changed();
+});
 document.getElementById('email-settings-form').addEventListener('submit',async event=>{
- event.preventDefault();const button=document.getElementById('email-save-settings');button.disabled=true;
- try{await api('email/settings',{method:'POST',body:JSON.stringify({revision:emailOwnerRevision,enabled:document.getElementById('email-enabled').checked,delivery_delay_minutes:document.getElementById('email-delivery-delay').valueAsNumber,slots:['morning','evening'].map(id=>({id,enabled:document.getElementById('email-'+id+'-enabled').checked,send_time:document.getElementById('email-'+id+'-send').value,start_time:document.getElementById('email-'+id+'-start').value,end_time:document.getElementById('email-'+id+'-end').value})),timezone:document.getElementById('email-timezone').value})});dirty=false;await loadEmailDigest();emailOwnerNote('Email schedule and delivery delay saved.');}
- catch(error){emailOwnerNote(error.message,true);}finally{button.disabled=false;}
+ event.preventDefault();const button=document.getElementById('email-save-settings');
+ if(button.disabled)return;
+ const version=++emailFormVersion;
+ emailSaving=true;
+ button.disabled=true;
+ try{const saved=await api('email/settings',{method:'POST',body:JSON.stringify({revision:emailOwnerRevision,enabled:document.getElementById('email-enabled').checked,delivery_delay_minutes:document.getElementById('email-delivery-delay').valueAsNumber,slots:['morning','evening'].map(id=>({id,enabled:document.getElementById('email-'+id+'-enabled').checked,send_time:document.getElementById('email-'+id+'-send').value,start_time:document.getElementById('email-'+id+'-start').value,end_time:document.getElementById('email-'+id+'-end').value})),timezone:document.getElementById('email-timezone').value})});
+  const state=saved.settings&&saved.setup?saved:await api('email');
+  const latest=version===emailFormVersion;
+  paintEmailOwner(state,latest);
+  emailOwnerRevision=state.settings.revision;
+  if(latest&&currentScreen==='email')dirty=false;
+  emailOwnerNote(latest?'Email schedule and delivery delay saved.':'Email schedule saved. Newer edits are still unsaved.');
+ }
+ catch(error){emailOwnerNote(error.message,true);}finally{emailSaving=false;button.disabled=false;}
 });
 document.getElementById('email-check-provider').addEventListener('click',async()=>{
  const button=document.getElementById('email-check-provider');button.disabled=true;
- try{const result=await api('email/check',{method:'POST',body:'{}'});if(result.state)paintEmailOwner(result.state);emailOwnerNote(result.note);}
+ try{const result=await api('email/check',{method:'POST',body:'{}'});if(result.state)paintEmailOwner(result.state,false);emailOwnerNote(result.note);}
  catch(error){emailOwnerNote(error.message,true);}finally{button.disabled=false;}
 });
 document.getElementById('email-preview-load').addEventListener('click',()=>{
@@ -48,8 +76,8 @@ document.getElementById('email-owner-test').addEventListener('click',async()=>{
  const button=document.getElementById('email-owner-test');if(button.disabled)return;
  if(!window.confirm('Send one real test digest to the configured verified owner address? This uses the daily allowance.'))return;
  button.disabled=true;
- try{const result=await api('email/test',{method:'POST',body:JSON.stringify({request_id:crypto.randomUUID(),slot_id:document.getElementById('email-preview-slot').value})});emailOwnerNote(result.note);setTimeout(loadEmailDigest,3000);}
- catch(error){emailOwnerNote(error.message,true);}finally{await loadEmailDigest();}
+ try{const result=await api('email/test',{method:'POST',body:JSON.stringify({request_id:crypto.randomUUID(),slot_id:document.getElementById('email-preview-slot').value})});emailOwnerNote(result.note);setTimeout(()=>loadEmailDigest(false),3000);}
+ catch(error){emailOwnerNote(error.message,true);button.disabled=false;}
 });
 
 
