@@ -13,8 +13,31 @@
     'weekly-markets':['.weekly-market-card',{transform:'translateY(7px)'}],
     'weekly-news':['.news-card',{transform:'translateY(7px)'}]
   };
+  const previousNews = new WeakMap();
+  function revealNews(host) {
+    const cards = Array.from(host.querySelectorAll('.news-card')).filter(card => card.querySelector('h3 a'));
+    if (!cards.length) return; // Loading placeholders can briefly replace the same stories.
+    const previous = previousNews.get(host) || new Set();
+    const visible = new Set();
+    let position = 0;
+    for (const card of cards) {
+      const key = card.dataset.articleId || card.querySelector('h3 a').href;
+      visible.add(key);
+      if (previous.has(key) || preference.matches || typeof card.animate !== 'function') continue;
+      if (card.id && location.hash === '#story=' + encodeURIComponent(card.dataset.articleId)) continue;
+      const animation = card.animate([
+        {clipPath: 'inset(0 0 100% 0 round 10px)', opacity: 0, transform: 'translateY(4px)'},
+        {clipPath: 'inset(0 0 0 0 round 10px)', opacity: 1, transform: 'translateY(0)'}
+      ], {duration: 135, delay: position * 135, fill: 'backwards', easing: 'cubic-bezier(.2,.65,.3,1)'});
+      position++;
+      running.add(animation);
+      animation.onfinish = animation.oncancel = () => running.delete(animation);
+    }
+    previousNews.set(host, visible);
+  }
   function play(host,force=false) {
     if(document.hidden || !host.getClientRects().length)return;
+    if (host.id === 'news-list' || host.id === 'history-list') { revealNews(host); return; }
     const [selector,start]=styles[host.id];
     const cards=[...host.querySelectorAll(selector)].slice(0,10);
     const signature=cards.map(card=>card.dataset.articleId || card.querySelector('h3,h4,.asset-name')?.textContent || card.textContent).join('|');
