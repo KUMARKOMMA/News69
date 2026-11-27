@@ -101,6 +101,7 @@ async function sourceTest(data) {
   await validatePublicUrl(data.url);
   const source = { id: "feed-check", name: String(data.name || "Feed check"), url: data.url, region: data.region || "Macro", publisher_domain: String(data.publisher_domain || ""), via_google: data.via_google === true };
   const items = itemsFromXml(await fetchFeed(data.url), source);
+  if (!items.length) throw new Error("This feed has no usable recent RSS or Atom entries");
   return { ok: true, count: items.length, sample: items[0].headline, note: "Usable recent RSS/Atom entries found. Check the publisher’s reuse terms before enabling." };
 }
 function errStatus(error) { return Number.isInteger(error?.status) ? error.status : 400; }
