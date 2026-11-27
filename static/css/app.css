@@ -336,3 +336,17 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
   .footer-dim{font-size:8px}
   .footer a{padding:1px 0}
 }
+
+
+/* Keep the lower news notes and legal footer compact on mobile. */
+@media(max-width:600px){
+  #news-footer{font-size:9px;line-height:1.4;margin:5px 0 0}
+  .source-panel{font-size:9px;padding:0;margin:2px 0}
+  .source-panel summary{font-size:10px;padding:4px 0}
+  .source-panel ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px;margin:4px 0;padding-left:14px}
+  .source-panel li{font-size:8px;line-height:1.35;padding:3px 0}
+  .site-footer{gap:6px;margin-top:10px;padding-top:8px;padding-bottom:12px}
+  .footer-disclaimer{font-size:9px;line-height:1.45}
+  .legal-links{gap:10px}
+  .legal-links a{font-size:9px}
+}
