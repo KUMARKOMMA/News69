@@ -43,3 +43,6 @@ export async function triggerBackground(_request, jobs) {
 export async function takeNextBackgroundJob() {
   return mutateJSON(queueKey, [], pending => pending.shift() || null);
 }
+
+// Netlify's token endpoint is not used by the Worker preview.
+export async function consumeBackgroundToken() { return null; }
