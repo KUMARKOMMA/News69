@@ -20,7 +20,9 @@
     const signature=cards.map(card=>card.dataset.articleId || card.querySelector('h3,h4,.asset-name')?.textContent || card.textContent).join('|');
     const changed=signatures.get(host)!==signature;
     signatures.set(host,signature);
-    if(preference.matches || (!changed&&!force))return;
+    if (preference.matches || (!changed && !force)) return;
+    // The themed panel supplies a single transition when switching sections.
+    if (force && document.body.classList.contains('tab-themes')) return;
     cards.forEach((card,index)=>{
       if(typeof card.animate!=='function')return;
       owned.get(card)?.cancel();

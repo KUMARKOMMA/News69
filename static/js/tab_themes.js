@@ -5,16 +5,20 @@
   let enabled = true;
   try { enabled = JSON.parse(body.dataset.site || '{}').tab_themes_enabled !== false; } catch { /* Server-rendered class remains the fallback. */ }
   const tabs = Array.from(document.querySelectorAll('.dashboard-tabs [role="tab"]'));
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let previousTab = null;
   function apply(animate = false) {
     body.classList.toggle('tab-themes', enabled);
     const tab = tabs.find(node => node.getAttribute('aria-selected') === 'true');
-    if (!tab) return;
+    if (!tab || tab === previousTab) return;
     body.dataset.tabTheme = tab.id.replace(/^tab-/, '');
+    const from = previousTab;
+    previousTab = tab;
+    if (!from) return;
+    document.getElementById(from.getAttribute('aria-controls'))?.classList.remove('tab-theme-enter');
     const panel = document.getElementById(tab.getAttribute('aria-controls'));
-    if (!panel) return;
-    panel.classList.remove('tab-theme-enter');
-    if (enabled && animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      void panel.offsetWidth;
+    if (panel && animate && enabled && !reducedMotion.matches) {
+      panel.dataset.entryDirection = tabs.indexOf(tab) > tabs.indexOf(from) ? 'forward' : 'back';
       panel.classList.add('tab-theme-enter');
     }
   }
@@ -28,6 +32,6 @@
     if (!enabled) document.querySelectorAll('.tab-theme-enter').forEach(panel => panel.classList.remove('tab-theme-enter'));
     apply();
   });
-  apply(true);
+  apply();
 })();
 
