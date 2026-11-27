@@ -42,6 +42,7 @@ export default {
     const minute = new Date(controller.scheduledTime).getUTCMinutes();
 
     if (minute % 5 === 0) await triggerBackground(request, ["news"]);
+    if (minute % 5 === 2) await triggerBackground(request, ["quotes"]);
 
     const deliveryResult = await delivery(request);
     if (!deliveryResult.ok) throw new Error("Delivery scheduling failed");
