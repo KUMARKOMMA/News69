@@ -1,7 +1,6 @@
-import { refreshNews } from "./lib/news.mjs";
-import { writeJSON } from "./lib/store.mjs";
+import { refreshNews } from "../news.mjs";
+import { writeJSON } from "../store.mjs";
 
-export const config = { schedule: "*/5 * * * *" };
 
 export default async () => {
   const started = new Date().toISOString();
