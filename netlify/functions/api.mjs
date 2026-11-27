@@ -11,8 +11,19 @@ import { buildDailySummary, summaryDay } from "./lib/summary.mjs";
 const site = async () => ({ ...DEFAULT_SETTINGS, ...(await readJSON("admin:state", null))?.settings });
 const responseError = (message, status = 400) => jsonResponse({ error: { message } }, status);
 const TAB_KEYS=["news","markets","assets","horizon","weekly","telegram"];
-async function publicTabAccess(){
- const settings=await site(),access=settings.tab_access||{};
+async function publicTabAccess(context){
+ let settings;
+ if (context?.publicSettingsUrl) {
+   const response = await fetch(context.publicSettingsUrl, { redirect: "error" });
+   if (!response.ok) throw new Error("Production settings unavailable");
+   settings = (await response.json()).settings;
+   if (!settings || typeof settings.tab_access?.global !== "boolean" || !settings.tab_access.tabs) {
+     throw new Error("Production tab controls unavailable");
+   }
+ } else {
+   settings = await site();
+ }
+ const access=settings.tab_access||{};
  return {global:access.global===true,tabs:Object.fromEntries(TAB_KEYS.map(key=>[key,access.tabs?.[key]!==false]))};
 }
 function accessForPath(path,url){
@@ -56,7 +67,7 @@ export default async (request, context) => {
     if(method==="GET"){
       const required=accessForPath(path,url);
       if(required.length){
-        access=await publicTabAccess();
+        access=await publicTabAccess(context);
         const allowed=!access.global&&required.some(key=>access.tabs[key]);
         if(!allowed)return responseError("This News69 tab is temporarily locked by the owner.",423);
       }
