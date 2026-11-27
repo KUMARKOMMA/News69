@@ -54,6 +54,12 @@
   force = true
 
 [[redirects]]
+  from = "/api/quotes"
+  to = "https://news69-worker-preview.kommasvjc.workers.dev/api/quotes"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/api/:splat"
   status = 200
