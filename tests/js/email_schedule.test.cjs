@@ -10,11 +10,14 @@ vm.createContext(context);vm.runInContext(fs.readFileSync(path.join(__dirname,'.
 (async()=>{
  await context.loadEmailDigest();
  assert.equal(get('email-morning-enabled').checked,false);assert.equal(get('email-evening-enabled').checked,true);
+ assert.equal(get('email-delivery-delay').value,20);
+ get('email-delivery-delay').valueAsNumber=35;
  assert.equal(get('email-morning-start').value,'20:00');assert.equal(get('email-owner-test').disabled,true);
  get('email-morning-enabled').checked=true;get('email-evening-enabled').checked=false;
  await get('email-settings-form').events.submit({preventDefault(){}});
  const sent=JSON.parse(calls.find(c=>c.p==='email/settings').o.body);
  assert.equal(sent.slots[0].enabled,true);assert.equal(sent.slots[1].enabled,false);assert.equal(sent.slots[0].start_time,'20:00');
+ assert.equal(sent.delivery_delay_minutes,35);
  assert.equal(sent.revision,4);assert.equal(sent.timezone,'Asia/Kolkata');
  get('email-preview-kind').value='digest';get('email-preview-slot').value='morning';get('email-preview-load').events.click();
  assert.ok(get('email-preview-frame').src.endsWith('kind=digest&slot=morning'));

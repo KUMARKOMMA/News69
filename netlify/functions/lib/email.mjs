@@ -3,7 +3,10 @@ import {mutateJSON,lease} from './atomic.mjs';
 import {readJSON,writeJSON,removeKey,jsonResponse} from './store.mjs';
 const KEY='email:state';
 const DAY=86400000;
-export const DEFAULT_EMAIL={enabled:false,send_time:'20:00',timezone:'Asia/Kolkata',revision:0,slots:[{id:'morning',enabled:false,send_time:'08:00',start_time:'00:00',end_time:'08:00'},{id:'evening',enabled:false,send_time:'20:00',start_time:'00:00',end_time:'20:00'}]};
+const MINUTE=60000;
+const DELIVERY_WINDOW=3*3600000;
+const DEFAULT_DELIVERY_DELAY=20;
+export const DEFAULT_EMAIL={enabled:false,delivery_delay_minutes:DEFAULT_DELIVERY_DELAY,send_time:'20:00',timezone:'Asia/Kolkata',revision:0,slots:[{id:'morning',enabled:false,send_time:'08:00',start_time:'00:00',end_time:'08:00'},{id:'evening',enabled:false,send_time:'20:00',start_time:'00:00',end_time:'20:00'}]};
 export const emptyEmail=()=>({settings:structuredClone(DEFAULT_EMAIL),subscribers:[],tokens:{},jobs:[],editions:{},attempts:[],quota:[]});
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const iso=()=>new Date().toISOString();
@@ -51,23 +54,45 @@ export async function verifyEmailProvider(ownerTest=false){
   const owner=active.includes(process.env.EMAIL_OWNER_EMAIL.toLowerCase());if(ownerTest&&!owner)throw error('The owner test address must be verified as a Brevo sender',409);
   const result={remaining:Math.min(300,free.credits),owner_verified:owner,checked_at:Date.now()};await writeJSON('email:provider-check',result);return result;
 }
-export async function emailStatus(){const s=await readJSON(KEY,emptyEmail()),check=await readJSON('email:provider-check',null);const recent=check&&Date.now()-check.checked_at<60000;const used=s.quota.filter(x=>x.at>Date.now()-DAY).length;const counts={};for(const sub of s.subscribers)counts[sub.status]=(counts[sub.status]||0)+1;return {settings:s.settings,subscribers:s.subscribers.length,confirmed:counts.confirmed||0,counts,deliveries:s.jobs.slice(-50).reverse().map(j=>({id:j.id,kind:j.kind,status:j.status,attempts:j.attempts,created_at:j.created_at,updated_at:j.updated_at,error:j.error,slot_id:j.slot_id})),allowance:{limit:300,reserved_24h:used,remaining_local:Math.max(0,300-used)},setup:{live_enabled:emailUnlocked(),missing:emailMissing(),provider_verified:Boolean(recent),owner_verified:Boolean(recent&&check.owner_verified),remaining:recent?Math.max(0,Math.min(check.remaining,300-used)):null},worker:await readJSON('email:worker-status',{status:'idle'})};}
+export async function emailStatus(){const s=await readJSON(KEY,emptyEmail()),check=await readJSON('email:provider-check',null);const recent=check&&Date.now()-check.checked_at<60000;const used=s.quota.filter(x=>x.at>Date.now()-DAY).length;const counts={};for(const sub of s.subscribers)counts[sub.status]=(counts[sub.status]||0)+1;return {settings:{...s.settings,delivery_delay_minutes:s.settings.delivery_delay_minutes ?? DEFAULT_DELIVERY_DELAY},subscribers:s.subscribers.length,confirmed:counts.confirmed||0,counts,deliveries:s.jobs.slice(-50).reverse().map(j=>({id:j.id,kind:j.kind,status:j.status,attempts:j.attempts,created_at:j.created_at,updated_at:j.updated_at,error:j.error,slot_id:j.slot_id})),allowance:{limit:300,reserved_24h:used,remaining_local:Math.max(0,300-used)},setup:{live_enabled:emailUnlocked(),missing:emailMissing(),provider_verified:Boolean(recent),owner_verified:Boolean(recent&&check.owner_verified),remaining:recent?Math.max(0,Math.min(check.remaining,300-used)):null},worker:await readJSON('email:worker-status',{status:'idle'})};}
 export function validateEmailSettings(data,old){
   if(!Number.isInteger(data.revision)||data.revision!==old.revision)throw error('Email settings changed. Reload before saving.',409);
   if(typeof data.enabled!=='boolean'||typeof data.timezone!=='string'||data.timezone.length>64)throw error('Invalid sending settings');
   try{new Intl.DateTimeFormat('en',{timeZone:data.timezone}).format();}catch{throw error('Invalid timezone');}
   const slots=data.slots;if(!Array.isArray(slots)||slots.length!==2||new Set(slots.map(s=>s.id)).size!==2||slots.some(s=>!['morning','evening'].includes(s.id)||typeof s.enabled!=='boolean'||['send_time','start_time','end_time'].some(k=>!/^([01]\d|2[0-3]):[0-5]\d$/.test(s[k]||'')))||slots[0].send_time===slots[1].send_time)throw error('Choose two valid, different digest schedules');
-  return {enabled:data.enabled,timezone:data.timezone,slots:slots.map(s=>({id:s.id,enabled:s.enabled,send_time:s.send_time,start_time:s.start_time,end_time:s.end_time})),send_time:slots.find(s=>s.id==='evening').send_time,revision:old.revision+1};
+  const delay=data.delivery_delay_minutes ?? old.delivery_delay_minutes ?? DEFAULT_DELIVERY_DELAY;
+  if(!Number.isInteger(delay)||delay<0||delay>120)throw error('Choose a delivery delay from 0 to 120 minutes');
+  return {enabled:data.enabled,delivery_delay_minutes:delay,timezone:data.timezone,slots:slots.map(s=>({id:s.id,enabled:s.enabled,send_time:s.send_time,start_time:s.start_time,end_time:s.end_time})),send_time:slots.find(s=>s.id==='evening').send_time,revision:old.revision+1};
 }
 function localParts(time,zone){return Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(time)).filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));}
 function zoned(time,zone){let value=time;for(let i=0;i<4;i++){const p=localParts(value,zone);const observed=Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute);const delta=time-observed;if(!delta)break;value+=delta;}return value;}
-export function digestWindow(slot,zone,now=Date.now()){
- const p=localParts(now,zone),day=Date.UTC(+p.year,+p.month-1,+p.day),minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
+export function digestWindow(slot,zone,now=Date.now(),dayOffset=0){
+ const p=localParts(now,zone),day=Date.UTC(+p.year,+p.month-1,+p.day)+dayOffset*DAY,minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
  const dueWall=day+minutes(slot.send_time)*60000;let endWall=day+minutes(slot.end_time)*60000;if(endWall>dueWall)endWall-=DAY;let startWall=Math.floor(endWall/DAY)*DAY+minutes(slot.start_time)*60000;if(startWall>=endWall)startWall-=DAY;
  return {day:new Date(day).toISOString().slice(0,10),due:zoned(dueWall,zone),start:zoned(startWall,zone),end:zoned(endWall,zone)};
 }
-async function edition(slotId,settings,now=Date.now()){
- const slot=settings.slots.find(s=>s.id===slotId);if(!slot)throw error('Invalid digest slot');const w=digestWindow(slot,settings.timezone,now);
+function dueDigests(state,now=Date.now()){
+ const {settings,editions}=state;
+ if(!settings.enabled)return [];
+ const delay=(settings.delivery_delay_minutes ?? DEFAULT_DELIVERY_DELAY)*MINUTE;
+ return settings.slots.filter(slot=>slot.enabled).flatMap(slot=>[-1,0].flatMap(dayOffset=>{
+  const window=digestWindow(slot,settings.timezone,now,dayOffset);
+  const readyAt=window.due+delay;
+  const id=window.day+':'+slot.id;
+  return !editions[id]&&now>=readyAt&&now<readyAt+DELIVERY_WINDOW
+   ? [{slot,window,id,expiresAt:readyAt+DELIVERY_WINDOW}] : [];
+ }));
+}
+function hasReadyEmail(state,now=Date.now()){
+ return state.jobs.some(job=>job.status==='pending'&&
+  (Date.parse(job.expires_at)<=now||!job.available_at||Date.parse(job.available_at)<=now)||
+  job.status==='sending'&&Date.parse(job.updated_at)<now-600000)||dueDigests(state,now).length>0;
+}
+export async function emailWorkDue(){
+ return emailUnlocked()&&hasReadyEmail(await readJSON(KEY,emptyEmail()));
+}
+async function edition(slotId,settings,now=Date.now(),window){
+ const slot=settings.slots.find(s=>s.id===slotId);if(!slot)throw error('Invalid digest slot');const w=window ?? digestWindow(slot,settings.timezone,now);
  const groups=await Promise.all(Array.from({length:8},(_,i)=>readJSON('history:'+new Date(now-i*DAY).toISOString().slice(0,10),[])));const current=await readJSON('news:current',{items:[]});const seen=new Set();
  const items=[...groups.flat(),...current.items].filter(item=>{const t=Date.parse(item.published_at||'');if(!Number.isFinite(t)||t<w.start||t>=w.end)return false;let u;try{u=new URL(item.url);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return false;}catch{return false;}const key=u.href.replace(/#.*$/,'');if(seen.has(key))return false;seen.add(key);return true;}).sort((a,b)=>String(b.published_at).localeCompare(a.published_at)).slice(0,5000);
  const site=await readJSON('admin:state',{});return {...w,items,name:site.settings?.name||'News 69',notice:site.settings?.notice||'Not investment advice.',slot_id:slotId,timezone:settings.timezone,window_start:new Date(w.start).toISOString(),window_end:new Date(w.end).toISOString(),cutoff:new Date(w.end).toISOString()};
@@ -139,7 +164,7 @@ export async function emailPublic(request,path,context){
 }
 export async function emailAdmin(request,path,data={}){
  if(path==='email')return jsonResponse(await emailStatus());
- if(path==='email/settings'){await mutateJSON(KEY,emptyEmail(),s=>{s.settings=validateEmailSettings(data,s.settings);for(const j of s.jobs)if(j.kind==='digest'&&j.status==='pending')j.status='cancelled';});return jsonResponse(await emailStatus());}
+ if(path==='email/settings'){await mutateJSON(KEY,emptyEmail(),s=>{s.settings=validateEmailSettings(data,s.settings);for(const j of s.jobs)if(j.kind==='digest'&&j.status==='pending'&&(!s.settings.enabled||!s.settings.slots.some(slot=>slot.id===j.slot_id&&slot.enabled)))j.status='cancelled';});return jsonResponse(await emailStatus());}
  if(path==='email/check'){await verifyEmailProvider(true);return jsonResponse({ok:true,note:'Brevo free plan, sender and owner address verified.',state:await emailStatus()});}
  if(path==='email/webhook-setup'){await configureEmailWebhook();return jsonResponse({ok:true,note:'Authenticated delivery-status callback configured for this website. No email sent.'});}
  const url=new URL(request.url),slot=data.slot_id||url.searchParams.get('slot')||'evening';
@@ -159,17 +184,21 @@ export async function emailAdmin(request,path,data={}){
  throw error('Not found',404);
 }
 async function prepareDigests(){
- const s=await readJSON(KEY,emptyEmail());if(!s.settings.enabled)return;
- for(const slot of s.settings.slots.filter(x=>x.enabled)){
-  const doc=await edition(slot.id,s.settings);if(Date.now()<doc.due||Date.now()>doc.due+3*3600000||!doc.items.length)continue;
-  const id=doc.day+':'+slot.id;if(s.editions[id])continue;await writeJSON('email:edition:'+id,doc);
+ const s=await readJSON(KEY,emptyEmail());
+ const now=Date.now();
+ for(const {slot,window,id,expiresAt} of dueDigests(s,now)){
+  const doc=await edition(slot.id,s.settings,now,window);
+  if(!doc.items.length)continue;
+  await writeJSON('email:edition:'+id,doc);
   await mutateJSON(KEY,emptyEmail(),v=>{clean(v);if(v.editions[id]||v.settings.revision!==s.settings.revision||!v.settings.enabled)return;v.editions[id]=Date.now();
-   for(const sub of v.subscribers.filter(x=>x.status==='confirmed'))v.jobs.push({id:randomUUID(),kind:'digest',slot_id:slot.id,subscriber_id:sub.id,generation:sub.generation,recipient:sub.email,edition_id:id,status:'pending',attempts:0,created_at:iso(),updated_at:iso(),expires_at:new Date(doc.due+3*3600000).toISOString()});
+   for(const sub of v.subscribers.filter(x=>x.status==='confirmed'))v.jobs.push({id:randomUUID(),kind:'digest',slot_id:slot.id,subscriber_id:sub.id,generation:sub.generation,recipient:sub.email,edition_id:id,status:'pending',attempts:0,created_at:iso(),updated_at:iso(),expires_at:new Date(expiresAt).toISOString()});
   });
  }
 }
 export async function runEmail(){
- if(!emailUnlocked())return {status:'paused',processed:0};const release=await lease('email:worker',600);if(!release)return {status:'running'};
+ if(!emailUnlocked())return {status:'paused',processed:0};
+ if(!await emailWorkDue())return {status:'idle',processed:0};
+ const release=await lease('email:worker',600);if(!release)return {status:'running'};
  let processed=0;
  try{
   await removeKey('email:deliveries:'+new Date(Date.now()-181*DAY).toISOString().slice(0,10));await verifyEmailProvider();await prepareDigests();const end=Date.now()+240000;
