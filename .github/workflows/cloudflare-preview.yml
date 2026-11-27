@@ -1,0 +1,40 @@
+name: News69 Cloudflare preview
+on:
+  push:
+    branches: [preview/cloudflare-worker-migration]
+permissions:
+  contents: read
+concurrency:
+  group: news69-cloudflare-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python -m pip install Flask && python scripts/build_netlify.py
+      - name: Bundle preview
+        working-directory: cloudflare
+        run: npx --yes wrangler@4.92.0 deploy --assets ../public --dry-run
+      - name: Provision and publish preview
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          : "${CLOUDFLARE_API_TOKEN:?Add the Cloudflare API token to Actions secrets and rerun}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Add the Cloudflare account ID to Actions secrets and rerun}"
+          cf() { npx --yes wrangler@4.92.0 "$@"; }
+          cf r2 bucket info news69-state-preview || cf r2 bucket create news69-state-preview
+          for queue in news69-jobs-preview news69-jobs-failed-preview; do
+            cf queues info "$queue" || cf queues create "$queue"
+          done
+          cf deploy --assets ../public
