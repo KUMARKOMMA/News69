@@ -12,5 +12,8 @@
     "ipaddr.js": "^2.2.0",
     "pg": "^8.23.1",
     "robots-parser": "^3.0.1"
+  },
+  "devDependencies": {
+    "@netlify/database-dev": "^1.0.2"
   }
 }
