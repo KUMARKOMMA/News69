@@ -239,7 +239,16 @@ export default async (request) => {
         Object.assign(actual,{...clean,revision:Number(actual.revision)+1,audit:logChange(actual,session.actor,"Updated site settings")});return structuredClone(actual);
       });
       await writeJSON("news:current", { items: [], sources: [], updated_at: null, status: "loading", refreshing: true });
-      return jsonResponse(compose(value, session.csrf));
+      let scheduleSyncPending = false;
+      if (new URL(request.url).hostname === "news69.online" || process.env.CONTEXT === "production") {
+        try {
+          const sync = await fetch("https://news69-worker.kommasvjc.workers.dev/api/site", { signal: AbortSignal.timeout(8000) });
+          const revision = sync.headers.get("X-News69-Schedule-Revision");
+          await sync.body?.cancel();
+          scheduleSyncPending = !sync.ok || revision === null || Number(revision) < value.revision;
+        } catch { scheduleSyncPending = true; }
+      }
+      return jsonResponse({ ...compose(value, session.csrf), schedule_sync_pending: scheduleSyncPending });
     }
     if (method === "POST" && pathname === "source-test") {
       await requireCsrf(request);

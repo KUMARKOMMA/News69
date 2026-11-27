@@ -20,6 +20,8 @@ export function validateIntervals(value) {
   return result;
 }
 export async function intervals() {
+  const config = await readJSON("snapshot:interval-config", null);
+  if (config?.values) return config.values;
   const saved = await readJSON('snapshot:intervals', null);
   if (saved) return saved;
   const state = await readJSON('admin:state', {});
