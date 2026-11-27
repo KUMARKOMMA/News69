@@ -11,17 +11,29 @@ import { buildDailySummary, summaryDay } from "./lib/summary.mjs";
 const site = async () => ({ ...DEFAULT_SETTINGS, ...(await readJSON("admin:state", null))?.settings });
 const responseError = (message, status = 400) => jsonResponse({ error: { message } }, status);
 const TAB_KEYS=["news","markets","assets","horizon","weekly","telegram"];
-async function publicTabAccess(){
- const settings=await site(),access=settings.tab_access||{};
+async function publicTabAccess(context){
+ let settings;
+ if (context?.publicSettingsUrl) {
+   const response = await fetch(context.publicSettingsUrl, { redirect: "follow" });
+   if (!response.ok) throw new Error("Production settings unavailable");
+   settings = (await response.json()).settings;
+   if (!settings || typeof settings.tab_access?.global !== "boolean" || !settings.tab_access.tabs) {
+     throw new Error("Production tab controls unavailable");
+   }
+ } else {
+   settings = await site();
+ }
+ const access=settings.tab_access||{};
  return {global:access.global===true,tabs:Object.fromEntries(TAB_KEYS.map(key=>[key,access.tabs?.[key]!==false]))};
 }
 function accessForPath(path,url){
- if(path==="news"||path==="news/version"||path==="news/history"||path==="summary"||/^news\/[^/]+\/summary$/.test(path))return ["news"];
+ if(path==="news"||path==="news/snapshot"||path==="news/version"||path==="news/history"||path==="summary"||/^news\/[^/]+\/summary$/.test(path))return ["news"];
  if(path==="quotes") {
   const tab=url.searchParams.get("tab");
   return tab==="markets"?["markets"]:tab==="assets"?["assets"]:["markets","assets"];
  }
- if(path==="events"||path==="market-data/version")return ["horizon","markets","assets"];
+ if(path==="events")return ["horizon"];
+ if(path==="market-data/version")return ["horizon","markets","assets"];
  if(path==="weekly")return ["weekly"];
  if(path==="telegram"||path==="telegram/version")return ["telegram"];
  return [];
@@ -51,13 +63,18 @@ export default async (request, context) => {
   const path = url.pathname.replace(/^\/\.netlify\/functions\/api\/?/, "").replace(/^\/api\/?/, "");
   const method = request.method.toUpperCase();
   try {
+    let access;
     if(method==="GET"){
       const required=accessForPath(path,url);
       if(required.length){
-        const access=await publicTabAccess();
+        access=await publicTabAccess(context);
         const allowed=!access.global&&required.some(key=>access.tabs[key]);
         if(!allowed)return responseError("This News69 tab is temporarily locked by the owner.",423);
       }
+    }
+    if (method === "GET" && path === "news/snapshot") {
+      const data = await readJSON("news:current", null);
+      return jsonResponse(data || { error: { message: "News snapshot unavailable" } }, data ? 200 : 503);
     }
     if (method === "GET" && path === "news") {
       const regions = new Set(["All", "US", "Europe", "Asia", "India", "Macro"]);
@@ -72,7 +89,7 @@ export default async (request, context) => {
       if (!Number.isInteger(limit) || limit < 1 || limit > 10000) return responseError("limit must be an integer from 1 to 10000");
       const current = await readJSON("news:current", null);
       const needsRefresh = url.searchParams.get("refresh") === "1" || !current || Date.now() - Date.parse(current.updated_at || 0) > 300_000;
-      const queued = needsRefresh ? await triggerBackground(request, ["news"]) : false;
+      const queued = needsRefresh && !context?.scheduledSnapshotsOnly ? await triggerBackground(request, ["news"]) : false;
       const data = await getNews({ region, sector, query, source, limit, noRefresh: true });
       if (!current && queued) { data.status = "pending"; data.note = "Loading headlines from the configured RSS sources…"; }
       data.refreshing = needsRefresh && queued;
@@ -96,22 +113,35 @@ export default async (request, context) => {
       return jsonResponse({ sources: (saved?.sources || (await import("./lib/feeds.mjs")).DEFAULT_SOURCES).map(({id,name,region,enabled,tab})=>({id,name,region,enabled,tab})), settings: await site(), policies: saved?.policies || {}, ai_available: process.env.ARTICLE_AI_ENABLED === "true" && Boolean(process.env.GEMINI_API_KEY) });
     }
     if (method === "GET" && path === "quotes") {
-      const saved = await readJSON("market:quotes", null);
+      const requestedTab = url.searchParams.get("tab");
+      const current = context?.scheduledSnapshotsOnly
+        ? ["markets", "assets"].includes(requestedTab)
+          ? await readJSON("market:quotes:" + requestedTab, null)
+          : await (async () => {
+              const values = await Promise.all(["markets", "assets"].map(tab => readJSON("market:quotes:" + tab, null)));
+              return { quotes: values.flatMap(value => value?.quotes || []), status: values.every(value => value?.status === "ok") ? "ok" : "degraded", updated_at: values.map(value => value?.updated_at).filter(Boolean).sort()[0] || null };
+            })()
+        : await readJSON("market:quotes", null);
+      const requested = url.searchParams.get("tab");
+      const saved = current && { ...current, quotes: (current.quotes || []).filter(quote => {
+        const tab = quote.kind === "asset" ? "assets" : "markets";
+        return access.tabs[tab] && (!["markets", "assets"].includes(requested) || requested === tab);
+      }) };
       const fresh = saved && Date.now() - Date.parse(saved.updated_at || 0) < Number((await site()).quotes_seconds || 60) * 1000;
-      if (fresh) return snapshot(request,cached(saved));
-      const queued = await triggerBackground(request, ["quotes"]);
+      if (fresh || context?.scheduledSnapshotsOnly && saved) return snapshot(request,cached(saved));
+      const queued = context?.scheduledSnapshotsOnly ? false : await triggerBackground(request, ["quotes"]);
       return snapshot(request,cached(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, quotes: [], updated_at: null }));
     }
     if (method === "GET" && path === "events") {
       const saved = await readJSON("market:events", null);
       const forceRefresh = url.searchParams.get("refresh") === "1";
       const fresh = saved && !forceRefresh && Date.now() - Date.parse(saved.updated_at || 0) < 3_600_000;
-      if (fresh) {
+      if (fresh || context?.scheduledSnapshotsOnly && saved) {
         const id = createHash("sha256").update(JSON.stringify(["events"])).digest("hex");
         const active = await readJSON("jobs:background-active:" + id, null);
         return snapshot(request,cached({...saved, refreshing: Boolean(active?.expires_at > Date.now())}));
       }
-      const queued = await triggerBackground(request, ["events"]);
+      const queued = context?.scheduledSnapshotsOnly ? false : await triggerBackground(request, ["events"]);
       return snapshot(request,cached(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, events: [], sources: [], updated_at: null }));
     }
     if (method === "GET" && path === "weekly") {
@@ -122,8 +152,8 @@ export default async (request, context) => {
       const saved = await readJSON(`weekly:${start}`, null);
       const forceRefresh = url.searchParams.get("refresh") === "1";
       const fresh = saved && !forceRefresh && Date.now() - Date.parse(saved.updated_at || 0) < 3_600_000;
-      if (fresh) return snapshot(request,cached(saved));
-      const queued = await triggerBackground(request, ["weekly"]);
+      if (fresh || context?.scheduledSnapshotsOnly && saved) return snapshot(request,cached(saved));
+      const queued = context?.scheduledSnapshotsOnly ? false : await triggerBackground(request, ["weekly"]);
       return jsonResponse(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, period_start: start, period_end: null, markets: [], items: [], sources: [] });
     }
     if (method === "GET" && path === "summary") {
@@ -132,7 +162,7 @@ export default async (request, context) => {
       if (cached) return jsonResponse(cached);
       const settings = await site();
       if (process.env.GEMINI_ENABLED !== "true" || !process.env.GEMINI_API_KEY || settings.ai_summary === false) return jsonResponse({ status: "disabled", text: null });
-      const queued = await triggerBackground(request, ["summary"]);
+      const queued = context?.scheduledSnapshotsOnly ? false : await triggerBackground(request, ["summary"]);
       return jsonResponse(queued ? { status: "pending", note: "Preparing the daily headline digest…" } : { status: "unavailable", text: null, note: "Daily summary unavailable" }, queued ? 202 : 200, { "Retry-After": "2" });
     }
     const articleMatch = path.match(/^news\/([0-9a-f]{20})\/summary$/);
@@ -142,17 +172,17 @@ export default async (request, context) => {
       if (!item) return responseError("Article not found; refresh the headlines", 404);
       const cached = await readJSON(`article-summary:${item.id}`, null);
       if (cached && Date.now() - Date.parse(cached.generated_at || 0) < 86_400_000) return jsonResponse(cached.result);
-      const queued = await triggerBackground(request, [{ type: "article", id: item.id }]);
+      const queued = context?.scheduledSnapshotsOnly ? false : await triggerBackground(request, [{ type: "article", id: item.id }]);
       return jsonResponse(queued ? { status: "pending" } : { status: "unavailable", note: "Summary unavailable. Read the original article for details." }, queued ? 202 : 200, { "Retry-After": "2" });
     }
-    if (method === "GET" && path === "telegram/version") {const data=await publicTelegram();return jsonResponse({version:createHash("sha256").update(JSON.stringify(data)).digest("hex"),updated_at:data.updated_at,status:data.status,note:data.note},data.status==="unavailable"?503:200);}
+    if (method === "GET" && path === "telegram/version") {const data=await (context?.scheduledSnapshotsOnly ? readJSON("telegram:public-snapshot", { status: "pending", items: [], updated_at: null, note: "Waiting for the first scheduled Telegram update." }) : publicTelegram());return jsonResponse({version:createHash("sha256").update(JSON.stringify(data)).digest("hex"),updated_at:data.updated_at,status:data.status,note:data.note},data.status==="unavailable"?503:200);}
     if (method === "GET" && path === "market-data/version") {
-      const settings=await site(),quotes=await readJSON("market:quotes",null),events=await readJSON("market:events",null);
+      const settings=await site(),quotes=context?.scheduledSnapshotsOnly ? await readJSON("market:quotes:markets",null) : await readJSON("market:quotes",null),events=await readJSON("market:events",null);
       const scope=(value,seconds)=>({version:value?.updated_at||null,schedule:{interval_seconds:seconds,next_scheduled_at:new Date((Math.floor(Date.now()/(seconds*1000))+1)*seconds*1000).toISOString()}});
       return jsonResponse({server_time:new Date().toISOString(),tab_themes_enabled:settings.tab_themes_enabled!==false,quotes:scope(quotes,Number(settings.quotes_seconds)||60),events:scope(events,21600)});
     }
     if (method === "GET" && path === "telegram") {
-      const all=await publicTelegram(),version=createHash("sha256").update(JSON.stringify(all)).digest("hex");
+      const all=await (context?.scheduledSnapshotsOnly ? readJSON("telegram:public-snapshot", { status: "pending", items: [], updated_at: null, note: "Waiting for the first scheduled Telegram update." }) : publicTelegram()),version=createHash("sha256").update(JSON.stringify(all)).digest("hex");
       if(all.status==="unavailable")return snapshot(request,{...all,version},503);
       if(!url.searchParams.has("page"))return snapshot(request,{...all,version});
       const requested=Number(url.searchParams.get("page"));if(!Number.isInteger(requested)||requested<1)return responseError("Invalid page",400);
@@ -193,6 +223,7 @@ export default async (request, context) => {
       const queued=await triggerBackground(request,["deliveries"]);return jsonResponse({accepted:queued,status:queued?"queued":"unavailable"},queued?202:503);
     }
     if (method === "POST" && path === "tasks/refresh-news") {
+      if (context?.scheduledSnapshotsOnly) return jsonResponse({ accepted: false, status: "scheduled" });
       const secret = process.env.NEWS_REFRESH_SECRET || "";
       if (!secret) return responseError("Refresh authentication is not configured", 503);
       if (request.headers.get("authorization") !== `Bearer ${secret}`) return responseError("Unauthorized", 401);
@@ -206,10 +237,10 @@ export default async (request, context) => {
       return jsonResponse({ status: state?.status || "unavailable", updated_at: state?.updated_at || null, last_attempt_at: state?.last_attempt_at || null });
     }
     if (method === "GET" && path === "health") {
-      const [news, quotes, events] = await Promise.all([readJSON("news:current", null), readJSON("market:quotes", null), readJSON("market:events", null)]);
-      const providers = { news: { status: news?.status || "unavailable", updated_at: news?.updated_at || null }, quotes: { status: quotes?.status || "unavailable", updated_at: quotes?.updated_at || null }, events: { status: events?.status || "unavailable", updated_at: events?.updated_at || null }, weekly: { status: "on-demand" } };
+      const [news, quotes, events] = await Promise.all([readJSON("news:current", null), readJSON(context?.scheduledSnapshotsOnly ? "market:quotes:markets" : "market:quotes", null), readJSON("market:events", null)]);
+      const providers = { news: { status: news?.status || "unavailable", updated_at: news?.updated_at || null }, quotes: { status: quotes?.status || "unavailable", updated_at: quotes?.updated_at || null }, events: { status: events?.status || "unavailable", updated_at: events?.updated_at || null }, weekly: { status: context?.scheduledSnapshotsOnly ? "scheduled" : "on-demand" } };
       const unhealthy = Object.values(providers).some((value) => ["degraded", "unavailable"].includes(value.status));
-      return jsonResponse({ status: unhealthy ? "degraded" : "ok", phase: 8, timestamp: new Date().toISOString(), display_timezone: "Asia/Kolkata", providers, background: { platform: "Netlify Scheduled Functions", schedule: "*/5 * * * *" }, cache: { backend: "Netlify Blobs", scope: "shared durable store" } });
+      return jsonResponse({ status: unhealthy ? "degraded" : "ok", phase: 8, timestamp: new Date().toISOString(), display_timezone: "Asia/Kolkata", providers, background: { platform: context?.scheduler || "Netlify Scheduled Functions", schedule: "*/5 * * * *" }, cache: { backend: context?.storage || "Netlify Blobs", scope: "shared durable store" } });
     }
     return responseError("Not found", 404);
   } catch (error) {
@@ -218,4 +249,5 @@ export default async (request, context) => {
     return jsonResponse({ error: { message: status === 400 ? error.message : "The request could not be completed. Please retry." } }, status);
   }
 };
+
 

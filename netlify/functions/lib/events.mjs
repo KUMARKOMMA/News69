@@ -193,7 +193,8 @@ export async function getEvents(force = false) {
   const sources = groups.map((group) => group.source);
   const good = sources.filter((item) => item.status === "ok").length;
   const result = { events, sources, updated_at: good ? nowIso() : previous?.updated_at || null, status: good === sources.length ? "ok" : events.length ? "degraded" : "unavailable" };
-  await writeJSON("market:events", result);
+  if (good || !previous) await writeJSON("market:events", result);
   return result;
 }
+
 

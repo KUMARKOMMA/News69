@@ -1,0 +1,57 @@
+import { DEFAULT_SOURCES } from "./feeds.mjs";
+
+// Only operator-approved HTTPS hosts are reachable through this transport.
+// Recheck every redirect, including redirects returned by an approved publisher.
+const trusted = new Set([
+  ...DEFAULT_SOURCES.flatMap(source => [source.url, source.fallback_url].filter(Boolean).map(url => new URL(url).hostname)),
+  ...DEFAULT_SOURCES.map(source => source.publisher_domain).filter(Boolean),
+  "www.ecb.europa.eu", "www.boj.or.jp", "www.rbi.org.in", "query1.finance.yahoo.com",
+  "finance.yahoo.com", "www.nseindia.in", "www.nseindia.com", "api.nasdaq.com", "www.nasdaq.com",
+  ...(process.env.NEWS69_FEED_HOSTS || "").split(",").map(host => host.trim().toLowerCase()).filter(Boolean)
+]);
+function checked(url, allowedHosts) {
+  const target = new URL(url);
+  const host = target.hostname;
+  if (target.protocol !== "https:" || target.username || target.password || target.port || target.hash ||
+      !trusted.has(host) || (allowedHosts && !allowedHosts.some(domain => host === domain || host.endsWith("." + domain)))) {
+    throw new Error("Feed host is outside the configured HTTPS publishers");
+  }
+  return target;
+}
+export async function validatePublicUrl(url) { checked(url); return true; }
+
+export async function fetchPublicResponse(url, allowedHosts, timeoutMs = 7000, headers = {}) {
+  const signal = AbortSignal.timeout(timeoutMs);
+  for (let hop = 0; hop <= 3; hop++) {
+    const target = checked(url, allowedHosts);
+    const response = await fetch(target, { redirect: "manual", signal, headers: { "User-Agent": "News69FeedReader/2.0", ...headers } });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("Location");
+      await response.body?.cancel();
+      if (!location || hop === 3) throw new Error("Too many or invalid feed redirects");
+      url = new URL(location, target).href;
+      continue;
+    }
+    const result = { status: response.status, headers: Object.fromEntries(response.headers), url: target.href, body: "" };
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      if (response.status === 404) return result;
+      throw new Error("Publisher returned HTTP " + response.status);
+    }
+    const decoder = new TextDecoder();
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > 3 * 1024 * 1024) throw new Error("Feed exceeds 3 MB");
+      result.body += decoder.decode(chunk, { stream: true });
+    }
+    result.body += decoder.decode();
+    return result;
+  }
+}
+export async function fetchPublicPage(url, hosts, timeout, headers) {
+  const response = await fetchPublicResponse(url, hosts, timeout, headers);
+  if (response.status !== 200) throw new Error("Publisher returned HTTP " + response.status);
+  return response.body;
+}
+export const fetchFeed = (url, timeout) => fetchPublicPage(url, null, timeout);

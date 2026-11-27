@@ -89,6 +89,15 @@ function validateState(data) {
     if (!Number.isInteger(Number(settings[key])) || Number(settings[key]) < low || Number(settings[key]) > high) throw new Error(`Invalid ${key} setting`);
     settings[key] = Number(settings[key]);
   }
+  if (data.settings.collection_intervals) {
+    const values = data.settings.collection_intervals;
+    settings.collection_intervals = {};
+    for (const name of ["news", "markets", "commodities", "events", "weekly", "telegram"]) {
+      const seconds = Number(values[name]);
+      if (!Number.isInteger(seconds) || seconds < 300 || seconds > 86400 || seconds % 60) throw new Error("Use 5–1440 whole minutes for " + name);
+      settings.collection_intervals[name] = seconds;
+    }
+  }
   if (!data.policies || typeof data.policies !== "object") throw new Error("Invalid policy text");
   for (const key of Object.keys(defaultPolicies)) if (typeof data.policies[key] !== "string" || data.policies[key].length > 40_000) throw new Error("Invalid policy text");
   const tabKeys=["news","markets","assets","horizon","weekly","telegram"];
@@ -359,4 +368,5 @@ export default async (request) => {
     return responseError(error.message || "Request failed", errStatus(error));
   }
 };
+
 

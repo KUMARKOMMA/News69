@@ -137,6 +137,15 @@ def main() -> None:
         query["build"] = hashlib.sha256(asset.read_bytes()).hexdigest()[:12]
         link = urlunsplit(("", "", parsed.path, urlencode(query), parsed.fragment))
         return match.group(1) + link + match.group(3)
+    if os.getenv("NEWS69_PREVIEW_MODE") == "true":
+        preview_header_path = PUBLIC / "_headers"
+        preview_header_path.write_text(preview_header_path.read_text().replace("X-Frame-Options: DENY", "X-Frame-Options: SAMEORIGIN").replace("public, max-age=31536000, immutable", "no-store"), encoding="utf-8")
+        with (PUBLIC / "_headers").open("a") as preview_headers:
+            preview_headers.write("\n/*\n  X-Robots-Tag: noindex, nofollow\n")
+        for preview_html in PUBLIC.rglob("*.html"):
+            content = preview_html.read_text(encoding="utf-8")
+            content = re.sub(r"(<body[^>]*>)", r'\1<div style="padding:10px 16px;background:#153a3b;color:#dcfffa;font:13px Arial,sans-serif;text-align:center">News69 preview · <a style="color:#8ff1dc" href="/static/preview/timers.html">Adjust collection timers</a></div>', content, count=1)
+            preview_html.write_text(content, encoding="utf-8")
     for html in PUBLIC.rglob("*.html"):
         html.write_text(re.sub(r'((?:src|href)=")(/static/[^" ]+)(")', fingerprint, html.read_text(encoding="utf-8")), encoding="utf-8")
 
@@ -144,4 +153,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
 

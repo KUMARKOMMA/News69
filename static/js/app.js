@@ -1016,6 +1016,7 @@ function marketScheduleCountdown(scope) {
 }
 
 function poll() {
+  if (window.news69ScheduledSnapshots) return;
   if (document.hidden || !navigator.onLine) return;
   checkNewsVersion();
   if (!$('panel-markets').hidden || !$('panel-assets').hidden || !$('panel-horizon').hidden) checkMarketDataVersion();
@@ -1533,3 +1534,74 @@ if (initialDashboardTab.getAttribute('aria-selected') !== 'true') {
 }
 refreshAll();
 
+
+
+(() => {
+  if (location.hostname === 'news69-timers-preview.kommasvjc.workers.dev') {
+    document.documentElement.classList.add('timer-preview');
+    const previewStyle = document.createElement('style');
+    previewStyle.textContent = '#refresh,#refresh-news,#refresh-history,#refresh-weekly,#refresh-telegram{display:none!important}';
+    document.head.append(previewStyle);
+  }
+  window.news69ScheduledSnapshots = true;
+  const scopes = { news: 'news', markets: 'markets', assets: 'commodities', horizon: 'events', weekly: 'weekly', telegram: 'telegram' };
+  const timers = {};
+  const loaded = {};
+  const inFlight = new Set();
+  let status = null, offset = 0, checking = false, unavailable = false;
+  const formatter = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+  const style = document.createElement('style');
+  style.textContent = '.shared-timer{grid-column:1/-1;align-self:start;min-height:0!important;height:auto!important;width:max-content;max-width:100%;box-sizing:border-box;display:flex;align-items:center;padding:5px 9px;margin:0 0 10px;border:1px solid var(--border,#344150);border-radius:999px;font-size:11px;line-height:1.25;font-variant-numeric:tabular-nums;background:var(--card,#14202b);color:var(--text,#e7eef5)}.shared-timer strong{font-size:11px;font-weight:600}#cron-news-countdown,#refresh-countdown{display:none!important}@media(max-width:600px){.shared-timer{padding:4px 8px;margin-bottom:8px;font-size:10px}.shared-timer strong{font-size:10px}}';
+  document.head.append(style);
+  for (const [panel, scope] of Object.entries(scopes)) {
+    const host = document.getElementById('panel-' + panel);
+    if (!host) continue;
+    const box = document.createElement('div'); box.className = 'shared-timer'; box.setAttribute('aria-label', 'Time until next update');
+    const countdown = document.createElement('strong');
+    box.append(countdown);
+    if (panel === 'news') {
+      const heading = host.querySelector('.news-heading');
+      const actions = heading?.querySelector('.news-actions');
+      if (heading) heading.insertBefore(box, actions || null);
+      else host.prepend(box);
+    } else host.prepend(box);
+    timers[panel] = { scope, countdown };
+  }
+  async function reload(panel, version) {
+    if (inFlight.has(panel)) return;
+    inFlight.add(panel);
+    try {
+      if (panel === 'news') await refreshNews(true);
+      else if (panel === 'markets' || panel === 'assets') await refreshQuotes();
+      else if (panel === 'horizon') await refreshEvents();
+      else if (panel === 'weekly') await refreshWeekly();
+      else if (panel === 'telegram') await refreshTelegram(true);
+      loaded[panel] = version;
+    } finally { inFlight.delete(panel); }
+  }
+  function draw() {
+    const now = Date.now() + offset;
+    for (const [panel, view] of Object.entries(timers)) {
+      const data = status?.datasets?.[view.scope];
+      if (!data) { view.countdown.textContent = unavailable ? 'Schedule temporarily unavailable' : 'Loading shared schedule…'; continue; }
+      const seconds = Math.max(0, Math.ceil((Date.parse(data.next_at) - now) / 1000));
+      const hours = Math.floor(seconds / 3600), mins = Math.floor(seconds % 3600 / 60), secs = seconds % 60;
+      const countdown = (hours ? String(hours).padStart(2,'0') + ':' : '') + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0');
+      view.countdown.textContent = unavailable ? 'Update timer unavailable' : ['queued', 'running'].includes(data.status) ? 'Updating…' : seconds ? 'Updates in ' + countdown : 'Updating soon…';
+      const active = !document.getElementById('panel-' + panel).hidden;
+      if (active && !document.hidden && data.last_success_at && loaded[panel] !== data.last_success_at) reload(panel, data.last_success_at).catch(() => {});
+    }
+  }
+  async function check() {
+    if (checking || document.hidden) return;
+    checking = true;
+    try {
+      const response = await fetch('/api/schedule', { cache: 'no-store' });
+      if (!response.ok) throw new Error('Schedule unavailable');
+      status = await response.json(); offset = Date.parse(status.server_time) - Date.now(); unavailable = false;
+    } catch { unavailable = true; }
+    finally { checking = false; draw(); }
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  setInterval(draw, 1000); setInterval(check, 60000); check();
+})();
