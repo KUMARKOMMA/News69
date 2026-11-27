@@ -138,6 +138,8 @@ def main() -> None:
         link = urlunsplit(("", "", parsed.path, urlencode(query), parsed.fragment))
         return match.group(1) + link + match.group(3)
     if os.getenv("NEWS69_PREVIEW_MODE") == "true":
+        preview_header_path = PUBLIC / "_headers"
+        preview_header_path.write_text(preview_header_path.read_text().replace("X-Frame-Options: DENY", "X-Frame-Options: SAMEORIGIN").replace("public, max-age=31536000, immutable", "no-store"), encoding="utf-8")
         with (PUBLIC / "_headers").open("a") as preview_headers:
             preview_headers.write("\n/*\n  X-Robots-Tag: noindex, nofollow\n")
         for preview_html in PUBLIC.rglob("*.html"):
