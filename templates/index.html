@@ -18,10 +18,6 @@
     } catch {
       document.documentElement.dataset.theme = 'dark';
     }
-    let previewTheme = 'paper';
-    try { previewTheme = sessionStorage.getItem('news69-preview-theme') || previewTheme; } catch {}
-    if (!['paper', 'night', 'blue', 'original'].includes(previewTheme)) previewTheme = 'paper';
-    document.documentElement.dataset.previewTheme = previewTheme;
     document.documentElement.classList.add('dashboard-js');
   </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='shared-story-label-1') }}">
@@ -200,19 +196,9 @@ window.addEventListener('DOMContentLoaded',()=>{
     </div>
   </header>
   <main class="shell">
-    <div class="preview-pickers">
-      <label class="motion-picker">Site theme
-        <select id="preview-site-theme">
-          <option value="paper">Financial Newspaper</option>
-          <option value="night">Midnight Markets</option>
-          <option value="blue">Minimal Blue</option>
-          <option value="original">Current News69</option>
-        </select>
-      </label>
-      <label class="motion-picker">Preview animation
+    <label class="motion-picker">Preview animation
       <select id="motion-choice"><option value="unfold">Unfold</option><option value="focus">Focus</option><option value="slide">Directional slide</option></select>
     </label>
-    </div>
     <div class="page-heading">
       <div><div class="eyebrow">NEWS 69 • MARKET INTELLIGENCE</div><h1>{{ page.heading }}</h1><p class="subtitle">{{ page.description }}</p></div>
       <div class="connection"><span id="connection-dot" class="status-dot"></span><span id="connection-text">Connecting to markets</span><small id="last-updated">Waiting for first update</small></div>

@@ -6,17 +6,6 @@
   try { enabled = JSON.parse(body.dataset.site || '{}').tab_themes_enabled !== false; } catch { /* Server-rendered class remains the fallback. */ }
   const tabs = Array.from(document.querySelectorAll('.dashboard-tabs [role="tab"]'));
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const siteThemePicker = document.getElementById('preview-site-theme');
-  if (siteThemePicker) {
-    siteThemePicker.value = document.documentElement.dataset.previewTheme || 'paper';
-    function setSiteTheme(value) {
-      document.documentElement.dataset.previewTheme = value;
-      siteThemePicker.value = value;
-      try { sessionStorage.setItem('news69-preview-theme', value); } catch {}
-    }
-    siteThemePicker.addEventListener('change', () => setSiteTheme(siteThemePicker.value));
-    document.getElementById('theme')?.addEventListener('change', () => setSiteTheme('original'));
-  }
   const picker = document.getElementById('motion-choice');
   if (picker) {
     try {
