@@ -96,6 +96,8 @@ def main() -> None:
             (email_dir / "index.html").write_text(render_template(template, site=defaults, action=action, csrf_token=""), encoding="utf-8")
 
     shutil.copytree(ROOT / "static", PUBLIC / "static", dirs_exist_ok=True)
+    if os.getenv("NEWS69_PREVIEW_MODE") != "true":
+        shutil.rmtree(PUBLIC / "static" / "preview", ignore_errors=True)
     app_js = PUBLIC / "static" / "js" / "app.js"
     bootstrap = (ROOT / "static" / "js" / "netlify_bootstrap.js").read_text(encoding="utf-8")
     app_js.write_text(bootstrap + "\n(async () => { await news69NetlifySettings();\n" + app_js.read_text(encoding="utf-8") + "\n})();\n", encoding="utf-8")

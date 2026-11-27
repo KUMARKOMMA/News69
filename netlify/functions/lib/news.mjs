@@ -126,6 +126,39 @@ async function archive(items) {
   return items;
 }
 
+export async function collectNews() {
+  const sources = await configuredSources();
+  const old = await readJSON("news:current", null);
+  const enabled = sources.filter((source) => source.enabled !== false);
+  const results = await mapLimit(enabled, 6, async (source) => {
+    const checked = new Date().toISOString();
+    try {
+      let selected = source;
+      let parsed;
+      try {
+        parsed = itemsFromXml(await fetchFeed(source.url), source);
+      } catch (firstError) {
+        if (!source.fallback_url) throw firstError;
+        selected = { ...source, url: source.fallback_url, via_google: true, name: `${source.name} (via Google News)` };
+        parsed = itemsFromXml(await fetchFeed(source.fallback_url), selected);
+      }
+      return { items: parsed, status: { id: source.id, name: selected.name, status: "ok", delivery: selected.via_google ? "google_news" : "direct", count: parsed.length, checked_at: checked, last_success_at: checked, newest_story_at: parsed.map(storyTime).sort().at(-1) || null, consecutive_failures: 0, retry_after_seconds: 0 } };
+    } catch (error) {
+      const stale = (old?.items || []).filter((item) => item.source_id === source.id && Date.now() - Date.parse(old.updated_at || 0) < 86_400_000).map((item) => ({ ...item, stale: true }));
+      const previousStatus = old?.sources?.find((item) => item.id === source.id);
+      return { items: stale, status: { id: source.id, name: source.name, status: "unavailable", note: `Source unavailable${stale.length ? " · showing cached headlines" : ""}`, checked_at: checked, last_success_at: previousStatus?.last_success_at || null, consecutive_failures: (previousStatus?.consecutive_failures || 0) + 1, failure_reason: error?.name || "FeedError" } };
+    }
+  });
+  const items = results.flatMap((result) => result.items).sort((a, b) => storyTime(b).localeCompare(storyTime(a))).slice(0, Math.max(60, 60 * sources.length));
+  const good = results.filter((result) => result.status.status === "ok").length;
+  const payload = { items, sources: results.map((result) => result.status), updated_at: good ? new Date().toISOString() : old?.updated_at || null, status: good === enabled.length ? "ok" : items.length ? "degraded" : "unavailable", refreshing: false, last_attempt_at: new Date().toISOString() };
+  if (!good && old?.items?.length) return { ...old, status: "degraded" };
+  await writeJSON("news:current", payload);
+  if (items.length) { await archive(items); await enqueuePublishing(items); }
+  return payload;
+}
+
+
 export async function refreshNews() {
   const response = await fetch("https://news69-worker.kommasvjc.workers.dev/api/news/snapshot", {
     headers: { Accept: "application/json" },
@@ -135,7 +168,7 @@ export async function refreshNews() {
   const payload = await response.json();
   const stamp = Date.parse(payload?.updated_at || "");
   if (!Array.isArray(payload?.items) || !Array.isArray(payload?.sources) ||
-      !Number.isFinite(stamp) || Date.now() - stamp > 900000 ||
+      !Number.isFinite(stamp) || Date.now() - stamp > Math.max(900000, (Number((await readJSON("admin:state", {}))?.settings?.collection_intervals?.news) || 300) * 1000 + 600000) ||
       stamp > Date.now() + 60000 || !["ok", "degraded"].includes(payload.status) ||
       payload.items.some(item => !item || typeof item.id !== "string" ||
         typeof item.headline !== "string" || typeof item.url !== "string")) {

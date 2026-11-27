@@ -20,6 +20,8 @@ export function validateIntervals(value) {
   return result;
 }
 export async function intervals() {
+  const saved = await readJSON('snapshot:intervals', null);
+  if (saved) return saved;
   const state = await readJSON('admin:state', {});
   return { ...defaults, ...state.settings?.collection_intervals };
 }
@@ -34,6 +36,7 @@ export async function scheduleStatus(now = Date.now()) {
 export async function enqueueDue(request, time) {
   for (const [name, seconds] of Object.entries(await intervals())) {
     const due = boundary(time, seconds);
+    if ((await readJSON('snapshot:schedule:' + name, {})).boundary >= due) continue;
     const claimed = await mutateJSON('snapshot:schedule:' + name, {}, state => {
       if (state.boundary >= due) return false;
       Object.assign(state, { boundary: due, status: 'queued', queued_at: new Date().toISOString() });
