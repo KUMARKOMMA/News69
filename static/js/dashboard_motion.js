@@ -25,10 +25,12 @@
       visible.add(key);
       if (previous.has(key) || preference.matches || typeof card.animate !== 'function') continue;
       if (card.id && location.hash === '#story=' + encodeURIComponent(card.dataset.articleId)) continue;
+      const offset = position % 2 === 0 ? -12 : 12;
+      const duration = 140;
       const animation = card.animate([
-        {clipPath: 'inset(0 0 100% 0 round 10px)', opacity: 0, transform: 'translateY(4px)'},
-        {clipPath: 'inset(0 0 0 0 round 10px)', opacity: 1, transform: 'translateY(0)'}
-      ], {duration: 135, delay: position * 135, fill: 'backwards', easing: 'cubic-bezier(.2,.65,.3,1)'});
+        {opacity: 0, transform: 'translateX(' + offset + 'px)'},
+        {opacity: 1, transform: 'translateX(0)'}
+      ], {duration, delay: position * duration, fill: 'backwards', easing: 'cubic-bezier(.15,.7,.25,1)'});
       position++;
       running.add(animation);
       animation.onfinish = animation.oncancel = () => running.delete(animation);
