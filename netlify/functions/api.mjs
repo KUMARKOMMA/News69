@@ -10,6 +10,22 @@ import { buildDailySummary, summaryDay } from "./lib/summary.mjs";
 
 const site = async () => ({ ...DEFAULT_SETTINGS, ...(await readJSON("admin:state", null))?.settings });
 const responseError = (message, status = 400) => jsonResponse({ error: { message } }, status);
+const TAB_KEYS=["news","markets","assets","horizon","weekly","telegram"];
+async function publicTabAccess(){
+ const settings=await site(),access=settings.tab_access||{};
+ return {global:access.global===true,tabs:Object.fromEntries(TAB_KEYS.map(key=>[key,access.tabs?.[key]!==false]))};
+}
+function accessForPath(path,url){
+ if(path==="news"||path==="news/version"||path==="news/history"||path==="summary"||/^news\/[^/]+\/summary$/.test(path))return ["news"];
+ if(path==="quotes") {
+  const tab=url.searchParams.get("tab");
+  return tab==="markets"?["markets"]:tab==="assets"?["assets"]:["markets","assets"];
+ }
+ if(path==="events"||path==="market-data/version")return ["horizon","markets","assets"];
+ if(path==="weekly")return ["weekly"];
+ if(path==="telegram"||path==="telegram/version")return ["telegram"];
+ return [];
+}
 
 function snapshot(request,body,status=200) {
   const etag='"'+createHash("sha256").update(new URL(request.url).pathname+new URL(request.url).search+JSON.stringify(body)).digest("hex")+'"';
@@ -35,6 +51,14 @@ export default async (request, context) => {
   const path = url.pathname.replace(/^\/\.netlify\/functions\/api\/?/, "").replace(/^\/api\/?/, "");
   const method = request.method.toUpperCase();
   try {
+    if(method==="GET"){
+      const required=accessForPath(path,url);
+      if(required.length){
+        const access=await publicTabAccess();
+        const allowed=!access.global&&required.some(key=>access.tabs[key]);
+        if(!allowed)return responseError("This News69 tab is temporarily locked by the owner.",423);
+      }
+    }
     if (method === "GET" && path === "news") {
       const regions = new Set(["All", "US", "Europe", "Asia", "India", "Macro"]);
       const region = url.searchParams.get("region") || "All";
