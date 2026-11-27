@@ -17,9 +17,9 @@ export default {
     if (path === "/api/site" && request.method === "GET") {
       const response = await fetch(publicSettingsUrl, {
         headers: { Accept: "application/json" },
-        redirect: "error",
-      });
-      if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) {
+        redirect: "follow",
+      }).catch(() => null);
+      if (!response?.ok || !response.headers.get("content-type")?.includes("application/json")) {
         return Response.json({ error: { message: "Site settings unavailable" } }, { status: 503 });
       }
       return response;
