@@ -1558,7 +1558,14 @@ refreshAll();
     if (!host) continue;
     const box = document.createElement('div'); box.className = 'shared-timer'; box.setAttribute('aria-label', 'Time until next update');
     const countdown = document.createElement('strong');
-    box.append(countdown); host.prepend(box); timers[panel] = { scope, countdown };
+    box.append(countdown);
+    if (panel === 'news') {
+      const heading = host.querySelector('.news-heading');
+      const actions = heading?.querySelector('.news-actions');
+      if (heading) heading.insertBefore(box, actions || null);
+      else host.prepend(box);
+    } else host.prepend(box);
+    timers[panel] = { scope, countdown };
   }
   async function reload(panel, version) {
     if (inFlight.has(panel)) return;
