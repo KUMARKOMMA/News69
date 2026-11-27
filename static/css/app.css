@@ -308,3 +308,22 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
   #panel-news>.shared-timer{margin:0 0 4px!important;padding:4px 8px!important}
   .page-heading{margin-bottom:0!important;padding-bottom:6px!important}
 }
+
+/* Place the shared countdown with the news heading, not on a separate strip. */
+#panel-news .news-heading>.shared-timer{
+  grid-column:auto!important;
+  align-self:center;
+  flex:0 0 auto;
+  width:max-content;
+  min-height:0!important;
+  height:auto!important;
+  margin:0!important;
+  padding:3px 8px!important;
+  font-size:10px;
+  line-height:1.2;
+}
+@media(max-width:600px){
+  #panel-news .news-heading{flex-wrap:wrap;align-items:center;gap:5px;margin:4px 0 8px}
+  #panel-news .news-heading>.shared-timer{padding:3px 7px!important;font-size:9px;order:0}
+  #panel-news .news-heading .news-actions{display:none!important}
+}
