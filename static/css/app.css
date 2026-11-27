@@ -274,3 +274,17 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 @media(prefers-reduced-motion:reduce){.shared-story-highlight{animation:none}}
 
 @media(max-width:600px){#panel-markets{min-height:0}.shell{padding-top:14px}.page-heading{margin-top:0;margin-bottom:16px}.content-grid{gap:16px;margin-top:16px}.panel{padding:14px}.dashboard-tabs{margin-bottom:14px;padding-bottom:8px}.shared-timer{margin-bottom:6px}}
+/* Tighten the review layout on desktop and mobile. */
+@media(min-width:601px){
+  .shell{position:relative;padding-top:40px}
+  .shell>.motion-picker{position:absolute;top:0;right:28px;margin:0}
+  .page-heading{margin-top:0;margin-bottom:20px}
+  .dashboard-tabs{margin-bottom:14px;padding-bottom:10px}
+  .content-grid{margin-top:20px}
+  .footer{margin-top:24px}
+}
+@media(max-width:600px){
+  .shell>.motion-picker{display:none}
+  .content-grid{margin-top:10px}
+  .footer{margin-top:16px}
+}
