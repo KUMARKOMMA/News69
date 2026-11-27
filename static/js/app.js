@@ -1603,5 +1603,5 @@ refreshAll();
     finally { checking = false; draw(); }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
-  setInterval(draw, 1000); setInterval(check, 15000); check();
+  setInterval(draw, 1000); setInterval(check, 60000); check();
 })();
