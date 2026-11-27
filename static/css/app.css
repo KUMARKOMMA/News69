@@ -297,11 +297,14 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 .content-grid{row-gap:10px}
 @media(max-width:600px){.content-grid{row-gap:8px}}
 
-/* Remove the leftover vertical offsets around the shared update timer. */
-@media(min-width:601px){.dashboard-tabs{margin-bottom:4px}}
-#panel-news.content-grid{padding-top:0!important;margin-top:0!important;row-gap:0!important}
-#panel-news>.shared-timer{margin:0!important;padding:3px 7px!important}
+/* Keep the shared countdown compact, readable, and aligned with the news section. */
+@media(min-width:601px){
+  .dashboard-tabs{margin-bottom:10px}
+  #panel-news.content-grid{padding-top:0!important;margin-top:0!important;row-gap:8px!important}
+  #panel-news>.shared-timer{margin:0 0 2px!important;padding:5px 10px!important}
+}
 @media(max-width:600px){
-  #panel-news>.shared-timer{padding:2px 6px!important}
-  .page-heading{margin-bottom:0!important;padding-bottom:3px!important}
+  #panel-news.content-grid{padding-top:0!important;margin-top:0!important;row-gap:6px!important}
+  #panel-news>.shared-timer{margin:0 0 4px!important;padding:4px 8px!important}
+  .page-heading{margin-bottom:0!important;padding-bottom:6px!important}
 }
