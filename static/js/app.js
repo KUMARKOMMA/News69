@@ -1551,7 +1551,7 @@ refreshAll();
   let status = null, offset = 0, checking = false, unavailable = false;
   const formatter = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
   const style = document.createElement('style');
-  style.textContent = '.shared-timer{grid-column:1/-1;align-self:start;min-height:0!important;height:auto!important;width:max-content;max-width:100%;box-sizing:border-box;display:flex;align-items:center;padding:5px 9px;margin:0 0 10px;border:1px solid var(--border,#344150);border-radius:999px;font-size:11px;line-height:1.25;font-variant-numeric:tabular-nums;background:var(--card,#14202b);color:var(--text,#e7eef5)}.shared-timer strong{font-size:11px;font-weight:600}#cron-news-countdown,#refresh-countdown{display:none!important}';
+  style.textContent = '.shared-timer{grid-column:1/-1;align-self:start;min-height:0!important;height:auto!important;width:max-content;max-width:100%;box-sizing:border-box;display:flex;align-items:center;padding:5px 9px;margin:0 0 10px;border:1px solid var(--border,#344150);border-radius:999px;font-size:11px;line-height:1.25;font-variant-numeric:tabular-nums;background:var(--card,#14202b);color:var(--text,#e7eef5)}.shared-timer strong{font-size:11px;font-weight:600}#cron-news-countdown,#refresh-countdown{display:none!important}@media(max-width:600px){.shared-timer{padding:4px 8px;margin-bottom:8px;font-size:10px}.shared-timer strong{font-size:10px}}';
   document.head.append(style);
   for (const [panel, scope] of Object.entries(scopes)) {
     const host = document.getElementById('panel-' + panel);
