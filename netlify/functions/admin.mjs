@@ -91,6 +91,9 @@ function validateState(data) {
   }
   if (!data.policies || typeof data.policies !== "object") throw new Error("Invalid policy text");
   for (const key of Object.keys(defaultPolicies)) if (typeof data.policies[key] !== "string" || data.policies[key].length > 40_000) throw new Error("Invalid policy text");
+  const tabKeys=["news","markets","assets","horizon","weekly","telegram"];
+  const access=data.settings.tab_access||{};
+  settings.tab_access={global:access.global===true,tabs:Object.fromEntries(tabKeys.map(key=>[key,access.tabs?.[key]!==false]))};
   return { sources: data.sources, settings, policies: data.policies };
 }
 function logChange(current, actor, action) {
