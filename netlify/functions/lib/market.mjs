@@ -113,9 +113,10 @@ function fromChart(meta, result, instrument) {
   return { ...instrumentData, price, previous_close: previous, change: Number.isFinite(previous) ? price - previous : null, change_percent: Number.isFinite(previous) && previous !== 0 ? (price / previous - 1) * 100 : null, observed_at: new Date(stamp * 1000).toISOString(), fetched_at: new Date().toISOString(), session_close: regular.end ? new Date(regular.end * 1000).toISOString() : null, market_state: state, session_low: lows.length ? Math.min(...lows) : null, session_high: highs.length ? Math.max(...highs) : null, provider: "Yahoo Finance", status: "ok", stale: false, delay_note: "Yahoo Finance · may be delayed", change_basis: instrument[0] === "bitcoin" ? "previous daily close (UTC)" : "previous session close" };
 }
 
-export async function getQuotes() {
-  const old = await readJSON("market:quotes", null);
-  const quotes = await mapLimit(INSTRUMENTS, 6, async (instrument) => {
+export async function getQuotes(scope = null) {
+  const key = scope ? "market:quotes:" + scope : "market:quotes";
+  const old = await readJSON(key, null);
+  const quotes = await mapLimit(scope ? INSTRUMENTS.filter(item => (item[6] === "asset" ? "assets" : "markets") === scope) : INSTRUMENTS, 6, async (instrument) => {
     try {
       if (instrument[0] === "giftnifty") return await giftNifty(instrument);
       if (process.env.QUOTE_PROVIDER === "fyers" && ["nifty", "sensex"].includes(instrument[0])) return await fyersQuote(instrument);
@@ -130,7 +131,7 @@ export async function getQuotes() {
   const good = quotes.filter((quote) => quote.status === "ok").length;
   const any = quotes.some((quote) => quote.price != null);
   const result = { quotes, updated_at: good ? new Date().toISOString() : old?.updated_at || null, status: good === quotes.length ? "ok" : any ? "degraded" : "unavailable", sources: [{ name: "Yahoo Finance", status: good === quotes.length ? "ok" : any ? "degraded" : "unavailable" }] };
-  await writeJSON("market:quotes", result);
+  if (good || !old) await writeJSON(key, result);
   return result;
 }
 
@@ -205,7 +206,8 @@ export async function getWeekly() {
     updated_at: marketGood || newsGood ? new Date().toISOString() : previous?.updated_at || null,
     methodology: "Previous completed Mon–Sun. News timestamps use Asia/Kolkata. Price changes compare the last available close before Monday to the last available close within that week, in each market’s local calendar. Futures may be affected by contract rolls. Headlines are selected by market keywords; co-occurrence is not proof of causation.",
   };
-  await writeJSON(`weekly:${startDay}`, result);
+  if (marketGood || newsGood || !previous) await writeJSON(`weekly:${startDay}`, result);
   return result;
 }
+
 

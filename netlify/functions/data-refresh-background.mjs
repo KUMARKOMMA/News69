@@ -17,6 +17,10 @@ export const config = { background: true };
 export default async (request) => {
   const job = await consumeBackgroundToken(request.headers.get("x-news69-job-token"));
   if (!job) return new Response("Not found", { status: 404 });
+  return runBackground(job);
+};
+
+export async function runBackground(job) {
   const started = new Date(job.created_at).toISOString();
   const id = job.jobs.map((task) => typeof task === "string" ? task : `${task.type}:${task.id}`).sort().join(",");
   const activeId = createHash("sha256").update(JSON.stringify(job.jobs.map((task) => typeof task === "string" ? task : `${task.type}:${task.id}`).sort())).digest("hex");
@@ -77,5 +81,4 @@ export default async (request) => {
     await writeJSON(`jobs:background-active:${activeId}`, { jobs: [], expires_at: 0 });
   }
   return new Response(null, { status: 200 });
-};
-
+}

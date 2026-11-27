@@ -54,6 +54,36 @@
   force = true
 
 [[redirects]]
+  from = "/api/schedule"
+  to = "https://news69-worker.kommasvjc.workers.dev/api/schedule"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/news"
+  to = "https://news69-worker.kommasvjc.workers.dev/api/news"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/events"
+  to = "https://news69-worker.kommasvjc.workers.dev/api/events"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/weekly"
+  to = "https://news69-worker.kommasvjc.workers.dev/api/weekly"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/market-data/version"
+  to = "https://news69-worker.kommasvjc.workers.dev/api/market-data/version"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/quotes"
   to = "https://news69-worker.kommasvjc.workers.dev/api/quotes"
   status = 200

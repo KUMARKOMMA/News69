@@ -96,6 +96,8 @@ def main() -> None:
             (email_dir / "index.html").write_text(render_template(template, site=defaults, action=action, csrf_token=""), encoding="utf-8")
 
     shutil.copytree(ROOT / "static", PUBLIC / "static", dirs_exist_ok=True)
+    if os.getenv("NEWS69_PREVIEW_MODE") != "true":
+        shutil.rmtree(PUBLIC / "static" / "preview", ignore_errors=True)
     app_js = PUBLIC / "static" / "js" / "app.js"
     bootstrap = (ROOT / "static" / "js" / "netlify_bootstrap.js").read_text(encoding="utf-8")
     app_js.write_text(bootstrap + "\n(async () => { await news69NetlifySettings();\n" + app_js.read_text(encoding="utf-8") + "\n})();\n", encoding="utf-8")
@@ -137,6 +139,15 @@ def main() -> None:
         query["build"] = hashlib.sha256(asset.read_bytes()).hexdigest()[:12]
         link = urlunsplit(("", "", parsed.path, urlencode(query), parsed.fragment))
         return match.group(1) + link + match.group(3)
+    if os.getenv("NEWS69_PREVIEW_MODE") == "true":
+        preview_header_path = PUBLIC / "_headers"
+        preview_header_path.write_text(preview_header_path.read_text().replace("X-Frame-Options: DENY", "X-Frame-Options: SAMEORIGIN").replace("public, max-age=31536000, immutable", "no-store"), encoding="utf-8")
+        with (PUBLIC / "_headers").open("a") as preview_headers:
+            preview_headers.write("\n/*\n  X-Robots-Tag: noindex, nofollow\n")
+        for preview_html in PUBLIC.rglob("*.html"):
+            content = preview_html.read_text(encoding="utf-8")
+            content = re.sub(r"(<body[^>]*>)", r'\1<div style="padding:10px 16px;background:#153a3b;color:#dcfffa;font:13px Arial,sans-serif;text-align:center">News69 preview · <a style="color:#8ff1dc" href="/static/preview/timers.html">Adjust collection timers</a></div>', content, count=1)
+            preview_html.write_text(content, encoding="utf-8")
     for html in PUBLIC.rglob("*.html"):
         html.write_text(re.sub(r'((?:src|href)=")(/static/[^" ]+)(")', fingerprint, html.read_text(encoding="utf-8")), encoding="utf-8")
 
@@ -144,4 +155,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
 
