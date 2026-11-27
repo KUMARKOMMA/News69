@@ -1,4 +1,4 @@
-name: News69 Cloudflare preview
+name: News69 Cloudflare production
 on:
   push:
     branches: [preview/cloudflare-worker-migration]
