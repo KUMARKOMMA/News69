@@ -128,7 +128,7 @@ async function fetchPublicPreview(channel, before) {
   const response = await fetch(url, {
     headers: { Accept: "text/html" },
     signal: AbortSignal.timeout(5000),
-    redirect: "error",
+    redirect: "follow",
   });
   return parsePublicTelegram(await readPreview(response), channel);
 }
