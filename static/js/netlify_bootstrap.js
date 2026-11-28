@@ -6,6 +6,14 @@ async function news69NetlifySettings() {
     const data=await response.json();
     let previous={};try{previous=JSON.parse(document.body.dataset.site||'{}');}catch{}
     const settings={...previous,...data.settings};document.body.dataset.site=JSON.stringify(settings);
+    for (const key of ['markets','assets','horizon','weekly','telegram']) {
+      const locked = settings.tab_access?.global === true || settings.tab_access?.tabs?.[key] === false;
+      document.body.classList.toggle('lock-' + key, locked);
+      for (const tab of document.querySelectorAll('#tab-' + key + ', [data-mobile-tab="' + key + '"], [data-lock-tab="' + key + '"]')) {
+        if (locked) tab.setAttribute('aria-disabled', 'true');
+        else tab.removeAttribute('aria-disabled');
+      }
+    }
     document.body.dataset.articleAi=data.ai_available?'true':'false';
     document.dispatchEvent(new CustomEvent('news69:tab-themes',{detail:settings.tab_themes_enabled!==false}));
     document.dispatchEvent(new CustomEvent('news69:alerts-policy',{detail:settings.news_alerts_enabled!==false}));
