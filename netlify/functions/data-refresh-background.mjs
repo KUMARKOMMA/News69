@@ -59,7 +59,16 @@ export async function runBackground(job) {
       }
       else if (task?.type === "legacy-database" && task.id === "news69") await importLegacyDatabase();
       else if (task?.type === "migration" && /^[a-f0-9]{64}$/.test(task.id)) {
-        const packageData = await readJSON("migration:package:" + task.id, null);
+        let packageData = await readJSON("migration:package:" + task.id, null);
+        if (packageData?.chunked && Number.isInteger(packageData.parts)) {
+          let serialized = "";
+          for (let index = 0; index < packageData.parts; index++) {
+            const chunk = await readJSON("migration:package:" + task.id + ":part:" + index, null);
+            if (typeof chunk !== "string") throw new Error("Migration package part unavailable");
+            serialized += chunk;
+          }
+          packageData = JSON.parse(serialized);
+        }
         if (!packageData) throw new Error("Migration package unavailable");
         await importMigration(packageData);
       }

@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { verifyPassword } from "./lib/password.mjs";
 import { mutateJSON } from "./lib/atomic.mjs";
-import { migrationStatus, queueMigration, queueLegacyDatabase, pullLegacy, exportMigration } from "./lib/migration.mjs";
+import { migrationStatus, queueMigration, queueLegacyDatabase, pullLegacy, exportMigration, stageMigrationPart, queueStagedMigration } from "./lib/migration.mjs";
 import { emailAdmin } from "./lib/email.mjs";
 import { publishingStatus, publishingAction } from "./lib/publishing.mjs";
 import defaultPolicies from "./lib/default-policies.json" with { type: "json" };
@@ -164,7 +164,8 @@ export default async (request) => {
   try {
     if (pathname === "migration/export" && method === "GET") {
       if (!await requireOwner(request)) return responseError("Sign in to continue", 401);
-      const data = await exportMigration();
+      const part = Number(new URL(request.url).searchParams.get("part")) || null;
+      const data = await exportMigration(part);
       return new Response(JSON.stringify(data), { status: 200, headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": 'attachment; filename="news69-migration-v2.json"',
@@ -175,6 +176,15 @@ export default async (request) => {
     if (pathname === "migration/status" && method === "GET") {
       if (!await requireOwner(request)) return responseError("Sign in to continue", 401);
       return jsonResponse(await migrationStatus());
+    }
+    if (method === "POST" && pathname === "migration/stage") {
+      await requireCsrf(request);
+      return jsonResponse(await stageMigrationPart(await readBody(request, 3_100_000)));
+    }
+    if (method === "POST" && pathname === "migration/import-staged") {
+      await requireCsrf(request);
+      const body = await readBody(request, 1000);
+      return jsonResponse(await queueStagedMigration(body.export_id, request));
     }
     if (method === "POST" && ["migration/import", "migration/check", "migration/database"].includes(pathname)) {
       await requireCsrf(request);
