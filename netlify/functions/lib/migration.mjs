@@ -82,9 +82,10 @@ export async function queueLegacyDatabase(request) {
 
 export async function exportMigration() {
  const store=getStore({name:'news69-primary',consistency:'strong'});
- const email=await readJSON('email:state',emptyEmail());
- const site=await readJSON('admin:state',defaultAdminState());
- const telegram=await readJSON('telegram:state',{feed:{items:[]},moderation:{},source:{}});
+ const readOptional=async(key,fallback)=>await store.get(key,{type:'json'})??fallback;
+ const email=await readOptional('email:state',emptyEmail());
+ const site=await readOptional('admin:state',defaultAdminState());
+ const telegram=await readOptional('telegram:state',{feed:{items:[]},moderation:{},source:{}});
  const history=[];
  let cursor;
  do {
@@ -100,11 +101,11 @@ export async function exportMigration() {
  const messages=[];
  for(const job of email.jobs||[]){
   let payload={};
-  if(job.edition_id)payload=await readJSON('email:edition:'+job.edition_id,{});
+  if(job.edition_id)payload=await readOptional('email:edition:'+job.edition_id,{});
   messages.push({...job,payload});
  }
  const events=(email.events||[]).map(id=>({id}));
- const publishingState=await readJSON('publishing:state',{});
+ const publishingState=await readOptional('publishing:state',{});
  const publishing={};
  for(const name of ['primary','secondary']){
   const value=publishingState[name]||{};
