@@ -22,7 +22,25 @@
       }
     }, true);
   }
+  function clearLockedFragment() {
+    const tab = Array.from(document.querySelectorAll('a[data-fragment]')).find(link => link.dataset.fragment === location.hash);
+    if (tab && window.news69TabLocked(tab.id.slice(4))) history.replaceState(null, '', latest);
+  }
+  for (const eventName of ['hashchange', 'popstate']) window.addEventListener(eventName, clearLockedFragment, true);
+  document.addEventListener('keydown', event => {
+    const tab = event.target.closest?.('a[id^="tab-"]');
+    if (!tab || !['Home','End','ArrowLeft','ArrowRight'].includes(event.key)) return;
+    const tabs = Array.from(tab.parentElement.querySelectorAll('a[role="tab"]')).filter(link => !window.news69TabLocked(link.id.slice(4)));
+    if (!tabs.length) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
+      (tabs.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    tabs[next].click();
+    tabs[next].focus();
+  }, true);
   document.addEventListener('news69:access-ready', () => {
+    clearLockedFragment();
     if (window.news69TabLocked({{ current_tab|tojson }})) location.replace(latest);
     else document.documentElement.classList.remove('checking-tab-access');
   });
