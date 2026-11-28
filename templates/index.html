@@ -202,12 +202,12 @@ window.addEventListener('DOMContentLoaded',()=>{
    const sign = document.createElement('span');
    sign.setAttribute('aria-hidden','true');
    sign.textContent = icon;
-   if (tabKey) button.dataset.lockTab = tabKey;
+   if (tabKey) { button.dataset.lockTab = tabKey; button.disabled = true; button.setAttribute('aria-label', label + ' — locked'); }
    button.append(sign, label);
    button.onclick = () => { close(); action(); };
    menu.append(button);
  }
- menuAction('Last Week','▦', () => by('tab-weekly').click(), 'weekly');
+ menuAction('Last Week','🔒', () => by('tab-weekly').click(), 'weekly');
  menuAction('Contact Us','◇', () => by('tab-contact').click());
  menuAction('News History','◷', () => { by('tab-news').click(); by('source-history').click(); });
  menuAction('News sources','≡', () => { by('tab-news').click(); by('source-all').click(); show('Filters'); fields.querySelector('select')?.focus(); });
@@ -245,9 +245,6 @@ window.addEventListener('DOMContentLoaded',()=>{
  small.addEventListener('change',()=>{if(!small.matches)close()});
 });
 </script><style>
-{% for key in ['markets','assets','horizon','weekly','telegram'] %}
-body.lock-{{ key }} :is(#tab-{{ key }}, [data-mobile-tab="{{ key }}"], [data-lock-tab="{{ key }}"])::after { content: " 🔒" / " locked"; font-size: .85em; }
-{% endfor %}
 </style>
 </head>
 <body class="{{ 'tab-themes' if site.tab_themes_enabled else '' }}" data-tab-theme="{{ current_tab }}" data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
@@ -282,7 +279,7 @@ body.lock-{{ key }} :is(#tab-{{ key }}, [data-mobile-tab="{{ key }}"], [data-loc
       <a id="tab-{{ key }}" href="{{ topic.path if topic else '/#' ~ fragment }}" data-fragment="#{{ fragment }}"
          {% if topic %}data-title="{{ topic.title }}" data-heading="{{ topic.heading }}" data-description="{{ topic.description }}"{% endif %}
          role="tab" aria-selected="{{ 'true' if key == current_tab else 'false' }}" aria-controls="panel-{{ key }}"
-         tabindex="{{ 0 if key == current_tab else -1 }}">{{ label }}</a>
+         tabindex="{{ 0 if key == current_tab else -1 }}"{% if key in ['markets','assets','horizon','weekly','telegram'] %} aria-label="{{ label }} — locked" aria-disabled="true" title="Locked"{% endif %}>{{ label }}{% if key in ['markets','assets','horizon','weekly','telegram'] %} <span aria-hidden="true">🔒</span>{% endif %}</a>
       {% endfor %}
     </nav>
     <p id="refresh-countdown" class="section-note" role="timer" aria-live="off">Preparing automatic refresh…</p>
@@ -423,7 +420,7 @@ body.lock-{{ key }} :is(#tab-{{ key }}, [data-mobile-tab="{{ key }}"], [data-loc
     ('telegram', 'x', 'X', '𝕏')
   ] %}
   {% set topic = dashboard_pages.get(key) %}
-  <a data-mobile-tab="{{ key }}" href="{{ topic.path if topic else '/#' ~ fragment }}"{% if key == current_tab %} aria-current="page"{% endif %}><b aria-hidden="true">{{ icon }}</b>{{ label }}</a>
+  <a{% if key in ['markets','assets','horizon','weekly','telegram'] %} aria-label="{{ label }} — locked" aria-disabled="true" title="Locked"{% endif %} data-mobile-tab="{{ key }}" href="{{ topic.path if topic else '/#' ~ fragment }}"{% if key == current_tab %} aria-current="page"{% endif %}><b aria-hidden="true">{{ '🔒' if key in ['markets','assets','horizon','weekly','telegram'] else icon }}</b>{{ label }}</a>
   {% endfor %}
 </nav><dialog class="mobile-sheet" id="mobile-sheet" aria-labelledby="mobile-sheet-title"><header><h2 id="mobile-sheet-title"></h2><button id="mobile-dismiss">Done</button></header><div id="mobile-sheet-body"></div><div id="mobile-menu"></div></dialog></body>
 </html>
