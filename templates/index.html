@@ -2,6 +2,33 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script>
+(() => {
+  const restricted = new Set(['markets', 'assets', 'weekly', 'telegram', 'horizon']);
+  const latest = {{ dashboard_pages['news'].path|tojson }};
+  window.news69TabLocked = key => restricted.has(key) &&
+    document.getElementById('tab-' + key)?.dataset.accessGranted !== 'true';
+  {% if current_tab in ['markets','assets','weekly','telegram','horizon'] %}
+  document.documentElement.classList.add('checking-tab-access');
+  {% endif %}
+  for (const eventName of ['click', 'auxclick']) {
+    document.addEventListener(eventName, event => {
+      const tab = event.target.closest?.('[data-mobile-tab], [data-lock-tab], a[id^="tab-"]');
+      if (!tab) return;
+      const key = tab.dataset.mobileTab || tab.dataset.lockTab || tab.id.slice(4);
+      if (window.news69TabLocked(key)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+  }
+  document.addEventListener('news69:access-ready', () => {
+    if (window.news69TabLocked({{ current_tab|tojson }})) location.replace(latest);
+    else document.documentElement.classList.remove('checking-tab-access');
+  });
+})();
+</script>
+<style>.checking-tab-access body { visibility: hidden; }</style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4342943313594740"
      crossorigin="anonymous"></script>
   <meta charset="utf-8">
