@@ -97,7 +97,7 @@ export default {
       } });
     }
 
-    const migrationApiPath = path.replace(/^\\/admin\\/api\\//, "");
+    const migrationApiPath = path.startsWith("/admin/api/") ? path.slice("/admin/api/".length) : "";
     const migrationApiRoutes = new Set(["migration/status", "migration/stage", "migration/import-staged"]);
     if (env.NEWS69_RUNTIME_CONTEXT === "preview" && env.NEWS69_WORKER_OWNS_API === "true" && migrationApiRoutes.has(migrationApiPath) && request.headers.has("X-News69-Migration-Token")) {
       if (!migrationTokenMatches(request.headers.get("X-News69-Migration-Token"), env.NEWS69_MIGRATION_ACCESS_TOKEN)) {
