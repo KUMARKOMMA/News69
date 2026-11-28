@@ -1,11 +1,9 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { mutateJSON } from './lib/atomic.mjs';
 import refresh from './lib/cron/news-refresh.mjs';
-import telegram from './lib/cron/telegram-import-schedule.mjs';
-import deliveries from './lib/cron/delivery-schedule.mjs';
 
 const key = createPublicKey({ format: 'jwk', key: {"kty":"EC","key_ops":["verify"],"ext":true,"crv":"P-256","x":"a3dLw3E7bWaqqAetJgMYe72JH4JsAAZ2KBmQxDh-NY4","y":"N9Ru3pHr7DN7Y_Xa7IaXvXUtqnGRWqEb-95-PALGKKo"} });
-const tasks = { refresh, telegram, deliveries };
+const tasks = { refresh };
 export default async request => {
   if (request.method !== 'POST') return new Response(null, {status:405});
   if (new URL(request.url).hostname !== 'news69.online') return new Response(null, {status:403});
