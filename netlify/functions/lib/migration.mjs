@@ -82,9 +82,27 @@ export async function queueLegacyDatabase(request) {
  return {accepted:true,status:"queued"};
 }
 
-export async function exportMigration(partNumber = null) {
+export async function exportMigration(partNumber = null, sessionExportId = null) {
  const store=getStore({name:'news69-primary',consistency:'strong'});
  const readOptional=async(key,fallback)=>await store.get(key,{type:'json'})??fallback;
+ const sessionManifestKey='migration:export:session:manifest';
+ const sessionPartKey=number=>'migration:export:session:part:'+number;
+ if(partNumber!==null){
+  const session=await readOptional(sessionManifestKey,null);
+  if(!/^[a-f0-9]{64}$/.test(sessionExportId||'')||!session||session.export_id!==sessionExportId||session.expires_at<Date.now())throw Object.assign(new Error('This export session expired or changed. Download a fresh sectional export.'),{status:409});
+  const saved=await readOptional(sessionPartKey(partNumber),null);
+  if(!saved||saved.part!==partNumber||saved.total_parts!==session.total_parts||saved.export_id!==sessionExportId)throw Object.assign(new Error('This export part is unavailable. Start a fresh sectional export.'),{status:404});
+  if(partNumber===session.total_parts){
+   await store.delete(sessionManifestKey);
+   for(let index=1;index<=session.total_parts;index++)await store.delete(sessionPartKey(index));
+  }
+  return saved;
+ }
+ const previous=await readOptional(sessionManifestKey,null);
+ if(previous&&Number.isInteger(previous.total_parts)){
+  await store.delete(sessionManifestKey);
+  for(let index=1;index<=previous.total_parts;index++)await store.delete(sessionPartKey(index));
+ }
  const email=await readOptional('email:state',emptyEmail());
  const site=await readOptional('admin:state',defaultAdminState());
  const telegram=await readOptional('telegram:state',{feed:{items:[]},moderation:{},source:{}});
@@ -156,9 +174,10 @@ export async function exportMigration(partNumber = null) {
   format:'news69-migration-part-v1',export_id:exportId,part:index+1,total_parts:packed.length,
   ...(index===0?{exported_at:output.exported_at,core}:{}),collections,
  }));
- if(partNumber===null)return {format:'news69-migration-manifest-v1',export_id:exportId,total_parts:result.length,counts:{history:output.history.length,subscribers:output.email.subscribers.length,messages:output.email.messages.length}};
- if(!Number.isInteger(partNumber)||partNumber<1||partNumber>result.length)throw Object.assign(new Error('Invalid export part number.'),{status:404});
- return result[partNumber-1];
+ const manifest={format:'news69-migration-manifest-v1',export_id:exportId,total_parts:result.length,counts:{history:output.history.length,subscribers:output.email.subscribers.length,messages:output.email.messages.length}};
+ for(const part of result)await store.setJSON(sessionPartKey(part.part),part);
+ await store.setJSON(sessionManifestKey,{...manifest,expires_at:Date.now()+15*60_000});
+ return manifest;
 }
 
 export async function stageMigrationPart(part) {
