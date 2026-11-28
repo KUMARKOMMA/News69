@@ -91,7 +91,21 @@ export default {
     } else if (path.startsWith("/api/")) {
       handler = api;
     } else {
-      return new Response("Not found", { status: 404 });
+      if (!["GET", "HEAD"].includes(request.method) || path.startsWith("/api/") || path.startsWith("/admin/api/")) {
+        return new Response("Not found", { status: 404 });
+      }
+      const staticOrigin = env.NEWS69_STATIC_ORIGIN;
+      if (!staticOrigin) return new Response("Not found", { status: 404 });
+      const assetUrl = new URL(path + url.search, staticOrigin);
+      const upstream = await fetch(new Request(assetUrl, request));
+      if ((path === "/admin" || path === "/admin/") && upstream.ok && (upstream.headers.get("content-type") || "").includes("text/html")) {
+        const html = (await upstream.text()).replace(/<button\\b[^>]*\\bid=["']migration-export["'][^>]*>[\\s\\S]*?<\\/button>/i,
+          '<p class="note">Download the sectional export from the Netlify admin preview, then choose all parts here to import them into Cloudflare.</p>');
+        const headers = new Headers(upstream.headers);
+        headers.delete("content-length");
+        return new Response(html, { status: upstream.status, statusText: upstream.statusText, headers });
+      }
+      return upstream;
     }
 
     if (limiter && !(await limiter.limit({ key: ip })).success) {
