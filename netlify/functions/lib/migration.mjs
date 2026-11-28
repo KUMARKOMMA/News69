@@ -137,14 +137,23 @@ export async function exportMigration(partNumber = null) {
    groups.push({name,items:batch});start=end;
   }
  }
- const parts=[];let current=[];
+ const maxPartBytes=2_800_000;
+ const packed=[[]];
+ const partSize=(collections,index)=>Buffer.byteLength(JSON.stringify({
+  format:'news69-migration-part-v1',export_id:exportId,part:index+1,total_parts:1000,
+  ...(index===0?{exported_at:output.exported_at,core}:{}),collections,
+ }));
+ if(partSize([],0)>maxPartBytes)throw Object.assign(new Error('Saved site, Telegram and publishing settings exceed the safe export section size.'),{status:413});
  for(const group of groups){
-  if(current.length&&Buffer.byteLength(JSON.stringify(current.concat(group)))>2_800_000){parts.push(current);current=[];}
-  current.push(group);
+  const index=packed.length-1,candidate=packed[index].concat(group);
+  if(partSize(candidate,index)<=maxPartBytes){packed[index]=candidate;continue;}
+  if(packed[index].length)packed.push([group]);
+  else if(index===0)packed.push([group]);
+  else throw Object.assign(new Error('A saved export section exceeds the safe upload size.'),{status:413});
+  if(partSize(packed[packed.length-1],packed.length-1)>maxPartBytes)throw Object.assign(new Error('A saved export section exceeds the safe upload size.'),{status:413});
  }
- if(current.length||!parts.length)parts.push(current);
- const result=parts.map((collections,index)=>({
-  format:'news69-migration-part-v1',export_id:exportId,part:index+1,total_parts:parts.length,
+ const result=packed.map((collections,index)=>({
+  format:'news69-migration-part-v1',export_id:exportId,part:index+1,total_parts:packed.length,
   ...(index===0?{exported_at:output.exported_at,core}:{}),collections,
  }));
  if(partNumber===null)return {format:'news69-migration-manifest-v1',export_id:exportId,total_parts:result.length,counts:{history:output.history.length,subscribers:output.email.subscribers.length,messages:output.email.messages.length}};
