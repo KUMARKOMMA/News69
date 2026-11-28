@@ -108,6 +108,18 @@
   force = true
 
 [[redirects]]
+  from = "/api/news/snapshot"
+  to = "https://news69-worker.kommasvjc.workers.dev/api/news/snapshot"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/health"
+  to = "https://news69-worker.kommasvjc.workers.dev/api/health"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/api/:splat"
   status = 200
