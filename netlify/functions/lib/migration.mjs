@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {triggerBackground} from "./background.mjs";
 import {readJSON,writeJSON} from './store.mjs';
+import {getStore} from '@netlify/blobs';
 import {lease,mutateJSON} from './atomic.mjs';
 import {DEFAULT_SETTINGS,defaultAdminState} from './feeds.mjs';
 import {emptyEmail,emailAddress,DEFAULT_EMAIL} from './email.mjs';
@@ -77,4 +78,40 @@ export async function queueLegacyDatabase(request) {
  if(!queued)throw Object.assign(new Error("Migration could not be queued. Retry shortly."),{status:503});
  await writeJSON("migration:attempt",{status:"queued",source:"legacy-database",at:new Date().toISOString()});
  return {accepted:true,status:"queued"};
+}
+
+export async function exportMigration() {
+ const store=getStore({name:'news69-primary',consistency:'strong'});
+ const email=await readJSON('email:state',emptyEmail());
+ const site=await readJSON('admin:state',defaultAdminState());
+ const telegram=await readJSON('telegram:state',{feed:{items:[]},moderation:{},source:{}});
+ const history=[];
+ let cursor;
+ do {
+  const page=await store.list({prefix:'history:',cursor,limit:1000});
+  for(const blob of page.blobs||[]){
+   const day=blob.key.slice('history:'.length);
+   if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(day)||Date.parse(day+'T00:00:00Z')<Date.now()-8*86400000)continue;
+   const rows=await store.get(blob.key,{type:'json'});
+   if(Array.isArray(rows))history.push(...rows);
+  }
+  cursor=page.cursor;
+ } while(cursor);
+ const messages=[];
+ for(const job of email.jobs||[]){
+  let payload={};
+  if(job.edition_id)payload=await readJSON('email:edition:'+job.edition_id,{});
+  messages.push({...job,payload});
+ }
+ const events=(email.events||[]).map(id=>({id}));
+ const publishingState=await readJSON('publishing:state',{});
+ const publishing={};
+ for(const name of ['primary','secondary']){
+  const value=publishingState[name]||{};
+  publishing[name]={config:value.config||{},seen:Object.fromEntries(Object.entries(value.seen||{}).map(([key,time])=>[key,Math.floor(Number(time)/1000)])),baseline:value.baseline,next_send_at:Math.floor(Number(value.next_send_at||0)/1000),audit:value.audit||[],jobs:(value.jobs||[]).map(job=>({...job,created_at:Math.floor(Number(job.created_at||0)/1000),due_at:Math.floor(Number(job.due_at||0)/1000),claimed_at:Math.floor(Number(job.claimed_at||0)/1000)}))};
+ }
+ const output={format:'news69-migration-v2',exported_at:new Date().toISOString(),site_state:site,telegram,history,email:{settings:email.settings||{},subscribers:email.subscribers||[],tokens:Object.entries(email.tokens||{}).map(([hash,value])=>({hash,...value})),attempts:email.attempts||[],events,messages,quota:(email.quota||[]).map(item=>({message_id:item.id,reserved_at:new Date(item.at).toISOString()})),editions:Object.entries(email.editions||{}).map(([key,cutoff])=>{const [day,slot_id]=key.split(':');return {day,slot_id,cutoff:new Date(cutoff).toISOString()}})},publishing};
+ const size=Buffer.byteLength(JSON.stringify(output));
+ if(size>4_500_000)throw Object.assign(new Error('Export exceeds the 4.5 MB download limit. Use a sectioned export.'),{status:413});
+ return output;
 }
