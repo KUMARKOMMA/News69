@@ -19,25 +19,25 @@
 # Send the default Netlify hostname to the public domain before path rewrites.
 [[redirects]]
   from = "/events/*"
-  to = "/"
+  to = "/#maintenance"
   status = 302
   force = true
 
 [[redirects]]
   from = "/events"
-  to = "/"
+  to = "/#maintenance"
   status = 302
   force = true
 
 [[redirects]]
   from = "/commodities/*"
-  to = "/"
+  to = "/#maintenance"
   status = 302
   force = true
 
 [[redirects]]
   from = "/commodities"
-  to = "/"
+  to = "/#maintenance"
   status = 302
   force = true
 
