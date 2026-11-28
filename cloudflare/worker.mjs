@@ -133,6 +133,7 @@ export default {
       const key = "snapshot:schedule:" + name;
       const state = await readJSON(key, {});
       await writeJSON(key, { ...state, status: "running", started_at: new Date().toISOString() });
+      const startedAt = new Date().toISOString();
       try {
         let result;
         if (name === "markets" || name === "commodities") result = await getQuotes(name === "markets" ? "markets" : "assets");
@@ -143,12 +144,14 @@ export default {
         else if (name === "weekly") result = await getWeekly();
         else {
           if (env.NEWS69_WORKER_OWNS_API === "true") {
-            await writeJSON("jobs:news-refresh", { status: "running", started_at: new Date().toISOString() });
+            await writeJSON("jobs:news-refresh", { status: "running", started_at: startedAt, last_attempt_at: startedAt });
           }
           result = await collectNews();
           if (env.NEWS69_WORKER_OWNS_API === "true") {
             await writeJSON("jobs:news-refresh", {
               status: result.status,
+              started_at: startedAt,
+              last_attempt_at: startedAt,
               finished_at: new Date().toISOString(),
               updated_at: result.updated_at,
               stories: result.items.length,
@@ -161,7 +164,7 @@ export default {
           finished_at: new Date().toISOString(), last_success_at: available ? new Date().toISOString() : state.last_success_at || null });
       } catch (error) {
         if (name === "news" && env.NEWS69_WORKER_OWNS_API === "true") {
-          await writeJSON("jobs:news-refresh", { status: "failed", finished_at: new Date().toISOString(), error: error?.name || "Error" });
+          await writeJSON("jobs:news-refresh", { status: "failed", started_at: startedAt, last_attempt_at: startedAt, finished_at: new Date().toISOString(), error: error?.name || "Error" });
         }
         await writeJSON(key, { ...state, status: "failed", finished_at: new Date().toISOString(),
           error: "Provider refresh failed. Previous saved data is retained." });

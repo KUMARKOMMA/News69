@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci
-      - run: python -m pip install Flask && NEWS69_PREVIEW_MODE=true GOOGLE_ANALYTICS_ID="" python scripts/build_netlify.py
+      - run: python -m pip install Flask && NEWS69_PREVIEW_MODE=true NEWS69_FUNCTIONS_PREVIEW=true GOOGLE_ANALYTICS_ID="" python scripts/build_netlify.py
       - name: Provision D1 database and schema
         working-directory: cloudflare
         env:
@@ -47,3 +47,12 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx --yes wrangler@4.92.0 deploy --config wrangler.functions-preview.toml --assets ../public
 
+
+      - name: Verify preview routes
+        run: |
+          set -eu
+          url="https://news69-functions-preview.kommasvjc.workers.dev"
+          curl --fail --silent --show-error --retry 5 "$url/" | grep 'News69 Cloudflare function preview' >/dev/null
+          curl --fail --silent --show-error "$url/api/health" | jq -e '.cache.backend == "Cloudflare D1" and .background.platform == "Cloudflare Cron Triggers"'
+          curl --fail --silent --show-error "$url/.netlify/functions/api/site" | jq -e '.settings != null'
+          test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '[]' "$url/api/email/webhook")" = 401
