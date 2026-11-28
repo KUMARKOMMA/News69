@@ -151,17 +151,18 @@ window.addEventListener('DOMContentLoaded',()=>{
  }, {passive:false});
  const openDigest = () => by('email-subscribe-open').click();
  by('mobile-digest').onclick = openDigest;
- function menuAction(label, icon, action) {
+ function menuAction(label, icon, action, tabKey) {
    const button = document.createElement('button');
    button.type = 'button';
    const sign = document.createElement('span');
    sign.setAttribute('aria-hidden','true');
    sign.textContent = icon;
+   if (tabKey) button.dataset.lockTab = tabKey;
    button.append(sign, label);
    button.onclick = () => { close(); action(); };
    menu.append(button);
  }
- menuAction('Last Week','▦', () => by('tab-weekly').click());
+ menuAction('Last Week','▦', () => by('tab-weekly').click(), 'weekly');
  menuAction('Contact Us','◇', () => by('tab-contact').click());
  menuAction('News History','◷', () => { by('tab-news').click(); by('source-history').click(); });
  menuAction('News sources','≡', () => { by('tab-news').click(); by('source-all').click(); show('Filters'); fields.querySelector('select')?.focus(); });
@@ -198,7 +199,12 @@ window.addEventListener('DOMContentLoaded',()=>{
  if (!location.hostname.startsWith('news69-timers-preview.')) menuAction('Refresh','↻', () => by('refresh').click());
  small.addEventListener('change',()=>{if(!small.matches)close()});
 });
-</script></head>
+</script><style>
+{% for key in ['markets','assets','horizon','weekly','telegram'] %}
+body.lock-{{ key }} :is(#tab-{{ key }}, [data-mobile-tab="{{ key }}"], [data-lock-tab="{{ key }}"])::after { content: " 🔒" / " locked"; font-size: .85em; }
+{% endfor %}
+</style>
+</head>
 <body class="{{ 'tab-themes' if site.tab_themes_enabled else '' }}" data-tab-theme="{{ current_tab }}" data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
   <a class="skip-link" href="#news-section">Skip to headlines</a>
   <header class="masthead">
