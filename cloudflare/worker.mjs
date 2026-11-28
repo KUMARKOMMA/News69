@@ -112,7 +112,7 @@ export default {
   async scheduled(controller, env) {
     const request = new Request("https://news69-timers-preview.invalid/");
     await enqueueDue(request, controller.scheduledTime);
-    if (env.NEWS69_WORKER_OWNS_API === "true" && controller.scheduledTime % 300_000 === 0) {
+    if (env.NEWS69_WORKER_OWNS_API === "true" && Math.floor(controller.scheduledTime / 60_000) % 5 === 0) {
       const results = await Promise.allSettled([enqueueTelegramImport(request), enqueueDelivery(request)]);
       for (const result of results) {
         if (result.status === "rejected" || !result.value.ok) {
