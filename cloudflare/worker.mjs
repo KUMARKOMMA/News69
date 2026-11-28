@@ -99,7 +99,7 @@ export default {
       const assetUrl = new URL(path + url.search, staticOrigin);
       const upstream = await fetch(new Request(assetUrl, request));
       if ((path === "/admin" || path === "/admin/") && upstream.ok && (upstream.headers.get("content-type") || "").includes("text/html")) {
-        const html = (await upstream.text()).replace(/<button\\b[^>]*\\bid=["']migration-export["'][^>]*>[\\s\\S]*?<\\/button>/i,
+        const html = (await upstream.text()).replace('<button type="button" class="btn" id="migration-export">Download sectional News69 export</button>',
           '<p class="note">Download the sectional export from the Netlify admin preview, then choose all parts here to import them into Cloudflare.</p>');
         const headers = new Headers(upstream.headers);
         headers.delete("content-length");
