@@ -7,7 +7,9 @@ async function news69NetlifySettings() {
     let previous={};try{previous=JSON.parse(document.body.dataset.site||'{}');}catch{}
     const settings={...previous,...data.settings};document.body.dataset.site=JSON.stringify(settings);
     for (const key of ['markets','assets','horizon','weekly','telegram']) {
-      const locked = settings.tab_access?.global === true || settings.tab_access?.tabs?.[key] === false;
+      const locked = settings.tab_access?.global === true || settings.tab_access?.tabs?.[key] !== true;
+      const control = document.getElementById('tab-' + key);
+      if (control) control.dataset.accessGranted = String(!locked);
       document.body.classList.toggle('lock-' + key, locked);
       for (const tab of document.querySelectorAll('#tab-' + key + ', [data-mobile-tab="' + key + '"], [data-lock-tab="' + key + '"]')) {
         if (locked) tab.setAttribute('aria-disabled', 'true');
@@ -29,5 +31,5 @@ async function news69NetlifySettings() {
         const time=document.createElement('small');time.className='source-tab-time';time.textContent='Waiting for story time';button.append(label,time);tabs.append(button);
       }
     }
-  } catch { /* The existing page defaults remain available during an outage. */ }
+  } catch { /* The existing page defaults remain available during an outage. */ } finally { document.dispatchEvent(new Event('news69:access-ready')); }
 }
