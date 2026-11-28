@@ -6,10 +6,10 @@
 (() => {
   const restricted = new Set(['markets', 'assets', 'weekly', 'telegram', 'horizon']);
   const latest = {{ dashboard_pages['news'].path|tojson }};
-  window.news69TabLocked = key => restricted.has(key) &&
-    document.getElementById('tab-' + key)?.dataset.accessGranted !== 'true';
+  window.news69TabLocked = key => restricted.has(key);
   {% if current_tab in ['markets','assets','weekly','telegram','horizon'] %}
   document.documentElement.classList.add('checking-tab-access');
+  location.replace(latest);
   {% endif %}
   for (const eventName of ['click', 'auxclick']) {
     document.addEventListener(eventName, event => {
