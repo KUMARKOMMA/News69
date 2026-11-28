@@ -11,6 +11,10 @@
   document.documentElement.classList.add('checking-tab-access');
   location.replace(latest);
   {% endif %}
+  function showMaintenance() {
+    const dialog = document.getElementById('section-maintenance');
+    if (dialog && !dialog.open) dialog.showModal();
+  }
   for (const eventName of ['click', 'auxclick']) {
     document.addEventListener(eventName, event => {
       const tab = event.target.closest?.('[data-mobile-tab], [data-lock-tab], a[id^="tab-"]');
@@ -19,12 +23,16 @@
       if (window.news69TabLocked(key)) {
         event.preventDefault();
         event.stopImmediatePropagation();
+        showMaintenance();
       }
     }, true);
   }
   function clearLockedFragment() {
     const tab = Array.from(document.querySelectorAll('a[data-fragment]')).find(link => link.dataset.fragment === location.hash);
-    if (tab && window.news69TabLocked(tab.id.slice(4))) history.replaceState(null, '', latest);
+    if ((tab && window.news69TabLocked(tab.id.slice(4))) || location.hash === '#maintenance') {
+      history.replaceState(null, '', latest);
+      showMaintenance();
+    }
   }
   for (const eventName of ['hashchange', 'popstate']) window.addEventListener(eventName, clearLockedFragment, true);
   document.addEventListener('keydown', event => {
@@ -202,7 +210,7 @@ window.addEventListener('DOMContentLoaded',()=>{
    const sign = document.createElement('span');
    sign.setAttribute('aria-hidden','true');
    sign.textContent = icon;
-   if (tabKey) { button.dataset.lockTab = tabKey; button.disabled = true; button.setAttribute('aria-label', label + ' — locked'); }
+   if (tabKey) { button.dataset.lockTab = tabKey; button.setAttribute('aria-label', label + ' — locked'); }
    button.append(sign, label);
    button.onclick = () => { close(); action(); };
    menu.append(button);
@@ -422,7 +430,12 @@ window.addEventListener('DOMContentLoaded',()=>{
   {% set topic = dashboard_pages.get(key) %}
   <a{% if key in ['markets','assets','horizon','weekly','telegram'] %} aria-label="{{ label }} — locked" aria-disabled="true" title="Locked"{% endif %} data-mobile-tab="{{ key }}" href="{{ topic.path if topic else '/#' ~ fragment }}"{% if key == current_tab %} aria-current="page"{% endif %}><b aria-hidden="true">{{ '🔒' if key in ['markets','assets','horizon','weekly','telegram'] else icon }}</b>{{ label }}</a>
   {% endfor %}
-</nav><dialog class="mobile-sheet" id="mobile-sheet" aria-labelledby="mobile-sheet-title"><header><h2 id="mobile-sheet-title"></h2><button id="mobile-dismiss">Done</button></header><div id="mobile-sheet-body"></div><div id="mobile-menu"></div></dialog></body>
+</nav><dialog class="mobile-sheet" id="mobile-sheet" aria-labelledby="mobile-sheet-title"><header><h2 id="mobile-sheet-title"></h2><button id="mobile-dismiss">Done</button></header><div id="mobile-sheet-body"></div><div id="mobile-menu"></div></dialog><dialog id="section-maintenance" aria-labelledby="maintenance-title" style="max-width:min(24rem,85vw);padding:1.5rem;border-radius:1rem">
+  <h2 id="maintenance-title">The site is under maintenance</h2>
+  <p>This section is temporarily unavailable. Latest News is still available.</p>
+  <form method="dialog"><button type="submit" autofocus>Back to Latest News</button></form>
+</dialog>
+</body>
 </html>
 
 
