@@ -18,6 +18,30 @@
 
 # Send the default Netlify hostname to the public domain before path rewrites.
 [[redirects]]
+  from = "/events/*"
+  to = "/"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/events"
+  to = "/"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/commodities/*"
+  to = "/"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/commodities"
+  to = "/"
+  status = 302
+  force = true
+
+[[redirects]]
   from = "https://newss69.netlify.app/*"
   to = "https://news69.online/:splat"
   status = 301
