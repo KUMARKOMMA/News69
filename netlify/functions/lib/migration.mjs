@@ -24,10 +24,15 @@ export async function importMigration(body){
  for(const token of body.email.tokens){if(!/^[a-f0-9]{64}$/.test(token.hash||'')||!ids.has(token.subscriber_id)||!token.generation)fail('Invalid unsubscribe token record');email.tokens[token.hash]={subscriber_id:token.subscriber_id,generation:token.generation};}
  email.attempts=(body.email.attempts||[]).map(x=>({actor:x.actor_hash||x.actor,at:typeof x.at==='number'?x.at:Date.parse(x.at)})).filter(x=>x.actor&&x.at>Date.now()-3600000);
  email.events=(body.email.events||[]).map(x=>x.id).slice(-3000);
+ const editionManifest = process.env.NEWS69_RUNTIME_CONTEXT === 'preview' && body.preview_edition_export_id
+  ? await readJSON('migration:prepared-editions:'+body.preview_edition_export_id,null) : null;
+ if(body.preview_edition_export_id && (!editionManifest || editionManifest.package_id!==id || editionManifest.count!==body.email.messages.length))
+  fail('Prepared preview email editions could not be verified');
  const editions=[];
- for(const row of body.email.messages){if(!object(row)||!row.id||!['confirmation','digest','test'].includes(row.kind))fail('Invalid delivery record');const payload=typeof row.payload==='string'?JSON.parse(row.payload):row.payload||{};const editionId='legacy-'+row.id;editions.push([editionId,payload]);
+ for(const row of body.email.messages){if(!object(row)||!row.id||!['confirmation','digest','test'].includes(row.kind))fail('Invalid delivery record');const payload=typeof row.payload==='string'?JSON.parse(row.payload):row.payload||{};const editionId='legacy-'+row.id;if(!editionManifest)editions.push([editionId,payload]);
+  const {payload: _editionPayload, ...job}=row;
   const status=['queued','retry','claimed'].includes(row.status)?'pending':['sending','submitting'].includes(row.status)?'uncertain':row.status;
-  email.jobs.push({...row,recipient:emailAddress(row.recipient),status,slot_id:payload.slot_id||'evening',edition_id:editionId,attempts:Number(row.attempts)||0,error:status==='uncertain'?'Delivery interrupted before migration; not automatically resent':row.error});
+  email.jobs.push({...job,recipient:emailAddress(row.recipient),status,slot_id:payload.slot_id||'evening',edition_id:editionId,attempts:Number(row.attempts)||0,error:status==='uncertain'?'Delivery interrupted before migration; not automatically resent':row.error});
  }
  for(const q of body.email.quota||[]){const at=Date.parse(q.reserved_at);if(at>Date.now()-86400000)email.quota.push({id:q.message_id||q.id,at});}
  for(const e of body.email.editions||[])if(e.day)email.editions[e.day+':'+(e.slot_id||'evening')]=Date.parse(e.cutoff)||Date.now();
