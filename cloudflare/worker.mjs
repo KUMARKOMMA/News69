@@ -12,14 +12,25 @@ import password from "./.generated/functions/password-login.mjs";
 import email from "./.generated/functions/email-public.mjs";
 import { runBackground } from "./.generated/functions/data-refresh-background.mjs";
 import { takeNextBackgroundJob } from "./.generated/functions/lib/background.mjs";
+import enqueueTelegramImport from "./.generated/functions/lib/cron/telegram-import-schedule.mjs";
+import enqueueDelivery from "./.generated/functions/lib/cron/delivery-schedule.mjs";
 
 const publicSettingsUrl = "https://news69.online/.netlify/functions/api/site";
-const isProduction = env => env.NEWS69_TIMER_DEMO !== "true";
+const usesNetlifySettings = env => env.NEWS69_TIMER_DEMO !== "true" && env.NEWS69_WORKER_OWNS_API !== "true";
 
 export default {
   async fetch(request, env) {
-    const path = new URL(request.url).pathname;
-    if (isProduction(env) && path === "/api/site" && request.method === "GET") {
+    const url = new URL(request.url);
+    const path = env.NEWS69_WORKER_OWNS_API === "true"
+      ? url.pathname
+        .replace(/^\/\.netlify\/functions\/api(?=\/|$)/, "/api")
+        .replace(/^\/\.netlify\/functions\/email-public(?=\/|$)/, "/api/email")
+      : url.pathname;
+    if (path !== url.pathname) {
+      url.pathname = path;
+      request = new Request(url, request);
+    }
+    if (usesNetlifySettings(env) && path === "/api/site" && request.method === "GET") {
       const response = await fetch(publicSettingsUrl, { headers: { Accept: "application/json" }, cache: "no-store" });
       if (!response.ok) return response;
       const result = new Response(response.body, response);
@@ -89,18 +100,26 @@ export default {
 
     // Existing public routes can keep serving their prior source during the first cron cycle.
     let snapshotsReady = true;
-    if (isProduction(env) && path === "/api/quotes") {
+    if (usesNetlifySettings(env) && path === "/api/quotes") {
       const saved = await Promise.all(["markets", "assets"].map(tab => readJSON("market:quotes:" + tab, null)));
       snapshotsReady = saved.every(snapshot => snapshot?.updated_at);
-    } else if (isProduction(env) && ["/api/telegram", "/api/telegram/version"].includes(path)) {
+    } else if (usesNetlifySettings(env) && ["/api/telegram", "/api/telegram/version"].includes(path)) {
       snapshotsReady = Boolean(await readJSON("telegram:public-snapshot", null));
     }
-    return handler(request, { ip, publicSettingsUrl: isProduction(env) ? publicSettingsUrl : undefined, scheduledSnapshotsOnly: snapshotsReady, scheduler: "Cloudflare Cron Triggers", storage: "Cloudflare D1" });
+    return handler(request, { ip, publicSettingsUrl: usesNetlifySettings(env) ? publicSettingsUrl : undefined, scheduledSnapshotsOnly: snapshotsReady, scheduler: "Cloudflare Cron Triggers", storage: "Cloudflare D1" });
   },
 
   async scheduled(controller, env) {
     const request = new Request("https://news69-timers-preview.invalid/");
     await enqueueDue(request, controller.scheduledTime);
+    if (env.NEWS69_WORKER_OWNS_API === "true" && controller.scheduledTime % 300_000 === 0) {
+      const results = await Promise.allSettled([enqueueTelegramImport(request), enqueueDelivery(request)]);
+      for (const result of results) {
+        if (result.status === "rejected" || !result.value.ok) {
+          console.error("Could not dispatch a private scheduled job");
+        }
+      }
+    }
     for (let count = 0; count < 2; count++) {
       const job = await takeNextBackgroundJob();
       if (!job) break;
@@ -123,12 +142,27 @@ export default {
         } else if (name === "events") result = await getEvents(true);
         else if (name === "weekly") result = await getWeekly();
         else {
+          if (env.NEWS69_WORKER_OWNS_API === "true") {
+            await writeJSON("jobs:news-refresh", { status: "running", started_at: new Date().toISOString() });
+          }
           result = await collectNews();
+          if (env.NEWS69_WORKER_OWNS_API === "true") {
+            await writeJSON("jobs:news-refresh", {
+              status: result.status,
+              finished_at: new Date().toISOString(),
+              updated_at: result.updated_at,
+              stories: result.items.length,
+              sources: result.sources.length,
+            });
+          }
         }
         const available = result?.status === "ok" || result?.status === "degraded" && (result.sources?.some(source => source.status === "ok") || result.quotes?.some(quote => quote.status === "ok"));
         await writeJSON(key, { ...state, status: available ? result.status : "failed",
           finished_at: new Date().toISOString(), last_success_at: available ? new Date().toISOString() : state.last_success_at || null });
       } catch (error) {
+        if (name === "news" && env.NEWS69_WORKER_OWNS_API === "true") {
+          await writeJSON("jobs:news-refresh", { status: "failed", finished_at: new Date().toISOString(), error: error?.name || "Error" });
+        }
         await writeJSON(key, { ...state, status: "failed", finished_at: new Date().toISOString(),
           error: "Provider refresh failed. Previous saved data is retained." });
       } finally {

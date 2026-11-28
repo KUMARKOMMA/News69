@@ -1,0 +1,48 @@
+name = "news69-functions-preview"
+main = "worker.mjs"
+compatibility_date = "2025-10-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[build]
+command = "node prepare.mjs"
+cwd = "."
+
+[alias]
+"@netlify/blobs" = "./d1-store.mjs"
+"cheerio" = "cheerio/slim"
+
+[vars]
+NEWS69_RUNTIME_CONTEXT = "preview"
+NEWS69_TIMER_DEMO = "false"
+NEWS69_WORKER_OWNS_API = "true"
+EMAIL_DELIVERY_ENABLED = "false"
+NEWS69_PUBLISH_ENABLED = "false"
+NEWS69_DELIVERY_CUTOVER_READY = "false"
+
+[[d1_databases]]
+binding = "NEWS69_STATE"
+database_name = "news69-timers-preview"
+database_id = "replace-with-preview-d1-database-id"
+
+[[ratelimits]]
+name = "PASSWORD_LIMIT"
+namespace_id = "6901"
+simple = { limit = 5, period = 60 }
+
+[[ratelimits]]
+name = "POCH_LIMIT"
+namespace_id = "6902"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "EMAIL_LIMIT"
+namespace_id = "6903"
+simple = { limit = 30, period = 60 }
+
+[triggers]
+crons = ["*/1 * * * *"]
+
+
+[observability]
+enabled = true
