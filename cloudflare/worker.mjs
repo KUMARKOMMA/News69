@@ -104,7 +104,8 @@ export default {
         if (env.PASSWORD_LIMIT && !(await env.PASSWORD_LIMIT.limit({ key: ip })).success) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
         return Response.json({ error: { message: "Temporary preview token is invalid or not configured" } }, { status: 401, headers: { "Cache-Control": "no-store" } });
       }
-      if (request.headers.get("origin") !== new URL(request.url).origin) return Response.json({ error: { message: "Origin rejected" } }, { status: 403, headers: { "Cache-Control": "no-store" } });
+      const requestOrigin = request.headers.get("origin");
+      if ((requestOrigin && requestOrigin !== new URL(request.url).origin) || (!requestOrigin && request.method !== "GET")) return Response.json({ error: { message: "Origin rejected" } }, { status: 403, headers: { "Cache-Control": "no-store" } });
       try {
         if (migrationApiPath === "migration/status" && request.method === "GET") return Response.json(await migrationStatus(), { headers: { "Cache-Control": "no-store" } });
         if (migrationApiPath === "migration/stage" && request.method === "POST") return Response.json(await stageMigrationPart(await readMigrationBody(request, 3_100_000)), { headers: { "Cache-Control": "no-store" } });
