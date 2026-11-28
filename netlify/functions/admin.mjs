@@ -164,8 +164,10 @@ export default async (request) => {
   try {
     if (pathname === "migration/export" && method === "GET") {
       if (!await requireOwner(request)) return responseError("Sign in to continue", 401);
-      const part = Number(new URL(request.url).searchParams.get("part")) || null;
-      const data = await exportMigration(part);
+      const query = new URL(request.url).searchParams;
+      const part = Number(query.get("part")) || null;
+      const exportId = query.get("export_id");
+      const data = await exportMigration(part, exportId);
       return new Response(JSON.stringify(data), { status: 200, headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": 'attachment; filename="news69-migration-v2.json"',
