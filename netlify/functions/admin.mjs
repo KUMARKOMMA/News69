@@ -27,6 +27,11 @@ function safeEqual(left, right) {
   const a = Buffer.from(String(left)); const b = Buffer.from(String(right));
   return a.length === b.length && timingSafeEqual(a, b);
 }
+function renderSettingsClient(request) {
+  const token = process.env.NEWS69_D1_SETTINGS_TOKEN;
+  return token?.length >= 32 && new URL(request.url).pathname === "/admin/api/state"
+    && safeEqual(request.headers.get("authorization"), "Bearer " + token);
+}
 function cookieValue(request) {
   const raw = request.headers.get("cookie") || "";
   const part = raw.split(";").map((item) => item.trim()).find((item) => item.startsWith(cookieName + "="));
@@ -221,13 +226,13 @@ export default async (request) => {
       return jsonResponse({ ok: true }, 200, { "Set-Cookie": cookieHeader("", 0) });
     }
     if (method === "GET" && pathname === "state") {
-      const session = await requireOwner(request);
+      const session = renderSettingsClient(request) ? { actor: "Render owner" } : await requireOwner(request);
       if (!session) return responseError("Sign in through your Telegram owner dashboard", 401);
       const value = await state();
       return jsonResponse(compose(value, session.csrf));
     }
     if (method === "POST" && pathname === "state") {
-      const session = await requireCsrf(request); const data = await readBody(request); const current = await state();
+      const session = renderSettingsClient(request) ? { actor: "Render owner" } : await requireCsrf(request); const data = await readBody(request); const current = await state();
       if (Number(data.revision) !== Number(current.revision)) return responseError("Settings changed elsewhere. Reload before saving.", 409);
       const clean = validateState(data);
       for (const source of clean.sources) {
