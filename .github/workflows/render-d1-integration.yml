@@ -1,0 +1,34 @@
+name: Render dashboard D1 integration
+on:
+  pull_request:
+    branches: [release/render-kumar2-website]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      NEWS69_D1_SETTINGS_TOKEN: synthetic-fixture-for-isolated-local-worker-only
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: npm ci
+      - name: Start local Worker and test Flask through D1
+        run: |
+          cd cloudflare
+          npx --yes wrangler@4 d1 execute NEWS69_STATE --local --command 'CREATE TABLE news69_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1)'
+          npx --yes wrangler@4 dev --local --port 8787 --var "NEWS69_D1_SETTINGS_TOKEN:$NEWS69_D1_SETTINGS_TOKEN" > "$RUNNER_TEMP/news69-worker.log" 2>&1 &
+          for i in {1..60}; do
+            if curl -s -o /dev/null http://127.0.0.1:8787/admin/api/state; then break; fi
+            sleep 1
+          done
+          cd ..
+          python tests/render_d1_integration.py
