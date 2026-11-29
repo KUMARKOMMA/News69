@@ -1,13 +1,20 @@
+{% set access = (site|default({})).get('tab_access') or {} %}
+{% set disabled = namespace(tabs=[]) %}
+{% for key in ['news', 'markets', 'assets', 'weekly', 'telegram', 'horizon'] %}
+  {% if access.get('global') == true or (access.get('tabs') or {}).get(key) == false %}
+    {% set disabled.tabs = disabled.tabs + [key] %}
+  {% endif %}
+{% endfor %}
 {% set page = dashboard_pages[current_tab] %}
 <!doctype html>
 <html lang="en">
 <head>
 <script>
 (() => {
-  const restricted = new Set(['markets', 'assets', 'weekly', 'telegram', 'horizon']);
+  const restricted = new Set({{ disabled.tabs|tojson }});
   const latest = {{ dashboard_pages['news'].path|tojson }};
   window.news69TabLocked = key => restricted.has(key);
-  {% if current_tab in ['markets','assets','weekly','telegram','horizon'] %}
+  {% if current_tab != 'news' and current_tab in disabled.tabs %}
   document.documentElement.classList.add('checking-tab-access');
   location.replace(latest);
   {% endif %}
@@ -49,7 +56,7 @@
   }, true);
   document.addEventListener('news69:access-ready', () => {
     clearLockedFragment();
-    if (window.news69TabLocked({{ current_tab|tojson }})) location.replace(latest);
+    if ({{ current_tab|tojson }} !== 'news' && window.news69TabLocked({{ current_tab|tojson }})) location.replace(latest);
     else document.documentElement.classList.remove('checking-tab-access');
   });
 })();
@@ -210,12 +217,12 @@ window.addEventListener('DOMContentLoaded',()=>{
    const sign = document.createElement('span');
    sign.setAttribute('aria-hidden','true');
    sign.textContent = icon;
-   if (tabKey) { button.dataset.lockTab = tabKey; button.setAttribute('aria-label', label + ' — locked'); }
+   if (tabKey && window.news69TabLocked(tabKey)) { button.dataset.lockTab = tabKey; button.setAttribute('aria-label', label + ' — locked'); }
    button.append(sign, label);
    button.onclick = () => { close(); action(); };
    menu.append(button);
  }
- menuAction('Last Week','🔒', () => by('tab-weekly').click(), 'weekly');
+ menuAction('Last Week',window.news69TabLocked('weekly') ? '🔒' : '◷', () => by('tab-weekly').click(), 'weekly');
  menuAction('Contact Us','◇', () => by('tab-contact').click());
  menuAction('News History','◷', () => { by('tab-news').click(); by('source-history').click(); });
  menuAction('News sources','≡', () => { by('tab-news').click(); by('source-all').click(); show('Filters'); fields.querySelector('select')?.focus(); });
@@ -287,7 +294,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       <a id="tab-{{ key }}" href="{{ topic.path if topic else '/#' ~ fragment }}" data-fragment="#{{ fragment }}"
          {% if topic %}data-title="{{ topic.title }}" data-heading="{{ topic.heading }}" data-description="{{ topic.description }}"{% endif %}
          role="tab" aria-selected="{{ 'true' if key == current_tab else 'false' }}" aria-controls="panel-{{ key }}"
-         tabindex="{{ 0 if key == current_tab else -1 }}"{% if key in ['markets','assets','horizon','weekly','telegram'] %} aria-label="{{ label }} — locked" aria-disabled="true" title="Locked"{% endif %}>{{ label }}{% if key in ['markets','assets','horizon','weekly','telegram'] %} <span aria-hidden="true">🔒</span>{% endif %}</a>
+         tabindex="{{ 0 if key == current_tab else -1 }}"{% if key in disabled.tabs %} aria-label="{{ label }} — locked" aria-disabled="true" title="Locked"{% endif %}>{{ label }}{% if key in disabled.tabs %} <span aria-hidden="true">🔒</span>{% endif %}</a>
       {% endfor %}
     </nav>
     <p id="refresh-countdown" class="section-note" role="timer" aria-live="off">Preparing automatic refresh…</p>
@@ -428,7 +435,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     ('telegram', 'x', 'X', '𝕏')
   ] %}
   {% set topic = dashboard_pages.get(key) %}
-  <a{% if key in ['markets','assets','horizon','weekly','telegram'] %} aria-label="{{ label }} — locked" aria-disabled="true" title="Locked"{% endif %} data-mobile-tab="{{ key }}" href="{{ topic.path if topic else '/#' ~ fragment }}"{% if key == current_tab %} aria-current="page"{% endif %}><b aria-hidden="true">{{ '🔒' if key in ['markets','assets','horizon','weekly','telegram'] else icon }}</b>{{ label }}</a>
+  <a{% if key in disabled.tabs %} aria-label="{{ label }} — locked" aria-disabled="true" title="Locked"{% endif %} data-mobile-tab="{{ key }}" href="{{ topic.path if topic else '/#' ~ fragment }}"{% if key == current_tab %} aria-current="page"{% endif %}><b aria-hidden="true">{{ '🔒' if key in disabled.tabs else icon }}</b>{{ label }}</a>
   {% endfor %}
 </nav><dialog class="mobile-sheet" id="mobile-sheet" aria-labelledby="mobile-sheet-title"><header><h2 id="mobile-sheet-title"></h2><button id="mobile-dismiss">Done</button></header><div id="mobile-sheet-body"></div><div id="mobile-menu"></div></dialog><dialog id="section-maintenance" aria-labelledby="maintenance-title" style="max-width:min(24rem,85vw);padding:1.5rem;border-radius:1rem">
   <h2 id="maintenance-title">The site is under maintenance</h2>
