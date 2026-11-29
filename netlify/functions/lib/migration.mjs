@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {triggerBackground} from "./background.mjs";
 import {readJSON,writeJSON} from './store.mjs';
+import {getStore} from '@netlify/blobs';
 import {lease,mutateJSON} from './atomic.mjs';
 import {DEFAULT_SETTINGS,defaultAdminState} from './feeds.mjs';
 import {emptyEmail,emailAddress,DEFAULT_EMAIL} from './email.mjs';
@@ -62,7 +63,9 @@ export async function queueMigration(request,body) {
  if(!object(body)||body.format!=="news69-migration-v2")fail("Choose a complete News69 migration v2 export");
  const id=hash(JSON.stringify(body)),done=await readJSON("migration:legacy-import-complete",null);
  if(done){if(done.package_id===id)return {ok:true,...done};throw Object.assign(new Error("A data import was already completed"),{status:409});}
- await writeJSON("migration:package:"+id,body);
+ const serialized=JSON.stringify(body),chunkSize=900_000,parts=Math.ceil(serialized.length/chunkSize);
+ for(let index=0;index<parts;index++)await writeJSON("migration:package:"+id+":part:"+index,serialized.slice(index*chunkSize,(index+1)*chunkSize));
+ await writeJSON("migration:package:"+id,{chunked:true,parts});
  await writeJSON("migration:attempt",{package_id:id,status:"queued",at:new Date().toISOString()});
  const queued=await triggerBackground(request,[{type:"migration",id}]);
  if(!queued)throw Object.assign(new Error("Migration could not be queued. Retry shortly."),{status:503});
@@ -77,4 +80,103 @@ export async function queueLegacyDatabase(request) {
  if(!queued)throw Object.assign(new Error("Migration could not be queued. Retry shortly."),{status:503});
  await writeJSON("migration:attempt",{status:"queued",source:"legacy-database",at:new Date().toISOString()});
  return {accepted:true,status:"queued"};
+}
+
+export async function exportMigration(partNumber = null) {
+ const store=getStore({name:'news69-primary',consistency:'strong'});
+ const readOptional=async(key,fallback)=>await store.get(key,{type:'json'})??fallback;
+ const email=await readOptional('email:state',emptyEmail());
+ const site=await readOptional('admin:state',defaultAdminState());
+ const telegram=await readOptional('telegram:state',{feed:{items:[]},moderation:{},source:{}});
+ const history=[];
+ let cursor;
+ do {
+  const page=await store.list({prefix:'history:',cursor,limit:1000});
+  for(const blob of page.blobs||[]){
+   const day=blob.key.slice('history:'.length);
+   if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(day)||Date.parse(day+'T00:00:00Z')<Date.now()-8*86400000)continue;
+   const rows=await store.get(blob.key,{type:'json'});
+   if(Array.isArray(rows))history.push(...rows);
+  }
+  cursor=page.cursor;
+ } while(cursor);
+ const messages=[];
+ for(const job of email.jobs||[]){
+  let payload={};
+  if(job.edition_id)payload=await readOptional('email:edition:'+job.edition_id,{});
+  messages.push({...job,payload});
+ }
+ const events=(email.events||[]).map(id=>({id}));
+ const publishingState=await readOptional('publishing:state',{});
+ const publishing={};
+ for(const name of ['primary','secondary']){
+  const value=publishingState[name]||{};
+  publishing[name]={config:value.config||{},seen:Object.fromEntries(Object.entries(value.seen||{}).map(([key,time])=>[key,Math.floor(Number(time)/1000)])),baseline:value.baseline,next_send_at:Math.floor(Number(value.next_send_at||0)/1000),audit:value.audit||[],jobs:(value.jobs||[]).map(job=>({...job,created_at:Math.floor(Number(job.created_at||0)/1000),due_at:Math.floor(Number(job.due_at||0)/1000),claimed_at:Math.floor(Number(job.claimed_at||0)/1000)}))};
+ }
+ const output={format:'news69-migration-v2',exported_at:new Date().toISOString(),site_state:site,telegram,history,email:{settings:email.settings||{},subscribers:email.subscribers||[],tokens:Object.entries(email.tokens||{}).map(([hash,value])=>({hash,...value})),attempts:email.attempts||[],events,messages,quota:(email.quota||[]).map(item=>({message_id:item.id,reserved_at:new Date(item.at).toISOString()})),editions:Object.entries(email.editions||{}).map(([key,cutoff])=>{const [day,slot_id]=key.split(':');return {day,slot_id,cutoff:new Date(cutoff).toISOString()}})},publishing};
+
+ const exportId=hash(JSON.stringify({...output,exported_at:null}));
+ const core={site_state:output.site_state,telegram:output.telegram,email:{settings:output.email.settings},publishing:output.publishing};
+ const sections=[
+  ['history',output.history],
+  ['email.subscribers',output.email.subscribers],
+  ['email.tokens',output.email.tokens],
+  ['email.attempts',output.email.attempts],
+  ['email.events',output.email.events],
+  ['email.messages',output.email.messages],
+  ['email.quota',output.email.quota],
+  ['email.editions',output.email.editions],
+ ];
+ const groups=[];
+ for(const [name,items] of sections){
+  for(let start=0;start<items.length;){
+   let end=start+100;
+   while(end>start+1&&Buffer.byteLength(JSON.stringify({name,items:items.slice(start,end)}))>2_500_000)end=Math.max(start+1,start+Math.floor((end-start)/2));
+   const batch=items.slice(start,end);
+   if(Buffer.byteLength(JSON.stringify({name,items:batch}))>2_500_000)throw Object.assign(new Error('A single saved record is too large to export safely.'),{status:413});
+   groups.push({name,items:batch});start=end;
+  }
+ }
+ const parts=[];let current=[];
+ for(const group of groups){
+  if(current.length&&Buffer.byteLength(JSON.stringify(current.concat(group)))>2_800_000){parts.push(current);current=[];}
+  current.push(group);
+ }
+ if(current.length||!parts.length)parts.push(current);
+ const result=parts.map((collections,index)=>({
+  format:'news69-migration-part-v1',export_id:exportId,part:index+1,total_parts:parts.length,
+  ...(index===0?{exported_at:output.exported_at,core}:{}),collections,
+ }));
+ if(partNumber===null)return {format:'news69-migration-manifest-v1',export_id:exportId,total_parts:result.length,counts:{history:output.history.length,subscribers:output.email.subscribers.length,messages:output.email.messages.length}};
+ if(!Number.isInteger(partNumber)||partNumber<1||partNumber>result.length)throw Object.assign(new Error('Invalid export part number.'),{status:404});
+ return result[partNumber-1];
+}
+
+export async function stageMigrationPart(part) {
+ if(!object(part)||part.format!=='news69-migration-part-v1'||!/^[a-f0-9]{64}$/.test(part.export_id||'')||!Number.isInteger(part.part)||!Number.isInteger(part.total_parts)||part.total_parts<1||part.total_parts>1000||part.part<1||part.part>part.total_parts||!Array.isArray(part.collections))fail('Invalid News69 migration part');
+ if(Buffer.byteLength(JSON.stringify(part))>3_000_000)throw Object.assign(new Error('Migration part exceeds the safe upload limit.'),{status:413});
+ await writeJSON('migration:upload:'+part.export_id+':'+part.part,part);
+ await writeJSON('migration:upload-manifest:'+part.export_id,{total_parts:part.total_parts,updated_at:new Date().toISOString()});
+ return {ok:true,part:part.part,total_parts:part.total_parts};
+}
+export async function queueStagedMigration(exportId,request) {
+ if(!/^[a-f0-9]{64}$/.test(exportId||''))fail('Invalid export identifier');
+ const manifest=await readJSON('migration:upload-manifest:'+exportId,null);
+ if(!manifest||!Number.isInteger(manifest.total_parts))fail('Upload the migration parts first');
+ const body={format:'news69-migration-v2',exported_at:null,history:[],site_state:null,telegram:null,email:{settings:{},subscribers:[],tokens:[],attempts:[],events:[],messages:[],quota:[],editions:[]},publishing:{}};
+ for(let part=1;part<=manifest.total_parts;part++){
+  const data=await readJSON('migration:upload:'+exportId+':'+part,null);
+  if(!data||data.part!==part||data.total_parts!==manifest.total_parts)fail('Migration part '+part+' is missing. Upload every part and retry.');
+  if(part===1){body.exported_at=data.exported_at;body.site_state=data.core?.site_state;body.telegram=data.core?.telegram;body.email.settings=data.core?.email?.settings||{};body.publishing=data.core?.publishing||{};}
+  for(const collection of data.collections){
+   const target=collection.name==='history'?body.history:collection.name.startsWith('email.')?body.email[collection.name.slice(6)]:null;
+   if(!Array.isArray(target)||!Array.isArray(collection.items))fail('Invalid migration section '+collection.name);
+   target.push(...collection.items);
+  }
+ }
+ if(!body.site_state||!body.telegram)fail('The first migration part is incomplete');
+ const queued=await queueMigration(request,body);
+ for(let part=1;part<=manifest.total_parts;part++)await writeJSON('migration:upload:'+exportId+':'+part,{deleted:true});
+ await writeJSON('migration:upload-manifest:'+exportId,{deleted:true});
+ return queued;
 }
