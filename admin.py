@@ -212,8 +212,12 @@ def init_admin(app):
 @admin.get('/api/migration/status')
 def migration_status():
     owner()
-    archive = current_app.extensions['news_history'].query({'limit': '1'})
     settings = bridge(current_app.config, 'state')
+    return archive_migration_status(settings['revision'])
+
+
+def archive_migration_status(revision):
+    archive = current_app.extensions['news_history'].query({'limit': '1'})
     # Read only aggregate metadata. The original deploy URL does not follow domain cutovers.
     source_url = 'https://6b0b059cc9c029e98d1c300e--newss69.netlify.app/api/news/history?limit=1'
     try:
@@ -222,4 +226,5 @@ def migration_status():
     except (OSError, URLError, ValueError):
         original = None
     return jsonify(legacy_archive_total=original, archive_total=archive['total'],
-                   settings_revision=settings['revision'])
+                   settings_revision=revision,
+                   private_backend='cloudflare' if current_app.config.get('NEWS69_CLOUDFLARE_ADMIN') else 'bot')

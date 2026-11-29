@@ -8,7 +8,7 @@
     try {
       const data = await api('migration/status');
       const source = data.legacy_archive_total ?? 'unavailable';
-      status.textContent = `Seven-day archive: Netlify ${source}, Kumar2 ${data.archive_total}. Kumar2 settings revision: ${data.settings_revision}. Private record reconciliation requires the original export.`;
+      status.textContent = `Seven-day archive: Netlify ${source}, Kumar2 ${data.archive_total}. Kumar2 settings revision: ${data.settings_revision}. ${data.private_backend === 'cloudflare' ? 'Owner dashboard reads from Cloudflare D1.' : 'Owner dashboard reads from the bot database.'}`;
     } catch (error) {
       status.textContent = error.message;
     } finally {
