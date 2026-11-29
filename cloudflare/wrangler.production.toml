@@ -21,8 +21,8 @@ NEWS69_DELIVERY_CUTOVER_READY = "false"
 
 [[d1_databases]]
 binding = "NEWS69_STATE"
-database_name = "news69-state-preview"
-database_id = "e39694a9-7d22-463b-90ca-bf10f12c8b6e"
+database_name = "news69-state-production"
+database_id = "b6623e22-2397-4942-a53a-67f1620419d8"
 
 [[ratelimits]]
 name = "PASSWORD_LIMIT"

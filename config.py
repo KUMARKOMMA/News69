@@ -80,6 +80,7 @@ def load_config(*, read_dotenv: bool = True, env_path: Path | None = None) -> di
     # Validate the IANA database at startup, including on Windows via tzdata.
     ZoneInfo("Asia/Kolkata")
     values = {
+        "NEWS69_D1_SETTINGS_TOKEN": os.getenv("NEWS69_D1_SETTINGS_TOKEN", ""),
         "NEWS69_CLOUDFLARE_ADMIN": os.getenv("NEWS69_CLOUDFLARE_ADMIN", "").lower() == "true",
         "NEWS69_ADMIN_BRIDGE_SECRET": os.getenv("NEWS69_ADMIN_BRIDGE_SECRET", ""),
         "NEWS69_ADMIN_PASSWORD_HASH": os.getenv("NEWS69_ADMIN_PASSWORD_HASH", "").strip(),
