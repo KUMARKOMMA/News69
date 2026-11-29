@@ -5,7 +5,10 @@ import hashlib
 import json
 from threading import Lock, Thread
 from time import sleep, monotonic
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+from werkzeug.exceptions import BadRequest, ServiceUnavailable
 from services.admin_settings import bridge
 
 log=logging.getLogger(__name__)
@@ -61,6 +64,21 @@ class NewsHistoryService:
                 if not self.pending and not self.running:return True
             if monotonic()>=deadline:return False
             sleep(min(0.1,max(0,deadline-monotonic())))
-    def query(self,params):
-        return bridge(self.config,'history?'+urlencode(params))
+    def query(self, params):
+        url = 'https://news69-worker.kommasvjc.workers.dev/api/news/history'
+        if params:
+            url += '?' + urlencode(params)
+        request = Request(url, headers={'Accept': 'application/json', 'User-Agent': 'News69-Kumar2/1.0'})
+        try:
+            with urlopen(request, timeout=8) as response:
+                archive = json.load(response)
+        except HTTPError as error:
+            if error.code == 400:
+                raise BadRequest('Invalid archive filter') from error
+            raise ServiceUnavailable('News archive is temporarily unavailable') from error
+        except (URLError, OSError, ValueError) as error:
+            raise ServiceUnavailable('News archive is temporarily unavailable') from error
+        if not isinstance(archive, dict) or not isinstance(archive.get('items'), list) or 'total' not in archive:
+            raise ServiceUnavailable('News archive returned an incomplete response')
+        return archive
 
