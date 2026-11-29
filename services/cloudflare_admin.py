@@ -79,7 +79,20 @@ def install_cloudflare_admin(app):
         if not app.config.get('NEWS69_CLOUDFLARE_ADMIN'):
             return None
         if request.path.rstrip('/') == '/admin/login' and request.method == 'GET':
-            return render_template('admin_password_login.html', login_csrf='', configured=False)
+            login = worker_response('login-config', app.config['ADMIN_ORIGIN'])
+            if login.status_code != 200:
+                return render_template('admin_password_login.html', login_csrf='', configured=False), login.status_code
+            settings = login.get_json(silent=True)
+            if not isinstance(settings, dict):
+                raise ServiceUnavailable('Owner dashboard backend unavailable')
+            page = Response(render_template('admin_password_login.html',
+                                            login_csrf=settings.get('csrf', ''),
+                                            configured=settings.get('available') is True),
+                            content_type='text/html; charset=utf-8')
+            for cookie in login.headers.getlist('Set-Cookie'):
+                page.headers.add('Set-Cookie', cookie)
+            page.headers['Cache-Control'] = 'no-store'
+            return page
         if not request.path.startswith('/admin/api/'):
             return None
         action = request.path.removeprefix('/admin/api/')
