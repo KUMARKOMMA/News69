@@ -2,6 +2,9 @@
 import hashlib
 import hmac
 import secrets
+import json
+from urllib.error import URLError
+from urllib.request import urlopen
 import time
 from datetime import timedelta
 from dataclasses import asdict
@@ -205,3 +208,18 @@ def init_admin(app):
 
 
 
+
+@admin.get('/api/migration/status')
+def migration_status():
+    owner()
+    archive = current_app.extensions['news_history'].query({'limit': '1'})
+    settings = bridge(current_app.config, 'state')
+    # Read only aggregate metadata. The original deploy URL does not follow domain cutovers.
+    source_url = 'https://6b0b059cc9c029e98d1c300e--newss69.netlify.app/api/news/history?limit=1'
+    try:
+        with urlopen(source_url, timeout=8) as response:
+            original = json.load(response).get('total')
+    except (OSError, URLError, ValueError):
+        original = None
+    return jsonify(legacy_archive_total=original, archive_total=archive['total'],
+                   settings_revision=settings['revision'])
