@@ -24,12 +24,24 @@ def default_sources():
 
 
 def bridge(config,path,*,method='GET',payload=None):
-    secret=config.get('NEWS69_ADMIN_BRIDGE_SECRET','')
+    token = config.get('NEWS69_D1_SETTINGS_TOKEN', '')
+    use_worker = path == 'state' and bool(token)
+    secret = token if use_worker else config.get('NEWS69_ADMIN_BRIDGE_SECRET', '')
     if len(secret)<32:raise ServiceUnavailable('Owner administration is not configured')
     kwargs={'headers':{'Authorization':'Bearer '+secret}}
     if payload is not None:kwargs['json']=payload
-    try:return json.loads(fetch(config.get('NEWS69_BOT_ORIGIN',BOT_ORIGIN)+'/bridge/news69/'+path,method=method,
-                                   timeout=ADMIN_BRIDGE_TIMEOUT,max_timeout=ADMIN_BRIDGE_TIMEOUT,**kwargs))
+    if use_worker:
+        url = 'https://news69-worker.kommasvjc.workers.dev/admin/api/state'
+        kwargs['allow_redirects'] = False
+    else:
+        url = config.get('NEWS69_BOT_ORIGIN', BOT_ORIGIN) + '/bridge/news69/' + path
+    try:
+        value = json.loads(fetch(url, method=method, timeout=ADMIN_BRIDGE_TIMEOUT,
+                                 max_timeout=ADMIN_BRIDGE_TIMEOUT, **kwargs))
+        if use_worker:
+            value.pop('ai_available', None)
+            value.pop('csrf', None)
+        return value
     except Exception as error:
         response=getattr(error,'response',None)
         status=getattr(response,'status_code',None)
