@@ -19,6 +19,7 @@ app = Flask(__name__, template_folder=str(root / "templates"))
 app.config.update(ADMIN_ORIGIN=origin, NEWS69_ADMIN_BRIDGE_SECRET="synthetic-bridge-" * 3,
                   NEWS69_D1_SETTINGS_TOKEN=os.environ["NEWS69_D1_SETTINGS_TOKEN"],
                   NEWS69_ADMIN_PASSWORD_HASH=generate_password_hash("fixture-owner", method="pbkdf2:sha256:600000"))
+app.jinja_env.globals["site"] = {"name": "News69"}
 init_admin(app)
 app.extensions["site_settings"] = SettingsService(app)
 client = app.test_client()
