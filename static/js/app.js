@@ -829,7 +829,7 @@ function updateConnection() {
 function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuotes); }
 function refreshNews(replace = false, explicit = false) {
   const scope = newsScope();
-  const query = new URLSearchParams({ region: state.region, sector: state.sector, source: state.source, q: state.query, limit: "10000" });
+  const query = new URLSearchParams({ region: state.region, sector: state.sector, source: state.source, q: state.query, limit: "200" });
   return requestData("news", "/api/news?" + query.toString(), data => {
     if (scope === newsScope()) renderNews(data, explicit);
   }, 90000, replace);
