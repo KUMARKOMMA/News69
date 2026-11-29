@@ -32,6 +32,7 @@ from legal import PAGES, UPDATED, CONTACT
 from services.admin_settings import SettingsService, DEFAULT_SETTINGS
 from services.history import NewsHistoryService
 from admin import init_admin
+from services.cloudflare_admin import install_cloudflare_admin
 from services.scheduled_news import tasks, ScheduledNewsRefresh
 
 web = Blueprint('web', __name__)
@@ -342,6 +343,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     app.register_blueprint(seo)
     app.extensions['site_settings'] = SettingsService(app)
     init_admin(app)
+    install_cloudflare_admin(app)
     from services.email_routes import install_email
     install_email(app)
     app.extensions['scheduled_news'] = ScheduledNewsRefresh(app)
