@@ -74,8 +74,8 @@ def legal_page(page):
 
 @api.get('/quotes')
 def quotes():
-    result = current_app.extensions['background_reads'].snapshot('quotes')
-    return jsonify(result), 503 if result['status'] == 'unavailable' else 200
+    return shared_snapshot_or_local('quotes', 'quotes')
+
 
 
 @api.get('/news/version')
@@ -91,6 +91,11 @@ def news_version():
 @api.get('/market-data/version')
 def market_data_version():
     """Lightweight version and schedule metadata for saved quote/calendar snapshots."""
+    shared = shared_public_feed('market-data/version')
+    if shared.status_code == 200:
+        metadata = shared.get_json()
+        if isinstance(metadata, dict) and all(key in metadata for key in ('quotes', 'events', 'server_time')):
+            return shared
     cache = current_app.extensions['market_cache']
     scheduler = current_app.extensions['scheduled_market_data']
     now = now_iso()
@@ -213,8 +218,8 @@ def article_summary(article_id):
 
 @api.get('/events')
 def events():
-    result = current_app.extensions['background_reads'].snapshot('events')
-    return jsonify(result), 503 if result['status'] == 'unavailable' else 200
+    return shared_snapshot_or_local('events', 'events')
+
 
 
 @api.get('/summary')
@@ -227,7 +232,18 @@ def summary():
 
 @api.get('/weekly')
 def weekly():
-    result = current_app.extensions['background_reads'].snapshot('weekly')
+    return shared_snapshot_or_local('weekly', 'items')
+
+
+
+def shared_snapshot_or_local(name, item_key):
+    response = shared_public_feed(name)
+    if response.status_code == 200:
+        payload = response.get_json()
+        if isinstance(payload, dict) and payload.get('status') in ('ok', 'degraded'):
+            if isinstance(payload.get(item_key), list) and payload[item_key]:
+                return response
+    result = current_app.extensions['background_reads'].snapshot(name)
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
@@ -242,9 +258,12 @@ def shared_public_feed(path, params=None):
             payload = current_app.json.load(response)
         return jsonify(payload)
     except HTTPError as exc:
-        return jsonify(error={'message': 'Shared feed temporarily unavailable'}), exc.code
+        code = exc.code
     except (URLError, OSError, ValueError):
-        return jsonify(error={'message': 'Shared feed temporarily unavailable'}), 503
+        code = 503
+    response = jsonify(error={'message': 'Shared feed temporarily unavailable'})
+    response.status_code = code
+    return response
 
 
 @api.get('/schedule')
