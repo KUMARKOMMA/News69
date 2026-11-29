@@ -32,6 +32,10 @@ function renderSettingsClient(request) {
   return token?.length >= 32 && new URL(request.url).pathname === "/admin/api/state"
     && safeEqual(request.headers.get("authorization"), "Bearer " + token);
 }
+function renderBridgeClient(request) {
+  const token = process.env.NEWS69_ADMIN_BRIDGE_SECRET;
+  return token?.length >= 32 && safeEqual(request.headers.get("authorization"), "Bearer " + token);
+}
 function cookieValue(request) {
   const raw = request.headers.get("cookie") || "";
   const part = raw.split(";").map((item) => item.trim()).find((item) => item.startsWith(cookieName + "="));
@@ -62,6 +66,7 @@ function cookieHeader(token, maxAge = 1800) {
   return `${cookieName}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Strict`;
 }
 async function requireOwner(request) {
+  if (renderBridgeClient(request)) return { actor: "Render owner", csrf: request.headers.get("x-csrf-token") || "" };
   const token = cookieValue(request);
   if (!token) return null;
   const payload = signedPayload(token);
@@ -76,7 +81,7 @@ async function requireCsrf(request) {
   if (!session) throw Object.assign(new Error("Sign in through your Telegram owner dashboard"), { status: 401 });
   if (!originMatches(request)) throw Object.assign(new Error("Origin rejected"), { status: 403 });
   const supplied = request.headers.get("x-csrf-token") || "";
-  if (!supplied || !safeEqual(supplied, session.csrf)) throw Object.assign(new Error("Invalid request token"), { status: 403 });
+  if (!supplied || (!renderBridgeClient(request) && !safeEqual(supplied, session.csrf))) throw Object.assign(new Error("Invalid request token"), { status: 403 });
   return session;
 }
 function compose(value, csrf = undefined) {
