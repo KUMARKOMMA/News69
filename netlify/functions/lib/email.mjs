@@ -219,8 +219,11 @@ export async function runEmail(){
    if(!doc)outcome={status:'failed',error:'Edition unavailable'};
    else try{
     if(job.kind==='test')await verifyEmailProvider(true);
-    const payload=renderEmail(job,doc,job.sub);const response=await brevo('/smtp/email',payload);
-    outcome=response.ok&&response.data.messageId?{status:'sent',provider_id:response.data.messageId}:response.status===429?{status:'failed',error:'Provider rate limit; no automatic resend'}:response.status>=500||response.ok?{status:'uncertain',error:'Provider result unconfirmed; no automatic resend'}:{status:'failed',error:'Provider rejected request'};
+    const payload=renderEmail(job,doc,job.sub);
+    if(job.kind==='test')payload.headers={IdempotencyKey:job.id.slice(5)};
+    const response=await brevo('/smtp/email',payload);
+    const providerCode=/^[a-z_]{1,48}$/.test(response.data?.code||'')?', '+response.data.code:'';
+    outcome=response.ok&&response.data.messageId?{status:'sent',provider_id:response.data.messageId}:response.status===429?{status:'failed',error:'Provider rate limit; no automatic resend'}:response.status>=500||response.ok?{status:'uncertain',error:'Provider result unconfirmed; no automatic resend'}:{status:'failed',error:'Provider rejected request (HTTP '+response.status+providerCode+')'};
    }catch{outcome={status:'uncertain',error:'Delivery unconfirmed; no automatic resend'};}
    const record=await mutateJSON(KEY,emptyEmail(),s=>{const j=s.jobs.find(j=>j.id===job.id);if(j?.status==='sending')Object.assign(j,outcome,{updated_at:iso()});return structuredClone(j||null);});if(record)await mutateJSON('email:deliveries:'+iso().slice(0,10),[],rows=>{if(!rows.some(x=>x.id===record.id))rows.push(record);});processed++;
   }

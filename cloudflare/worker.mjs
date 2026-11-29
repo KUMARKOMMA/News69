@@ -10,6 +10,7 @@ import admin from "./.generated/functions/admin.mjs";
 import poch from "./.generated/functions/poch-login.mjs";
 import password from "./.generated/functions/password-login.mjs";
 import email from "./.generated/functions/email-public.mjs";
+import { runEmail } from "./.generated/functions/lib/email.mjs";
 import { runBackground } from "./.generated/functions/data-refresh-background.mjs";
 import { takeNextBackgroundJob } from "./.generated/functions/lib/background.mjs";
 
@@ -100,6 +101,13 @@ export default {
 
   async scheduled(controller, env) {
     const request = new Request("https://news69-timers-preview.invalid/");
+    if (isProduction(env)) {
+      try {
+        await runEmail();
+      } catch (error) {
+        console.error("Scheduled News69 email processing failed", error?.name || "Error");
+      }
+    }
     await enqueueDue(request, controller.scheduledTime);
     for (let count = 0; count < 2; count++) {
       const job = await takeNextBackgroundJob();
