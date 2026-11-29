@@ -4,7 +4,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from flask import Response, jsonify, render_template, request
+import json
+from flask import Response, current_app, jsonify, render_template, request, session
 from werkzeug.exceptions import BadRequest, Forbidden, ServiceUnavailable
 
 WORKER = 'https://news69-worker.kommasvjc.workers.dev'
@@ -26,6 +27,11 @@ class NoRedirect(HTTPRedirectHandler):
 
 def worker_response(action, admin_origin):
     headers = {'Accept': 'application/json', 'User-Agent': 'News69-Kumar2/1.0'}
+    bridge_token = (current_app.config.get('NEWS69_D1_SETTINGS_TOKEN', '')
+                    if action == 'state' else current_app.config.get('NEWS69_ADMIN_BRIDGE_SECRET', ''))
+    if len(bridge_token) < 32:
+        raise ServiceUnavailable('Owner dashboard backend unavailable')
+    headers['Authorization'] = 'Bearer ' + bridge_token
     body = None
     if request.method == 'POST':
         if request.headers.get('Origin') != admin_origin:
@@ -59,6 +65,11 @@ def worker_response(action, admin_origin):
                                 content_type=stream.headers.get('Content-Type','application/json'))
             if action == 'backup' and stream.status == 200:
                 response.headers['Content-Disposition'] = 'attachment; filename="news69-settings-backup.json"'
+            if action == 'state' and stream.status == 200:
+                value = json.loads(payload)
+                if isinstance(value, dict):
+                    value['csrf'] = session.get('csrf', '')
+                    response.set_data(json.dumps(value, separators=(',', ':')))
             for raw in stream.headers.get_all('Set-Cookie', []):
                 parsed = SimpleCookie()
                 parsed.load(raw)
@@ -79,26 +90,20 @@ def install_cloudflare_admin(app):
         if not app.config.get('NEWS69_CLOUDFLARE_ADMIN'):
             return None
         if request.path.rstrip('/') == '/admin/login' and request.method == 'GET':
-            login = worker_response('login-config', app.config['ADMIN_ORIGIN'])
-            if login.status_code != 200:
-                return render_template('admin_password_login.html', login_csrf='', configured=False), login.status_code
-            settings = login.get_json(silent=True)
-            if not isinstance(settings, dict):
-                raise ServiceUnavailable('Owner dashboard backend unavailable')
-            page = Response(render_template('admin_password_login.html',
-                                            login_csrf=settings.get('csrf', ''),
-                                            configured=settings.get('available') is True),
-                            content_type='text/html; charset=utf-8')
-            for cookie in login.headers.getlist('Set-Cookie'):
-                page.headers.add('Set-Cookie', cookie)
-            page.headers['Cache-Control'] = 'no-store'
-            return page
+            return None
         if not request.path.startswith('/admin/api/'):
             return None
         action = request.path.removeprefix('/admin/api/')
+        if action in {'login-config', 'password-session', 'logout'}:
+            return None
         allowed = READS if request.method == 'GET' else WRITES if request.method == 'POST' else ()
         if action not in allowed:
             return jsonify(error={'message': 'Unknown owner operation'}), 404
+        from admin import csrf, owner
+        if request.method == 'GET':
+            owner()
+        elif request.method == 'POST':
+            csrf()
         if action == 'migration/status':
             state = worker_response('state', app.config['ADMIN_ORIGIN'])
             if state.status_code != 200:
