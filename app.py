@@ -1,6 +1,10 @@
 """Single Flask application with web/API blueprints and isolated service state."""
 
 import logging
+import secrets
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 from threading import BoundedSemaphore, Lock, Thread
 from time import monotonic
 import re
@@ -13,7 +17,7 @@ from config import load_config
 from providers.fyers_provider import FyersProvider
 from providers.yfinance_provider import YFinanceProvider
 from services.cache import MemoryTTLCache
-from services.bandwidth import optimize_response, snapshot_signature
+from services.bandwidth import optimize_response
 from services.common import now_iso
 from services.events import EventsService
 from services.news import NewsService, REGIONS
@@ -46,8 +50,9 @@ def site_values():
 @web.get('/commodities/', defaults={'current_tab': 'assets'})
 @web.get('/', defaults={'current_tab': 'news'})
 def index(current_tab):
+    g.dashboard_nonce = secrets.token_urlsafe(24)
     from dashboard_pages import ORIGIN, PAGES
-    return render_template('index.html', dashboard_pages=PAGES, current_tab=current_tab, public_origin=ORIGIN, summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'], news_feeds=service('news').feeds)
+    return render_template('index.html', dashboard_nonce=g.dashboard_nonce, dashboard_pages=PAGES, current_tab=current_tab, public_origin=ORIGIN, summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'], news_feeds=service('news').feeds)
 
 
 @web.get('/googleb49f8518abba544b.html')
@@ -226,37 +231,48 @@ def weekly():
     return jsonify(result), 503 if result['status'] == 'unavailable' else 200
 
 
-def telegram_snapshot():
-    """Share the verified TTL snapshot across page and version requests."""
-    result = service('telegram').snapshot()
-    return {**result, 'version': snapshot_signature(result)}
+def shared_public_feed(path, params=None):
+    """Read only the public Worker snapshot. Keep visitor credentials on Render."""
+    url = 'https://news69-worker.kommasvjc.workers.dev/api/' + path
+    if params:
+        url += '?' + urlencode(params)
+    upstream = Request(url, headers={'Accept': 'application/json', 'User-Agent': 'News69-Kumar2/1.0'})
+    try:
+        with urlopen(upstream, timeout=8) as response:
+            payload = current_app.json.load(response)
+        return jsonify(payload)
+    except HTTPError as exc:
+        return jsonify(error={'message': 'Shared feed temporarily unavailable'}), exc.code
+    except (URLError, OSError, ValueError):
+        return jsonify(error={'message': 'Shared feed temporarily unavailable'}), 503
+
+
+@api.get('/schedule')
+def public_schedule():
+    return shared_public_feed('schedule')
+
+
+@api.get('/site')
+def public_site():
+    values = site_values()
+    fields = ('name', 'contact', 'email', 'telegram_url', 'tab_labels')
+    return jsonify(settings={key: values[key] for key in fields if key in values})
 
 
 @api.get('/telegram/version')
 def telegram_version():
-    result = telegram_snapshot()
-    return jsonify({key: result.get(key) for key in
-                    ('status', 'version', 'updated_at', 'refreshing', 'note')}), 503 if result['status'] == 'unavailable' else 200
+    return shared_public_feed('telegram/version')
 
 
 @api.get('/telegram')
 def telegram():
-    # Legacy callers remain compatible; paged readers never bypass the shared TTL.
-    paged = 'page' in request.args
-    if paged:
-        try:
-            page = max(1, int(request.args['page']))
-        except (TypeError, ValueError):
-            raise BadRequest('Invalid page') from None
-        result = telegram_snapshot()
-        items = result.get('items', [])
-        total = len(items)
-        page = min(page, max(1, (total + 9) // 10))
-        result = {**result, 'items': items[(page - 1) * 10:page * 10],
-                  'page': page, 'page_size': 10, 'total': total}
-    else:
-        result = service('telegram').refresh_now() if request.args.get('refresh') == '1' else service('telegram').snapshot()
-    return jsonify(result), 503 if result['status'] == 'unavailable' else 200
+    params = {}
+    if 'page' in request.args:
+        page = request.args.get('page', type=int)
+        if page is None or page < 1:
+            raise BadRequest('Invalid page')
+        params['page'] = page
+    return shared_public_feed('telegram', params)
 
 
 @api.get('/health')
@@ -352,6 +368,12 @@ def create_app(test_config: Mapping | None = None) -> Flask:
             policy = response.headers['Content-Security-Policy']
             policy = policy.replace("script-src 'self'", "script-src 'self' https://www.googletagmanager.com")
             policy = policy.replace("connect-src 'self'", "connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com")
+            response.headers['Content-Security-Policy'] = policy
+        if request.endpoint == 'web.index' and g.get('dashboard_nonce'):
+            nonce = "'nonce-" + g.dashboard_nonce + "'"
+            policy = response.headers['Content-Security-Policy']
+            policy = policy.replace("script-src 'self'", "script-src 'self' " + nonce)
+            policy = policy.replace("style-src 'self'", "style-src 'self' " + nonce + "; style-src-attr 'unsafe-inline'")
             response.headers['Content-Security-Policy'] = policy
         # Reopening the dashboard must fetch the current deployed HTML.
         if response.is_json or request.path.startswith('/admin') or request.endpoint in ('web.index', 'web.legal_page'):

@@ -9,7 +9,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<script>
+<script nonce="{{ dashboard_nonce }}">
 (() => {
   const restricted = new Set({{ disabled.tabs|tojson }});
   const latest = {{ dashboard_pages['news'].path|tojson }};
@@ -61,7 +61,7 @@
   });
 })();
 </script>
-<style>.checking-tab-access body { visibility: hidden; }</style>
+<style nonce="{{ dashboard_nonce }}">.checking-tab-access body { visibility: hidden; }</style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4342943313594740"
      crossorigin="anonymous"></script>
   <meta charset="utf-8">
@@ -71,7 +71,7 @@
   <title>{{ page.title }}</title>
   <link rel="canonical" href="{{ public_origin }}{{ page.path }}">
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
-  <script>
+  <script nonce="{{ dashboard_nonce }}">
     try {
       const theme = localStorage.getItem('k69-news-theme') || {{ (site.theme or 'dark')|tojson }};
       if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
@@ -90,7 +90,7 @@
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='css/email_digest.css',v='email-1') }}"><script src="{{ url_for('static',filename='js/email_subscription.js',v='email-1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/tab_themes.css', v='1') }}"><script src="{{ url_for('static', filename='js/tab_themes.js', v='1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/news_filters.css', v='1') }}"><script src="{{ url_for('static', filename='js/news_filters.js', v='1') }}" defer></script><style>
+<link rel="stylesheet" href="{{ url_for('static',filename='css/email_digest.css',v='email-1') }}"><script src="{{ url_for('static',filename='js/email_subscription.js',v='email-1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/tab_themes.css', v='1') }}"><script src="{{ url_for('static', filename='js/tab_themes.js', v='1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/news_filters.css', v='1') }}"><script src="{{ url_for('static', filename='js/news_filters.js', v='1') }}" defer></script><style nonce="{{ dashboard_nonce }}">
 .mobile-reader,.mobile-sheet{display:none}
 .dashboard-js body:not(.news-filters-ready) :is(#news-source-tabs,#sector-filters,#region-filters){visibility:hidden;position:absolute;pointer-events:none}
 @media(max-width:600px){
@@ -149,7 +149,7 @@
   #show-fresh-news:not([hidden]){bottom:calc(66px + env(safe-area-inset-bottom))}
 }
 </style>
-<script>
+<script nonce="{{ dashboard_nonce }}">
 // Filters are built by a document listener. Initialize mobile controls as the same event bubbles to window.
 window.addEventListener('DOMContentLoaded',()=>{
  const by=id=>document.getElementById(id), small=matchMedia('(max-width:600px)');
@@ -259,7 +259,7 @@ window.addEventListener('DOMContentLoaded',()=>{
  if (!location.hostname.startsWith('news69-timers-preview.')) menuAction('Refresh','↻', () => by('refresh').click());
  small.addEventListener('change',()=>{if(!small.matches)close()});
 });
-</script><style>
+</script><style nonce="{{ dashboard_nonce }}">
 </style>
 </head>
 <body class="{{ 'tab-themes' if site.tab_themes_enabled else '' }}" data-tab-theme="{{ current_tab }}" data-site="{{ site|tojson|forceescape }}" data-article-ai="{{ 'true' if article_ai_enabled else 'false' }}">
