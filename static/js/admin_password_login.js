@@ -46,6 +46,8 @@ form.addEventListener('submit', async event => {
 
 
 (async () => {
+  // Flask renders the sign-in state and CSRF token with the page.
+  if (form.dataset.csrf) return;
   submit.disabled = true;
   try {
     const response = await fetch('/admin/api/login-config', {credentials:'same-origin', cache:'no-store'});
