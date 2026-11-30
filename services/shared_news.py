@@ -27,19 +27,21 @@ class SharedNews:
         self.logger = logger
         self.lock = Lock()
         self.retry_after = 0
+        self.scheduled_version = ''
 
-    def sync(self, *, wait=0):
-        self._start_sync()
+    def sync(self, *, wait=0, scheduled_version=''):
+        self._start_sync(scheduled_version)
         if wait and self.lock.acquire(timeout=wait):
             self.lock.release()
 
-    def _start_sync(self):
+    def _start_sync(self, scheduled_version):
         if not self.lock.acquire(blocking=False):
             return
         now = monotonic()
-        if now < self.retry_after:
+        if now < self.retry_after and scheduled_version <= self.scheduled_version:
             self.lock.release()
             return
+        self.scheduled_version = max(scheduled_version, self.scheduled_version)
         self.retry_after = now + SYNC_INTERVAL_SECONDS
         try:
             Thread(target=self._refresh, name='shared-news-snapshot', daemon=True).start()
