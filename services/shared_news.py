@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 from threading import Lock, Thread
 from time import monotonic
-from urllib.error import URLError
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 
@@ -44,7 +44,10 @@ class SharedNews:
 
     def _refresh(self):
         try:
-            request = Request(SNAPSHOT_URL, headers={'Accept': 'application/json'})
+            request = Request(SNAPSHOT_URL, headers={
+                'Accept': 'application/json',
+                'User-Agent': 'News69-Kumar2/1.0',
+            })
             with urlopen(request, timeout=self.news.timeout) as response:
                 body = response.read(MAX_SNAPSHOT_BYTES + 1)
             if len(body) > MAX_SNAPSHOT_BYTES:
@@ -63,7 +66,10 @@ class SharedNews:
                 current = self.news.cache.get(self.news.key, allow_stale=True) or {}
                 if timestamp > snapshot_timestamp(current):
                     self.news.cache.set(self.news.key, snapshot, self.news.ttl)
-        except (URLError, OSError, ValueError):
-            self.logger.warning('Shared news snapshot unavailable; retaining saved headlines')
+        except HTTPError as error:
+            self.logger.warning('Shared news snapshot HTTP %d; retaining saved headlines', error.code)
+        except (OSError, ValueError) as error:
+            self.logger.warning('Shared news snapshot unavailable (%s); retaining saved headlines',
+                                type(error).__name__)
         finally:
             self.lock.release()
