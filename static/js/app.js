@@ -1567,7 +1567,9 @@ refreshAll();
       view.countdown.textContent = unavailable ? 'Update timer unavailable' : ['queued', 'running'].includes(data.status) ? 'Updating…' : seconds ? 'Updates in ' + countdown : 'Updating soon…';
       const active = !document.getElementById('panel-' + panel).hidden;
       if (!active || document.hidden || (panel === 'news' && historyView)) continue;
-      if (data.last_success_at && loaded[panel] !== data.last_success_at) reload(panel, data).catch(() => {});
+      const newerSnapshot = panel === 'news' && Number.isFinite(Date.parse(data.snapshot_version)) &&
+        (!state.news?.cache?.updated_at || Date.parse(data.snapshot_version) > Date.parse(state.news.cache.updated_at));
+      if (newerSnapshot || (data.last_success_at && loaded[panel] !== data.last_success_at)) reload(panel, data).catch(() => {});
       if (panel === 'news' && Date.now() >= nextEarlyScheduleCheck) {
         const next = Date.parse(data.next_at);
         const due = next - data.interval_seconds * 1000;

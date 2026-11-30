@@ -288,8 +288,11 @@ def shared_public_feed(path, params=None):
 def public_schedule():
     response = shared_public_feed('schedule')
     if response.status_code == 200:
-        news_schedule = response.get_json().get('datasets', {}).get('news', {})
+        payload = response.get_json()
+        news_schedule = payload.get('datasets', {}).get('news', {})
         sync_shared_news(scheduled_version=news_schedule.get('last_success_at') or '')
+        news_schedule['snapshot_version'] = current_app.extensions['market_cache'].inspect('news')['updated_at']
+        return jsonify(payload)
     return response
 
 
