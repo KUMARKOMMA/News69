@@ -16,7 +16,19 @@
 [functions]
   node_bundler = "esbuild"
 
-# Send the default Netlify hostname to the public domain before path rewrites.
+# Point the Netlify website aliases to the public domain before path rewrites.
+[[redirects]]
+  from = "https://newss69.netlify.app/*"
+  to = "https://news69.online/:splat"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://main--newss69.netlify.app/*"
+  to = "https://news69.online/:splat"
+  status = 301
+  force = true
+
 [[redirects]]
   from = "/events/*"
   to = "/#maintenance"
@@ -39,12 +51,6 @@
   from = "/commodities"
   to = "/#maintenance"
   status = 302
-  force = true
-
-[[redirects]]
-  from = "https://newss69.netlify.app/*"
-  to = "https://news69.online/:splat"
-  status = 301
   force = true
 
 [[redirects]]
