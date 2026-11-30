@@ -14,33 +14,11 @@ import { runEmail } from "./.generated/functions/lib/email.mjs";
 import { runBackground } from "./.generated/functions/data-refresh-background.mjs";
 import { takeNextBackgroundJob } from "./.generated/functions/lib/background.mjs";
 
-const publicSettingsUrl = "https://news69.online/.netlify/functions/api/site";
 const isProduction = env => env.NEWS69_TIMER_DEMO !== "true";
 
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
-    if (isProduction(env) && path === "/api/site" && request.method === "GET") {
-      const response = await fetch(publicSettingsUrl, { headers: { Accept: "application/json" }, cache: "no-store" });
-      if (!response.ok) return response;
-      const result = new Response(response.body, response);
-      try {
-        const config = await result.clone().json();
-        const revision = config.schedule_revision;
-        if (Number.isSafeInteger(revision) && revision >= 0) {
-          const values = validateIntervals(config.settings.collection_intervals || defaults);
-          const key = "snapshot:interval-config";
-          const current = await readJSON(key, null);
-          if (!current || current.revision < revision) {
-            await mutateJSON(key, { revision: -1 }, record => {
-              if (record.revision < revision) Object.assign(record, { revision, values });
-            });
-          }
-          result.headers.set("X-News69-Schedule-Revision", String(revision));
-        }
-      } catch (error) { console.error("Schedule sync failed", error.name); }
-      return result;
-    }
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     if (path === "/api/preview/run" && env.NEWS69_TIMER_DEMO === "true" && request.method === "POST") {
       if (request.headers.get("origin") !== new URL(request.url).origin) return new Response("Origin rejected", { status: 403 });
@@ -96,7 +74,7 @@ export default {
     } else if (isProduction(env) && ["/api/telegram", "/api/telegram/version"].includes(path)) {
       snapshotsReady = Boolean(await readJSON("telegram:public-snapshot", null));
     }
-    return handler(request, { ip, publicSettingsUrl: isProduction(env) ? publicSettingsUrl : undefined, scheduledSnapshotsOnly: snapshotsReady, scheduler: "Cloudflare Cron Triggers", storage: "Cloudflare D1" });
+    return handler(request, { ip, scheduledSnapshotsOnly: snapshotsReady, scheduler: "Cloudflare Cron Triggers", storage: "Cloudflare D1" });
   },
 
   async scheduled(controller, env) {
