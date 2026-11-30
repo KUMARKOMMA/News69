@@ -1,11 +1,11 @@
 name = "news69-worker"
-main = "worker.mjs"
+main = "production.mjs"
 compatibility_date = "2025-10-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 [build]
-command = "node prepare.mjs"
+command = "cd .. && python scripts/build_netlify.py && python scripts/build_worker_assets.py && cd cloudflare && node prepare.mjs"
 cwd = "."
 
 [alias]
@@ -13,11 +13,12 @@ cwd = "."
 "cheerio" = "cheerio/slim"
 
 [vars]
-NEWS69_RUNTIME_CONTEXT = "preview"
+NEWS69_RUNTIME_CONTEXT = "production"
+NEWS69_PUBLIC_URL = "https://news69-worker.kommasvjc.workers.dev"
 NEWS69_TIMER_DEMO = "false"
-EMAIL_DELIVERY_ENABLED = "false"
-NEWS69_PUBLISH_ENABLED = "false"
-NEWS69_DELIVERY_CUTOVER_READY = "false"
+EMAIL_DELIVERY_ENABLED = "true"
+NEWS69_PUBLISH_ENABLED = "true"
+NEWS69_DELIVERY_CUTOVER_READY = "true"
 
 [[d1_databases]]
 binding = "NEWS69_STATE"
