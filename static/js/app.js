@@ -210,7 +210,7 @@ function showFailure(name) {
   const labels = { quotes: "Quotes", news: "News", events: "Calendar", summary: "Daily summary", weekly: "Weekly report" };
   const notice = $(name + "-notice");
   if (notice) notice.textContent = labels[name] + " could not refresh. " +
-    (state[name] ? "Showing the previous response; it may be out of date." : "Check your connection and try again.");
+    (state[name] || (name === 'news' && hasHomepageHeadlines()) ? "Showing saved data; it may be out of date." : "Check your connection and try again.");
   if (name === "quotes") {
     $("indices").setAttribute("aria-busy", "false"); $("assets").setAttribute("aria-busy", "false");
     if (!state.quotes) {
@@ -224,7 +224,7 @@ function showFailure(name) {
     $("refresh-news").disabled = false;
     $("refresh-news").textContent = "↻ Reload saved news";
     $("news-list").setAttribute("aria-busy", "false");
-    if (!state.news) empty($("news-list"), "Headlines unavailable", "No fresh response from the news service.", refreshNews);
+    if (!state.news && !hasHomepageHeadlines()) empty($("news-list"), "Headlines unavailable", "No fresh response from the news service.", refreshNews);
   }
   if (name === "events") {
     $("events").setAttribute("aria-busy", "false");
@@ -530,6 +530,9 @@ function readingNews() {
   return state.newsPage > 1 || list.contains(document.activeElement) ||
     (window.scrollY > 0 && list.getBoundingClientRect().top < window.innerHeight);
 }
+function hasHomepageHeadlines() {
+  return Boolean($('news-list').querySelector('.homepage-headline'));
+}
 function renderNews(data) {
   const scope = newsScope();
   if (!data.browser_cached && data.cache?.updated_at) receivedNewsVersion = data.cache.updated_at;
@@ -543,7 +546,7 @@ function renderNews(data) {
   $('refresh-news').disabled = Boolean(data.refreshing);
   $('refresh-news').textContent = data.refreshing ? 'Refreshing feeds…' : '↻ Reload saved news';
   saveNewsPreview(data);
-  if (state.news?.items?.length && displayedNewsScope === scope &&
+  if (((state.news?.items?.length && displayedNewsScope === scope) || hasHomepageHeadlines()) &&
       (data.status === 'unavailable' || (data.refreshing && !data.items?.length))) return;
   showNewsSnapshot(data);
 }
@@ -1016,8 +1019,11 @@ function setToday() {
 setToday(); setClock();
 setInterval(setClock, 1000);
 loading($("indices"), 10, "quote"); loading($("assets"), 3, "news");
-loading($("news-list"), 5, "news"); loading($("events"), 3, "news");
-restoreNewsPreview();
+if (!hasHomepageHeadlines()) {
+  loading($("news-list"), 5, "news");
+  restoreNewsPreview();
+}
+loading($("events"), 3, "news");
 restorePanelPreviews();
 // Inactive panels load only when selected.
 setInterval(poll, 60000);
