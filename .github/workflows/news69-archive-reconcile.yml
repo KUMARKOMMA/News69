@@ -1,0 +1,76 @@
+name: Compare the live News69 archives
+on:
+  pull_request:
+    branches: [main]
+    paths: [.github/workflows/news69-archive-reconcile.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.head_ref == 'work/news69-archive-reconcile'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Compare read-only public archive feeds
+        run: |
+          python3 - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          from datetime import datetime, timezone
+          from urllib.request import Request, urlopen
+          from urllib.parse import urlencode, urlsplit
+          import base64
+          import gzip
+          import json
+          import time
+
+          stamp = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+          hosts = ('https://news69.online', 'https://news69-worker.kommasvjc.workers.dev')
+
+          def read_page(host, offset):
+              query = urlencode({'as_of': stamp, 'limit': 100, 'offset': offset})
+              request = Request(host + '/api/news/history?' + query,
+                                headers={'Accept': 'application/json', 'User-Agent': 'News69-archive-review/1.0'})
+              for attempt in range(3):
+                  try:
+                      with urlopen(request, timeout=25) as reply:
+                          value = json.load(reply)
+                      if value.get('status') != 'ok' or value.get('offset') != offset:
+                          raise ValueError('Unexpected archive page')
+                      return value
+                  except (OSError, ValueError):
+                      if attempt == 2:
+                          raise
+                      time.sleep(2 ** attempt)
+
+          def get_archive(host, pool):
+              first = read_page(host, 0)
+              pages = pool.map(lambda offset: read_page(host, offset), range(100, first['total'], 100))
+              records = first['items'][:]
+              for page in pages:
+                  records.extend(page['items'])
+              if len(records) != first['total']:
+                  raise RuntimeError('Archive moved during the read; rerun instead of importing a partial comparison')
+              return records
+
+          def identity(item):
+              raw = urlsplit(item['url'])
+              if raw.scheme not in ('https', 'http') or not raw.hostname or not item.get('collected_at'):
+                  raise ValueError('Invalid archive record')
+              return item.get('id') or raw.geturl()
+
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              original = get_archive(hosts[0], pool)
+              worker = get_archive(hosts[1], pool)
+          worker_ids = {identity(item) for item in worker}
+          diff = {}
+          for item in original:
+              key = identity(item)
+              if key not in worker_ids:
+                  diff.setdefault(key, item)
+          rows = list(diff.values())
+          print('ARCHIVE_COMPARISON ' + json.dumps({'as_of': stamp, 'netlify': len(original),
+                                                     'cloudflare': len(worker), 'missing': len(rows)}))
+          payload = base64.b64encode(gzip.compress(json.dumps(rows, ensure_ascii=False).encode())).decode()
+          for i in range(0, len(payload), 3500):
+              print(f'ARCHIVE_PAYLOAD {i // 3500:04d} ' + payload[i:i + 3500])
+          PY
