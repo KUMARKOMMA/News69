@@ -541,7 +541,9 @@ function renderNews(data, explicit = false) {
   const shared = sharedStoryFromLocation();
   const needsSharedStory = shared && !document.getElementById('story-' + shared) &&
     data.items?.some(item => item.id === shared);
-  const hold = !explicit && !needsSharedStory && displayedNewsScope === scope &&
+  // Replace the opening preview automatically, even if the visitor has scrolled.
+  const hold = !explicit && !needsSharedStory && !state.news?.browser_cached &&
+    !state.news?.archive_fallback && displayedNewsScope === scope &&
     (pendingNews !== null || readingNews());
   if (!data.browser_cached && data.cache?.updated_at) receivedNewsVersion = data.cache.updated_at;
   document.dispatchEvent(new CustomEvent('news69:snapshot', {detail: {
@@ -554,6 +556,7 @@ function renderNews(data, explicit = false) {
   $('refresh-news').disabled = Boolean(data.refreshing);
   $('refresh-news').textContent = data.refreshing ? 'Refreshing feeds…' : '↻ Reload saved news';
   saveNewsPreview(data);
+  if (data.refreshing && !data.items?.length && state.news?.browser_cached) return;
   if (hold) {
     if (data.refreshing || data.archive_fallback || !data.items?.length) return;
     const currentIds = new Set(state.news.items.map(item => item.id));
@@ -830,6 +833,7 @@ function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuo
 function refreshNews(replace = false, explicit = false) {
   const scope = newsScope();
   const query = new URLSearchParams({ region: state.region, sector: state.sector, source: state.source, q: state.query, limit: "200" });
+  if (!state.news || state.news.browser_cached || state.news.archive_fallback) query.set("initial", "1");
   return requestData("news", "/api/news?" + query.toString(), data => {
     if (scope === newsScope()) renderNews(data, explicit);
   }, 90000, replace);
@@ -1571,7 +1575,7 @@ refreshAll();
     if (inFlight.has(panel)) return;
     inFlight.add(panel);
     try {
-      if (panel === 'news') await refreshNews(true);
+      if (panel === 'news') await refreshNews();
       else if (panel === 'markets' || panel === 'assets') await refreshQuotes();
       else if (panel === 'horizon') await refreshEvents();
       else if (panel === 'weekly') await refreshWeekly();
