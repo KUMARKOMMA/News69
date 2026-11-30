@@ -52,11 +52,14 @@ def site_values():
 @web.get('/commodities/', defaults={'current_tab': 'assets'})
 @web.get('/', defaults={'current_tab': 'news'})
 def index(current_tab):
+    news_service = service('news')
+    headlines = []
     if current_tab == 'news':
         sync_shared_news()
+        headlines = news_service.homepage_headlines()
     g.dashboard_nonce = secrets.token_urlsafe(24)
     from dashboard_pages import ORIGIN, PAGES
-    return render_template('index.html', dashboard_nonce=g.dashboard_nonce, dashboard_pages=PAGES, current_tab=current_tab, public_origin=ORIGIN, summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'], news_feeds=service('news').feeds)
+    return render_template('index.html', dashboard_nonce=g.dashboard_nonce, dashboard_pages=PAGES, current_tab=current_tab, public_origin=ORIGIN, summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'], news_feeds=news_service.feeds, homepage_headlines=headlines)
 
 
 @web.get('/googleb49f8518abba544b.html')
