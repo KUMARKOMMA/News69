@@ -1,6 +1,6 @@
-import { readJSON, writeJSON } from './.generated/functions/lib/store.mjs';
+import { readJSON } from './.generated/functions/lib/store.mjs';
 import { mutateJSON } from './.generated/functions/lib/atomic.mjs';
-import { triggerBackground } from './.generated/functions/lib/background.mjs';
+import { hasBackgroundJob, triggerBackground } from './.generated/functions/lib/background.mjs';
 
 export const defaults = { news: 300, markets: 300, commodities: 300, events: 3600, weekly: 21600, telegram: 300 };
 const offset = 19800000;
@@ -34,16 +34,31 @@ export async function scheduleStatus(now = Date.now()) {
 export async function enqueueDue(request, time) {
   for (const [name, seconds] of Object.entries(await intervals())) {
     const due = boundary(time, seconds);
-    if ((await readJSON('snapshot:schedule:' + name, {})).boundary >= due) continue;
-    const claimed = await mutateJSON('snapshot:schedule:' + name, {}, state => {
-      if (state.boundary >= due) return false;
-      Object.assign(state, { boundary: due, status: 'queued', queued_at: new Date().toISOString() });
+    const key = 'snapshot:schedule:' + name;
+    const now = Date.now();
+    const queuedAt = new Date(now).toISOString();
+    const canQueue = state => {
+      const pending = state.status === 'queued' || state.status === 'running';
+      if (state.boundary > due || (pending && Date.parse(state.queued_at) > now - 60_000)) return false;
+      return !(state.boundary >= due) || pending;
+    };
+    if (!canQueue(await readJSON(key, {})) || await hasBackgroundJob(name, now)) continue;
+    const claimed = await mutateJSON(key, {}, state => {
+      if (!canQueue(state)) return false;
+      Object.assign(state, { boundary: due, status: 'queued', queued_at: queuedAt });
+      delete state.started_at;
+      delete state.finished_at;
+      delete state.error;
       return true;
     });
     if (!claimed) continue;
     try { await triggerBackground(request, [name]); }
     catch (error) {
-      await writeJSON('snapshot:schedule:' + name, { boundary: due - 1, status: 'failed', error: 'Could not queue refresh' });
+      await mutateJSON(key, {}, state => {
+        if (state.queued_at !== queuedAt || state.status !== 'queued') return false;
+        Object.assign(state, { boundary: due - 1, status: 'failed', error: 'Could not queue refresh' });
+        return true;
+      });
       throw error;
     }
   }
