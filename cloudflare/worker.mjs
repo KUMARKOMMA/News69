@@ -11,6 +11,7 @@ import poch from "./.generated/functions/poch-login.mjs";
 import password from "./.generated/functions/password-login.mjs";
 import email from "./.generated/functions/email-public.mjs";
 import { runEmail } from "./.generated/functions/lib/email.mjs";
+import { runPublishing } from "./.generated/functions/lib/publishing.mjs";
 import { runBackground } from "./.generated/functions/data-refresh-background.mjs";
 import { takeNextBackgroundJob } from "./.generated/functions/lib/background.mjs";
 
@@ -84,6 +85,16 @@ export default {
         await runEmail();
       } catch (error) {
         console.error("Scheduled News69 email processing failed", error?.name || "Error");
+      }
+      const cutoff = env.NEWS69_TELEGRAM_CRON_FROM;
+      const notBefore = Date.parse(cutoff);
+      if (Number.isFinite(notBefore) && notBefore > 0 && notBefore <= controller.scheduledTime &&
+          new Date(notBefore).toISOString() === cutoff) {
+        try {
+          await runPublishing({ notBefore });
+        } catch (error) {
+          console.error("Scheduled News69 Telegram publishing failed", error?.name || "Error");
+        }
       }
     }
     await enqueueDue(request, controller.scheduledTime);

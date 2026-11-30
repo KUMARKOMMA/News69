@@ -103,7 +103,7 @@ export async function enqueuePublishing(items) {
     }
   });
 }
-export async function runPublishing() {
+export async function runPublishing({notBefore=0}={}) {
   if(!publishingUnlocked())return {status:'paused'};
   const release=await lease('publishing:worker',90);if(!release)return {status:'running'};
   let processed=0;
@@ -113,7 +113,7 @@ export async function runPublishing() {
         const v=s[target]||=initial()[target];
         for(const j of v.jobs)if(j.status==='sending'&&j.claimed_at<Date.now()-90000){j.status='uncertain';j.error='Worker stopped during send; not automatically repeated';}
         if(!v.config.enabled||v.next_send_at>Date.now())return null;
-        const j=v.jobs.find(j=>j.status==='pending'&&j.due_at<=Date.now()&&j.revision===v.config.revision);
+        const j=v.jobs.find(j=>j.status==='pending'&&j.due_at<=Date.now()&&j.revision===v.config.revision&&(!notBefore||j.created_at>=notBefore));
         if(!j)return null;
         j.status='sending';j.claimed_at=Date.now();j.attempts++;v.next_send_at=Date.now()+Math.max(1100,v.config.interval_minutes*60000);return structuredClone(j);
       });
