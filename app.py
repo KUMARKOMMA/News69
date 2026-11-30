@@ -52,6 +52,8 @@ def site_values():
 @web.get('/commodities/', defaults={'current_tab': 'assets'})
 @web.get('/', defaults={'current_tab': 'news'})
 def index(current_tab):
+    if current_tab == 'news':
+        sync_shared_news()
     g.dashboard_nonce = secrets.token_urlsafe(24)
     from dashboard_pages import ORIGIN, PAGES
     return render_template('index.html', dashboard_nonce=g.dashboard_nonce, dashboard_pages=PAGES, current_tab=current_tab, public_origin=ORIGIN, summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'], news_feeds=service('news').feeds)
@@ -178,7 +180,7 @@ def news():
     source = request.args.get('source', 'all').strip().lower() or 'all'
     if source != 'all' and source not in {feed.id for feed in service('news').feeds}:
         raise BadRequest('Unknown news source')
-    sync_shared_news()
+    sync_shared_news(wait=1.5 if request.args.get('initial') == '1' else 0)
     news_service = service('news')
     # Public requests only read saved headlines. Feed fetching is owned by the
     # authenticated background scheduler, never by a visitor's Refresh button.
@@ -287,10 +289,10 @@ def public_schedule():
     return shared_public_feed('schedule')
 
 
-def sync_shared_news():
+def sync_shared_news(*, wait=0):
     shared_news = current_app.extensions.get('shared_news')
     if shared_news is not None:
-        shared_news.sync()
+        shared_news.sync(wait=wait)
 
 
 @api.get('/site')
