@@ -156,6 +156,12 @@
   force = true
 
 [[redirects]]
+  from = "/api/news/history"
+  to = "https://news69-worker.kommasvjc.workers.dev/api/news/history"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/api/:splat"
   status = 200
@@ -190,4 +196,3 @@
   framework = "#custom"
   command = "python -m pip install Flask && python scripts/build_netlify.py"
   targetPort = 8888
-
