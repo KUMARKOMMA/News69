@@ -15,7 +15,7 @@ COOKIES = {
 }
 READS = {'login-config', 'state', 'status', 'backup', 'sources/health', 'telegram',
          'telegram/source', 'publishing', 'email', 'email/preview', 'migration/status'}
-WRITES = {'password-session', 'session', 'logout', 'state', 'source-test', 'sources/check',
+WRITES = {'password-session', 'logout', 'state', 'source-test', 'sources/check',
           'telegram', 'telegram/source', 'telegram/source-test', 'publishing',
           'email/settings', 'email/check', 'email/test', 'email/webhook-setup'}
 
@@ -94,7 +94,8 @@ def install_cloudflare_admin(app):
         if not request.path.startswith('/admin/api/'):
             return None
         action = request.path.removeprefix('/admin/api/')
-        if action in {'login-config', 'password-session', 'logout'}:
+        # The local login route exchanges the bot's one-time ticket before a session exists.
+        if action in {'login-config', 'password-session', 'session', 'logout'}:
             return None
         allowed = READS if request.method == 'GET' else WRITES if request.method == 'POST' else ()
         if action not in allowed:
