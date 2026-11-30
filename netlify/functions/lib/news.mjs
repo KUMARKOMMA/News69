@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { XMLParser } from "fast-xml-parser";
 import { DEFAULT_SOURCES } from "./feeds.mjs";
 import { fetchFeed } from "./feed-fetch.mjs";
-import { readJSON, removeKey, writeJSON } from "./store.mjs";
+import { findHistoryArticleKeys, readJSON, removeKey, writeJSON } from "./store.mjs";
 
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_", textNodeName: "#text", trimValues: true });
 const REGIONS = ["US", "Europe", "Asia", "India", "Macro"];
@@ -106,22 +106,34 @@ async function archive(items) {
   const day = new Date().toISOString().slice(0, 10);
   const key = `history:${day}`;
   const dayStart = new Date(`${day}T00:00:00Z`);
-  const recentDays = Array.from({ length: 8 }, (_, i) => new Date(dayStart.getTime() - i * 86_400_000).toISOString().slice(0, 10));
-  const existingGroups = await Promise.all(recentDays.map((date) => readJSON(`history:${date}`, [])));
-  const seen = new Set(existingGroups.flat().map((item) => item.key));
-  const merged = new Map(array(await readJSON(key, [])).map((item) => [item.key, item]));
+  const recentDays = Array.from({ length: 8 }, (_, i) =>
+    "history:" + new Date(dayStart.getTime() - i * 86_400_000).toISOString().slice(0, 10));
+  const candidates = new Map();
   for (const item of items) {
     if (!item.url) continue;
     const canonical = item.url.split("#")[0].replace(/\/$/, "");
     const keyHash = createHash("sha256").update(`${item.source_id}\0${canonical}`).digest("hex");
-    if (seen.has(keyHash)) continue;
-    seen.add(keyHash);
-    merged.set(keyHash, { ...item, key: keyHash, collected_at: item.collected_at || new Date().toISOString() });
+    if (!candidates.has(keyHash)) candidates.set(keyHash, item);
   }
-  const records=[...merged.values()];
-  if(Buffer.byteLength(JSON.stringify(records))>4800000)throw new Error("Daily archive capacity reached; existing history retained");
-  await writeJSON(key, records);
-  const oldDay = new Date(Date.parse(`${day}T00:00:00Z`) - 8 * 86_400_000).toISOString().slice(0, 10);
+
+  const seen = await findHistoryArticleKeys(recentDays, [...candidates.keys()]);
+  const additions = [];
+  for (const [keyHash, item] of candidates) {
+    if (!seen.has(keyHash)) {
+      additions.push({ ...item, key: keyHash, collected_at: item.collected_at || new Date().toISOString() });
+    }
+  }
+  if (additions.length) {
+    const merged = new Map(array(await readJSON(key, [])).map(item => [item.key, item]));
+    for (const item of additions) merged.set(item.key, item);
+    const records = [...merged.values()];
+    if (Buffer.byteLength(JSON.stringify(records)) > 4_800_000) {
+      throw new Error("Daily archive capacity reached; existing history retained");
+    }
+    await writeJSON(key, records);
+  }
+
+  const oldDay = new Date(dayStart.getTime() - 8 * 86_400_000).toISOString().slice(0, 10);
   await removeKey(`history:${oldDay}`);
   return items;
 }
