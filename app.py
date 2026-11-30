@@ -286,13 +286,17 @@ def shared_public_feed(path, params=None):
 
 @api.get('/schedule')
 def public_schedule():
-    return shared_public_feed('schedule')
+    response = shared_public_feed('schedule')
+    if response.status_code == 200:
+        news_schedule = response.get_json().get('datasets', {}).get('news', {})
+        sync_shared_news(scheduled_version=news_schedule.get('last_success_at') or '')
+    return response
 
 
-def sync_shared_news(*, wait=0):
+def sync_shared_news(*, wait=0, scheduled_version=''):
     shared_news = current_app.extensions.get('shared_news')
     if shared_news is not None:
-        shared_news.sync(wait=wait)
+        shared_news.sync(wait=wait, scheduled_version=scheduled_version)
 
 
 @api.get('/site')
