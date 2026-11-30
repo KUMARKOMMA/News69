@@ -86,7 +86,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
   <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
   <script src="{{ url_for('static', filename='js/saved_news.js', v='4') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='auto-update-news-2') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='homepage-headlines-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
@@ -297,7 +297,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     </section>
     <div id="panel-news" role="tabpanel" aria-labelledby="tab-news" class="content-grid" {% if current_tab != "news" %}hidden{% endif %}>
       <section id="news-section" class="news-section" aria-labelledby="news-title">
-        <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">Latest news</h2><span id="news-count" class="count-label">Connecting</span></div><div class="news-actions"><span id="cron-news-countdown" class="cron-news-countdown" role="timer" aria-label="Cron refresh countdown"><span id="cron-news-ring" class="cron-news-ring" aria-hidden="true"><span id="cron-news-seconds">30</span></span><span class="cron-news-label"><strong id="cron-news-title">Next update in</strong><small id="cron-news-clock">05:00</small></span></span><button id="refresh-news" class="refresh-button" type="button">↻ Reload saved news</button><button id="news-alerts-open" {% if not site.news_alerts_enabled %}hidden{% endif %} class="refresh-button" type="button" aria-expanded="false" aria-controls="news-alerts-settings">🔔 News alerts</button><button id="saved-news-open" class="refresh-button saved-news-open" type="button">Saved (0)</button><button id="email-subscribe-open" class="refresh-button email-subscribe-trigger" type="button">📧 Get daily news by email</button></div></div>
+        <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">Latest news</h2><span id="news-count" class="count-label">{% if homepage_headlines %}{{ homepage_headlines|length }} headlines{% else %}Connecting{% endif %}</span></div><div class="news-actions"><span id="cron-news-countdown" class="cron-news-countdown" role="timer" aria-label="Cron refresh countdown"><span id="cron-news-ring" class="cron-news-ring" aria-hidden="true"><span id="cron-news-seconds">30</span></span><span class="cron-news-label"><strong id="cron-news-title">Next update in</strong><small id="cron-news-clock">05:00</small></span></span><button id="refresh-news" class="refresh-button" type="button">↻ Reload saved news</button><button id="news-alerts-open" {% if not site.news_alerts_enabled %}hidden{% endif %} class="refresh-button" type="button" aria-expanded="false" aria-controls="news-alerts-settings">🔔 News alerts</button><button id="saved-news-open" class="refresh-button saved-news-open" type="button">Saved (0)</button><button id="email-subscribe-open" class="refresh-button email-subscribe-trigger" type="button">📧 Get daily news by email</button></div></div>
         <div id="news-alerts-settings" class="news-alert-settings" hidden>
           <label><input id="news-alerts-enabled" type="checkbox">Notify me about new headlines</label>
           <p>One alert when a scheduled update adds headlines to your current filters. Alerts appear while Latest News is open. This setting is saved on this browser; it does not enable phone or browser push notifications.</p>
@@ -329,7 +329,15 @@ window.addEventListener('DOMContentLoaded',()=>{
         <div id="source-news-panel" role="tabpanel" aria-labelledby="source-all">
         <div class="news-source-heading"><span id="selected-news-source">All sources · All regions</span><button id="clear-news-filters" type="button" hidden>Clear filters</button></div>
         <p id="news-notice" class="inline-notice" role="status"></p>
-        <div id="news-list" class="news-list" aria-busy="true"></div>
+        <div id="news-list" class="news-list" aria-busy="{{ 'false' if homepage_headlines else 'true' }}">
+          {% for story in homepage_headlines %}
+          <article class="news-card homepage-headline">
+            <div class="news-meta"><span>{{ story.source }}</span></div>
+            <h3><a href="{{ story.url }}" target="_blank" rel="noopener noreferrer">{{ story.headline }}</a></h3>
+            {% if story.summary %}<p class="story-summary">{{ story.summary }}</p>{% endif %}
+          </article>
+          {% endfor %}
+        </div>
         <nav id="news-pagination" class="news-pagination" aria-label="News pages" hidden><button id="news-previous" class="refresh-button" type="button">← Previous</button><div id="news-page-numbers" class="page-number-buttons" role="group" aria-label="Page numbers"></div><span id="news-page-label" role="status" aria-live="polite"></span><button id="news-next" class="refresh-button" type="button">Next page →</button></nav>
         <div id="news-footer" class="section-footnote"></div>
         </div>
