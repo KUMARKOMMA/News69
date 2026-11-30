@@ -19,6 +19,8 @@ NEWS69_TIMER_DEMO = "false"
 EMAIL_DELIVERY_ENABLED = "true"
 NEWS69_PUBLISH_ENABLED = "true"
 NEWS69_DELIVERY_CUTOVER_READY = "true"
+# Leave empty until the previous queue is reconciled. Set a UTC ISO timestamp with milliseconds for new jobs only.
+NEWS69_TELEGRAM_CRON_FROM = ""
 
 [[d1_databases]]
 binding = "NEWS69_STATE"
