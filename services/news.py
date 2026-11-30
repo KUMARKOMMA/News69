@@ -291,6 +291,18 @@ class NewsService(CachedService):
                               {'items': [], 'sources': [], 'updated_at': None,
                                'status': 'loading', 'refreshing': True})
 
+    def homepage_headlines(self):
+        """Use a small slice of the saved feed for the homepage's first paint."""
+        snapshot = self.cache.get(self.key, allow_stale=True) or {}
+        if not recent(snapshot.get('updated_at'), 86400):
+            return []
+        candidates = []
+        for item in (snapshot.get('items') or [])[:28]:
+            url = safe_url(item.get('url'))
+            if url and item.get('headline'):
+                candidates.append({**item, 'url': url})
+        return prepared_unique(candidates)[:7]
+
     def cached_snapshot(self):
         """Return the latest in-process saved feed result without contacting publishers."""
         value = self.cache.get(self.key, allow_stale=True)
