@@ -34,6 +34,7 @@ from services.history import NewsHistoryService
 from admin import init_admin
 from services.cloudflare_admin import install_cloudflare_admin
 from services.scheduled_news import tasks, ScheduledNewsRefresh
+from services.shared_news import SharedNews
 
 web = Blueprint('web', __name__)
 api = Blueprint('api', __name__, url_prefix='/api')
@@ -82,6 +83,7 @@ def quotes():
 @api.get('/news/version')
 def news_version():
     """Cheap change detection for open dashboards; never fetch publishers."""
+    sync_shared_news()
     metadata = current_app.extensions['market_cache'].inspect('news')
     return jsonify(version=metadata['updated_at'], photos_enabled=site_values().get('rss_images_enabled', True),
                    news_alerts_enabled=site_values().get('news_alerts_enabled', False),
@@ -168,6 +170,7 @@ def news():
     source = request.args.get('source', 'all').strip().lower() or 'all'
     if source != 'all' and source not in {feed.id for feed in service('news').feeds}:
         raise BadRequest('Unknown news source')
+    sync_shared_news()
     news_service = service('news')
     # Public requests only read saved headlines. Feed fetching is owned by the
     # authenticated background scheduler, never by a visitor's Refresh button.
@@ -272,6 +275,12 @@ def public_schedule():
     return shared_public_feed('schedule')
 
 
+def sync_shared_news():
+    shared_news = current_app.extensions.get('shared_news')
+    if shared_news is not None:
+        shared_news.sync()
+
+
 @api.get('/site')
 def public_site():
     values = site_values()
@@ -323,6 +332,8 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     yahoo = YFinanceProvider(timeout)
     fyers = FyersProvider(app.config['FYERS_CLIENT_ID'], app.config['FYERS_ACCESS_TOKEN'], timeout) if app.config['QUOTE_PROVIDER'] == 'fyers' else None
     news_service = NewsService(cache, app.config['NEWS_CACHE_TTL'], timeout)
+    if app.config['NEWS69_SHARED_NEWS']:
+        app.extensions['shared_news'] = SharedNews(news_service, app.logger)
     history_service = NewsHistoryService(app.config)
     news_service.archive = history_service
     app.extensions['news_history'] = history_service
