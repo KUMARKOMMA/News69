@@ -180,12 +180,35 @@ export async function getWeekly() {
           return itemsFromXml(raw, { id: `weekly-${domain}`, name: `${name} (via Google News)`, region: fallback, publisher_domain: domain, via_google: true }, { publishedAfter, publishedBefore });
         } catch { return []; }
       }));
-      return { region, items: results.flat(), status: "ok" };
-    } catch { return { region, items: [], status: "unavailable" }; }
+      return results.flat();
+    } catch { return []; }
+  });
+  const previous = cached && cached.period_start === startDay ? cached : null;
+  const regions = Object.keys(queries);
+  const live = weeklyNews.flat();
+  const missing = new Set(regions.filter(region => !live.some(item => item.region === region)));
+  const utcDay = Date.parse(new Date().toISOString().slice(0, 10));
+  const savedDays = missing.size ? await Promise.all(Array.from({ length: 8 }, (_, i) =>
+    readJSON(`history:${new Date(utcDay - i * 86_400_000).toISOString().slice(0, 10)}`, []).catch(() => [])
+  )) : [];
+  const archive = savedDays.flatMap(rows => Array.isArray(rows) ? rows : []).filter(item => {
+    const published = Date.parse(item?.published_at || "");
+    return missing.has(item?.region) && item.url && item.headline && published >= publishedAfter && published < publishedBefore;
+  });
+  const savedRegions = new Set(archive.map(item => item.region));
+  const fallback = (previous?.items || []).filter(item => missing.has(item.region) && !savedRegions.has(item.region));
+  const regionalSources = regions.map(region => {
+    const name = `${region} weekly headlines`;
+    if (!missing.has(region)) return { name, status: "ok" };
+    if (savedRegions.has(region)) return { name, status: "ok", note: "Source-linked headlines from the News69 archive" };
+    if (fallback.some(item => item.region === region)) return { name, status: "stale", note: "Showing the prior saved report" };
+    return { name, status: "unavailable" };
   });
   const score = (item) => (item.headline.match(/\b(fed|ecb|rbi|boj|inflation|rates|earnings|tariff|gdp|oil|gold|nifty|sensex|nasdaq|stocks|markets|bank|jobs|payrolls)\b/gi) || []).length;
   const unique = new Map();
-  for (const item of weeklyNews.flatMap((group) => group.items)) if (!unique.has(item.url)) unique.set(item.url, item);
+  for (const item of [...live, ...archive, ...fallback.map(item => ({ ...item, stale: true }))]) {
+    if (!unique.has(item.url)) unique.set(item.url, item);
+  }
   const counts = {};
   const items = [...unique.values()].sort((a, b) => score(b) - score(a) || (b.published_at || "").localeCompare(a.published_at || "")).filter((item) => {
     counts[item.region] ||= 0;
@@ -193,16 +216,15 @@ export async function getWeekly() {
     counts[item.region] += 1;
     return true;
   }).slice(0, 20);
-  const previous = cached && cached.period_start === startDay ? cached : null;
   const finalItems = items.length ? items : previous?.items?.map((item) => ({ ...item, stale: true })) || [];
   const marketGood = markets.filter((market) => market.status === "ok").length;
-  const newsGood = weeklyNews.filter((group) => group.status === "ok").length;
+  const newsGood = regionalSources.filter((source) => source.status === "ok").length;
   const anyData = finalItems.length || markets.some((market) => market.end_close != null);
   const result = {
-    status: marketGood === markets.length && newsGood === weeklyNews.length ? "ok" : anyData ? "degraded" : "unavailable",
+    status: marketGood === markets.length && newsGood === regionalSources.length ? "ok" : anyData ? "degraded" : "unavailable",
     period_start: startDay, period_end: endDay, news_timezone: "Asia/Kolkata", markets, items: finalItems,
-    headlines_updated_at: items.length ? new Date().toISOString() : previous?.headlines_updated_at || null,
-    sources: [{ name: "Yahoo Finance weekly closing prices", status: marketGood === markets.length ? "ok" : "degraded" }, ...weeklyNews.map((group) => ({ name: `${group.region} weekly headlines`, status: group.status }))],
+    headlines_updated_at: items.some(item => !item.stale) ? new Date().toISOString() : previous?.headlines_updated_at || null,
+    sources: [{ name: "Yahoo Finance weekly closing prices", status: marketGood === markets.length ? "ok" : "degraded" }, ...regionalSources],
     updated_at: marketGood || newsGood ? new Date().toISOString() : previous?.updated_at || null,
     methodology: "Previous completed Mon–Sun. News timestamps use Asia/Kolkata. Price changes compare the last available close before Monday to the last available close within that week, in each market’s local calendar. Futures may be affected by contract rolls. Headlines are selected by market keywords; co-occurrence is not proof of causation.",
   };
