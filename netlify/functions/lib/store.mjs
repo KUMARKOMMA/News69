@@ -14,6 +14,15 @@ export async function readJSON(key, fallback = null) {
   }
 }
 
+export async function findHistoryArticleKeys(days, articleKeys) {
+  const store = primaryStore();
+  if (typeof store.findHistoryArticleKeys === "function") {
+    return new Set(await store.findHistoryArticleKeys(days, articleKeys));
+  }
+  const existing = await Promise.all(days.map(day => readJSON(day, [])));
+  return new Set(existing.flat().map(item => item.key));
+}
+
 export async function writeJSON(key, value) {
   await primaryStore().setJSON(key, value);
 }
