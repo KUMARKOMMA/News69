@@ -172,6 +172,16 @@ export default async (request, context) => {
       if (!item) return responseError("Article not found; refresh the headlines", 404);
       const cached = await readJSON(`article-summary:${item.id}`, null);
       if (cached && Date.now() - Date.parse(cached.generated_at || 0) < 86_400_000) return jsonResponse(cached.result);
+      if (context?.articleSummaryOrigin) {
+        try {
+          const upstream = new URL(`/api/news/${item.id}/summary`, context.articleSummaryOrigin);
+          const reply = await fetch(upstream, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+          if ([200, 202, 429].includes(reply.status) && reply.headers.get('Content-Type')?.startsWith('application/json')) {
+            return jsonResponse(await reply.json(), reply.status, { 'Retry-After': reply.headers.get('Retry-After') || '2' });
+          }
+        } catch { /* Keep the public fallback available during a Render cold start. */ }
+        return jsonResponse({ status: 'unavailable', note: 'Summary unavailable. Read the original article for details.' });
+      }
       const queued = context?.scheduledSnapshotsOnly ? false : await triggerBackground(request, [{ type: "article", id: item.id }]);
       return jsonResponse(queued ? { status: "pending" } : { status: "unavailable", note: "Summary unavailable. Read the original article for details." }, queued ? 202 : 200, { "Retry-After": "2" });
     }

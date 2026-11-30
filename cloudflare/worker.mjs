@@ -75,7 +75,10 @@ export default {
     } else if (isProduction(env) && ["/api/telegram", "/api/telegram/version"].includes(path)) {
       snapshotsReady = Boolean(await readJSON("telegram:public-snapshot", null));
     }
-    return handler(request, { ip, scheduledSnapshotsOnly: snapshotsReady, scheduler: "Cloudflare Cron Triggers", storage: "Cloudflare D1" });
+    return handler(request, {
+      ip, scheduledSnapshotsOnly: snapshotsReady, scheduler: "Cloudflare Cron Triggers", storage: "Cloudflare D1",
+      articleSummaryOrigin: isProduction(env) ? "https://news69-kumar2.onrender.com" : undefined
+    });
   },
 
   async scheduled(controller, env) {
