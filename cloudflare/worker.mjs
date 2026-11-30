@@ -13,7 +13,7 @@ import email from "./.generated/functions/email-public.mjs";
 import { runEmail } from "./.generated/functions/lib/email.mjs";
 import { runPublishing } from "./.generated/functions/lib/publishing.mjs";
 import { runBackground } from "./.generated/functions/data-refresh-background.mjs";
-import { takeNextBackgroundJob } from "./.generated/functions/lib/background.mjs";
+import { releaseBackgroundJob, takeNextBackgroundJob } from "./.generated/functions/lib/background.mjs";
 
 const isProduction = env => env.NEWS69_TIMER_DEMO !== "true";
 
@@ -108,7 +108,7 @@ export default {
       if (typeof name !== "string" || !Object.hasOwn(defaults, name)) {
         try { await runBackground(job); }
         catch { /* The background handler records its own failure. */ }
-        finally { if (job.activeKey) await writeJSON(job.activeKey, { expires_at: 0, jobs: [] }); }
+        finally { await releaseBackgroundJob(job); }
         continue;
       }
       const key = "snapshot:schedule:" + name;
@@ -132,7 +132,7 @@ export default {
         await writeJSON(key, { ...state, status: "failed", finished_at: new Date().toISOString(),
           error: "Provider refresh failed. Previous saved data is retained." });
       } finally {
-        if (job.activeKey) await writeJSON(job.activeKey, { expires_at: 0, jobs: [] });
+        await releaseBackgroundJob(job);
       }
     }
   }
