@@ -24,6 +24,17 @@ class AdminTests(unittest.TestCase):
         token=self.login()
         self.assertEqual(self.client.post('/admin/api/state',json={},headers=self.origin).status_code,403)
         self.assertEqual(self.client.post('/admin/api/state',json={},headers={'Origin':'https://evil.example','X-CSRF-Token':token}).status_code,403)
+    def test_bot_ticket_signs_in_with_cloudflare_gateway_enabled(self):
+        self.app.config['NEWS69_CLOUDFLARE_ADMIN'] = True
+        self.assertEqual(self.client.get('/admin/api/state').status_code, 401)
+        ticket = 'ticket-test-' + 'a' * 32
+        with patch('admin.bridge', return_value={'ok': True}) as bridge:
+            response = self.client.post('/admin/api/session', json={'ticket': ticket}, headers=self.origin)
+        self.assertEqual(response.status_code, 200)
+        bridge.assert_called_once_with(self.app.config, 'session', method='POST', payload={'ticket': ticket})
+        with self.client.session_transaction() as owner_session:
+            self.assertIn('sid', owner_session)
+
     def test_configuration_reaches_public_site_and_safe_backup(self):
         token=self.login()
         value=copy.deepcopy(self.value)
