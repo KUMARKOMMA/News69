@@ -131,22 +131,28 @@ def similar_title(left, right):
 
 
 def deduplicate(items):
-    result, urls, normalized = [], set(), []
+    result, urls, titles = [], set(), set()
+    candidates = {}
     for item in items:
-        title = " ".join(re.findall(r"\w+", item["headline"].lower()))
-        numbers = re.findall(r"\d+(?:\.\d+)?", item["headline"])
         url = canonical_url(item["url"])
-        if url in urls:
+        title = " ".join(re.findall(r"\w+", item["headline"].lower()))
+        if url in urls or title in titles:
             continue
-        duplicate = any(title == previous or (
-            numbers == nums and similar_title(title, previous)
-        ) for previous, nums in normalized)
-        if duplicate:
+        numbers = tuple(re.findall(r"\d+(?:\.\d+)?", item["headline"]))
+        matchers = candidates.setdefault(numbers, [])
+        if any(matches_headline(title, matcher) for matcher in matchers):
             continue
         result.append(item)
-        normalized.append((title, numbers))
         urls.add(url)
+        titles.add(title)
+        # SequenceMatcher can reuse its index and character counts for seq2.
+        matchers.append(SequenceMatcher(None, "", title))
     return result
+
+
+def matches_headline(title, matcher):
+    matcher.set_seq1(title)
+    return matcher.real_quick_ratio() >= 0.90 and matcher.quick_ratio() >= 0.90 and matcher.ratio() >= 0.90
 
 
 def prepare_groups(items):
