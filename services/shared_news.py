@@ -28,7 +28,12 @@ class SharedNews:
         self.lock = Lock()
         self.retry_after = 0
 
-    def sync(self):
+    def sync(self, *, wait=0):
+        self._start_sync()
+        if wait and self.lock.acquire(timeout=wait):
+            self.lock.release()
+
+    def _start_sync(self):
         if not self.lock.acquire(blocking=False):
             return
         now = monotonic()
