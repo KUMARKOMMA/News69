@@ -76,7 +76,15 @@ def legal_page(page):
 
 @api.get('/quotes')
 def quotes():
-    return shared_snapshot_or_local('quotes', 'quotes')
+    tab = request.args.get('tab')
+    kind = {'markets': 'index', 'assets': 'asset'}.get(tab)
+    response = shared_snapshot_or_local('quotes', 'quotes', params={'tab': tab} if kind else None)
+    if kind is None or response.status_code != 200:
+        return response
+    result = response.get_json()
+    if isinstance(result.get('quotes'), list):
+        result['quotes'] = [quote for quote in result['quotes'] if quote.get('kind') == kind]
+    return jsonify(result)
 
 
 
@@ -240,15 +248,19 @@ def weekly():
 
 
 
-def shared_snapshot_or_local(name, item_key):
-    response = shared_public_feed(name)
+def shared_snapshot_or_local(name, item_key, params=None):
+    response = shared_public_feed(name, params) if params else shared_public_feed(name)
+    if params and response.status_code == 423:
+        return response
     if response.status_code == 200:
         payload = response.get_json()
         if isinstance(payload, dict) and payload.get('status') in ('ok', 'degraded'):
             if isinstance(payload.get(item_key), list) and payload[item_key]:
                 return response
     result = current_app.extensions['background_reads'].snapshot(name)
-    return jsonify(result), 503 if result['status'] == 'unavailable' else 200
+    response = jsonify(result)
+    response.status_code = 503 if result['status'] == 'unavailable' else 200
+    return response
 
 
 def shared_public_feed(path, params=None):
