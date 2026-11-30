@@ -99,7 +99,8 @@ async function edition(slotId,settings,now=Date.now(),window){
 }
 const escape=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function renderEmail(job,data,sub={generation:'preview'},preview=false){
- const site=origin(),unsubscribe=tokenFor(sub,'unsubscribe'),confirmation=job.kind==='confirmation'?tokenFor(sub,'confirm'):'';
+ const site=process.env.NEWS69_RUNTIME_CONTEXT==='production'?'https://news69.online':origin();
+ const unsubscribe=tokenFor(sub,'unsubscribe'),confirmation=job.kind==='confirmation'?tokenFor(sub,'confirm'):'';
  const title=job.kind==='confirmation'?data.name+' — confirm your news subscription':(job.kind==='test'?'[TEST] ':'')+data.name+' — '+data.slot_id+' news';
  const all=data.items||[],short=all.slice(0,20),local=t=>new Intl.DateTimeFormat('en-IN',{timeZone:data.timezone||'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}).format(new Date(t));
  const itemText=item=>[item.headline,item.source+' · '+local(item.published_at),item.summary||'',item.url].filter(Boolean).join('\n');

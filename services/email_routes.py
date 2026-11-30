@@ -4,15 +4,68 @@ import hmac
 import secrets
 from threading import Lock
 from time import monotonic
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 from uuid import uuid4
-from flask import Blueprint, current_app, jsonify, render_template, request, session
+from flask import Blueprint, Response, current_app, jsonify, render_template, request, session
 from werkzeug.exceptions import BadRequest, Forbidden, ServiceUnavailable, Unauthorized
 from admin import owner, csrf, origin
 from services.email_digest import EmailDigestService, email_address, fingerprint
 from services.email_provider import EmailConfigurationError
+from dashboard_pages import ORIGIN
 
 email=Blueprint('email_digest',__name__)
 GENERIC='If this address is eligible, a confirmation email will arrive. Please check your inbox and spam folder.'
+WORKER = 'https://news69-worker.kommasvjc.workers.dev'
+WORKER_EMAIL_ROUTES = {
+    ('GET', '/api/email/form'),
+    ('POST', '/api/email/subscribe'),
+    ('POST', '/api/email/confirm'),
+    ('POST', '/api/email/unsubscribe'),
+}
+
+
+@email.before_request
+def cloudflare_public_email():
+    if (request.method, request.path) not in WORKER_EMAIL_ROUTES:
+        return None
+    if request.host.split(':', 1)[0].lower() != ORIGIN.removeprefix('https://') or not current_app.config.get('NEWS69_CLOUDFLARE_ADMIN'):
+        return None
+
+    url = WORKER + request.full_path.removesuffix('?')
+    headers = {'Accept': 'application/json', 'User-Agent': 'News69-Kumar2/1.0'}
+    data = None
+    if request.method == 'POST':
+        one_click = request.path.endswith('/unsubscribe') and 'token' in request.args
+        if not one_click and request.headers.get('Origin') != ORIGIN:
+            raise Forbidden('Origin rejected')
+        if request.headers.get('Origin') == ORIGIN:
+            headers['Origin'] = WORKER
+        cookie = request.cookies.get('__Host-news69_email', '')
+        if cookie:
+            headers['Cookie'] = '__Host-news69_email=' + cookie
+        headers['X-CSRF-Token'] = request.headers.get('X-CSRF-Token', '')
+        if request.content_type:
+            headers['Content-Type'] = request.content_type
+        request.max_content_length = 4096
+        data = request.get_data()
+
+    try:
+        upstream = urlopen(Request(url, data=data, headers=headers, method=request.method), timeout=8)
+    except HTTPError as error:
+        upstream = error
+    except (URLError, OSError):
+        raise ServiceUnavailable('Email service temporarily unavailable') from None
+    with upstream:
+        content_type = upstream.headers.get('Content-Type', '')
+        if not content_type.startswith('application/json'):
+            raise ServiceUnavailable('Email service temporarily unavailable')
+        response = Response(upstream.read(), status=upstream.status, content_type=content_type)
+        if cookie := upstream.headers.get('Set-Cookie'):
+            response.headers['Set-Cookie'] = cookie
+        if retry_after := upstream.headers.get('Retry-After'):
+            response.headers['Retry-After'] = retry_after
+        return response
 
 
 def service():return current_app.extensions['email_digest']

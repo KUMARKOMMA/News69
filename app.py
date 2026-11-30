@@ -11,7 +11,7 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from collections.abc import Mapping
-from flask import Blueprint, Flask, current_app, jsonify, render_template, request, g
+from flask import Blueprint, Flask, current_app, jsonify, redirect, render_template, request, g
 from werkzeug.exceptions import BadRequest, HTTPException
 from config import load_config
 from providers.fyers_provider import FyersProvider
@@ -375,6 +375,15 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     app.register_blueprint(tasks)
 
     request_slots = BoundedSemaphore(8)
+
+    @app.before_request
+    def redirect_public_alias():
+        if request.method not in ('GET', 'HEAD') or request.host.split(':', 1)[0].lower() != 'news69-kumar2.onrender.com':
+            return None
+        if request.path.startswith(('/api/', '/admin/api/', '/admin/poch/')):
+            return None
+        from dashboard_pages import ORIGIN
+        return redirect(ORIGIN + request.full_path.removesuffix('?'), code=308)
 
     @app.before_request
     def admit_request():
