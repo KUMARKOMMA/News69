@@ -4,7 +4,7 @@ import logging
 import secrets
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, urlopen
 from threading import BoundedSemaphore, Lock, Thread
 from time import monotonic
 import re
@@ -32,7 +32,7 @@ from legal import PAGES, UPDATED, CONTACT
 from services.admin_settings import SettingsService, DEFAULT_SETTINGS
 from services.history import NewsHistoryService
 from admin import init_admin
-from services.cloudflare_admin import install_cloudflare_admin
+from services.cloudflare_admin import NoRedirect, install_cloudflare_admin
 from services.scheduled_news import tasks, ScheduledNewsRefresh
 from services.shared_news import SharedNews
 
@@ -343,16 +343,18 @@ def telegram_refresh():
         return jsonify(error={'message': 'Telegram import is temporarily unavailable.'}), 503
     upstream = Request('https://news69-worker.kommasvjc.workers.dev/api/telegram/refresh',
                        method='POST', data=b'', headers={'Accept': 'application/json',
+                                                        'User-Agent': 'News69-Kumar2/1.0',
                                                         'Authorization': 'Bearer ' + token})
     try:
-        with urlopen(upstream, timeout=22) as response:
+        with build_opener(NoRedirect()).open(upstream, timeout=22) as response:
             payload = current_app.json.load(response)
         return jsonify(payload), 200, {'Cache-Control': 'no-store'}
     except HTTPError as error:
         if error.code == 423:
             return locked_tab_response()
-    except (URLError, OSError, ValueError):
-        pass
+        current_app.logger.warning('X import Worker returned HTTP %s', error.code)
+    except (URLError, OSError, ValueError) as error:
+        current_app.logger.warning('X import Worker request failed: %s', type(error).__name__)
     return jsonify(error={'message': 'Could not import posts right now. Try again shortly.'}), 503
 
 
