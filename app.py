@@ -11,7 +11,7 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from collections.abc import Mapping
-from flask import Blueprint, Flask, current_app, jsonify, redirect, render_template, request, g
+from flask import Blueprint, Flask, abort, current_app, jsonify, redirect, render_template, request, g
 from werkzeug.exceptions import BadRequest, HTTPException
 from config import load_config
 from providers.fyers_provider import FyersProvider
@@ -33,6 +33,7 @@ from services.admin_settings import SettingsService, DEFAULT_SETTINGS
 from services.history import NewsHistoryService
 from admin import init_admin
 from services.cloudflare_admin import NoRedirect, install_cloudflare_admin
+from services.apk_download import browser_apk
 from services.scheduled_news import tasks, ScheduledNewsRefresh
 from services.shared_news import SharedNews
 
@@ -69,6 +70,14 @@ def index(current_tab):
     g.dashboard_nonce = secrets.token_urlsafe(24)
     from dashboard_pages import ORIGIN, PAGES
     return render_template('index.html', dashboard_nonce=g.dashboard_nonce, dashboard_pages=PAGES, current_tab=current_tab, public_origin=ORIGIN, summary_enabled=current_app.config['GEMINI_ENABLED'], article_ai_enabled=current_app.config['ARTICLE_AI_ENABLED'], news_feeds=news_service.feeds, homepage_headlines=headlines)
+
+
+@web.get('/downloads/News69.apk')
+def download_android_apk():
+    apk = browser_apk(request.headers.get('User-Agent', ''))
+    if apk is None:
+        abort(404)
+    return redirect(apk['url'], code=302)
 
 
 @web.get('/googleb49f8518abba544b.html')
@@ -476,7 +485,11 @@ def create_app(test_config: Mapping | None = None) -> Flask:
 
     @app.context_processor
     def settings_context():
-        return {'site': site_values(), 'analytics_id': app.config['GOOGLE_ANALYTICS_ID'] if request.endpoint in ('web.index', 'web.legal_page') else ''}
+        return {
+            'site': site_values(),
+            'analytics_id': app.config['GOOGLE_ANALYTICS_ID'] if request.endpoint in ('web.index', 'web.legal_page') else '',
+            'apk': browser_apk(request.headers.get('User-Agent', '')) if request.endpoint == 'web.index' else None,
+        }
 
     @app.after_request
     def response_headers(response):
@@ -497,6 +510,9 @@ def create_app(test_config: Mapping | None = None) -> Flask:
             policy = policy.replace("script-src 'self'", "script-src 'self' " + nonce)
             policy = policy.replace("style-src 'self'", "style-src 'self' " + nonce + "; style-src-attr 'unsafe-inline'")
             response.headers['Content-Security-Policy'] = policy
+        if request.endpoint in ('web.index', 'web.download_android_apk'):
+            response.vary.add('User-Agent')
+            response.headers['Cache-Control'] = 'no-store'
         # Reopening the dashboard must fetch the current deployed HTML.
         if response.is_json or request.path.startswith('/admin') or request.endpoint in ('web.index', 'web.legal_page'):
             response.headers['Cache-Control'] = 'no-store'
