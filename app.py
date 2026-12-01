@@ -48,13 +48,22 @@ def site_values():
     return {**DEFAULT_SETTINGS, **current_app.extensions['site_settings'].value.get('settings', {})}
 
 
+def tab_locked(tab):
+    access = site_values().get('tab_access') or {}
+    return access.get('global') is True or (access.get('tabs') or {}).get(tab) is False
+
+
+def locked_tab_response():
+    return jsonify(status='locked', error={'message': 'This section is temporarily unavailable.'}), 423
+
+
 @web.get('/events/', defaults={'current_tab': 'horizon'})
 @web.get('/commodities/', defaults={'current_tab': 'assets'})
 @web.get('/', defaults={'current_tab': 'news'})
 def index(current_tab):
     news_service = service('news')
     headlines = []
-    if current_tab == 'news':
+    if current_tab == 'news' and not tab_locked('news'):
         sync_shared_news()
         headlines = news_service.homepage_headlines()
     g.dashboard_nonce = secrets.token_urlsafe(24)
@@ -82,13 +91,17 @@ def legal_page(page):
 @api.get('/quotes')
 def quotes():
     tab = request.args.get('tab')
-    kind = {'markets': 'index', 'assets': 'asset'}.get(tab)
+    kinds = {'markets': 'index', 'assets': 'asset'}
+    allowed = {kind for key, kind in kinds.items() if not tab_locked(key)}
+    kind = kinds.get(tab)
+    if not allowed or (kind and kind not in allowed):
+        return locked_tab_response()
     response = shared_snapshot_or_local('quotes', 'quotes', params={'tab': tab} if kind else None)
-    if kind is None or response.status_code != 200:
+    if response.status_code != 200 or (kind is None and len(allowed) == len(kinds)):
         return response
     result = response.get_json()
     if isinstance(result.get('quotes'), list):
-        result['quotes'] = [quote for quote in result['quotes'] if quote.get('kind') == kind]
+        result['quotes'] = [quote for quote in result['quotes'] if quote.get('kind') in ({kind} if kind else allowed)]
     return jsonify(result)
 
 
@@ -222,6 +235,8 @@ def article_summary(article_id):
     cache = current_app.extensions['market_cache']
     item = None
     for key in ('news', 'weekly'):
+        if tab_locked(key):
+            continue
         payload = cache.get(key, allow_stale=True) or {}
         item = next((x for x in payload.get('items', []) if x['id'] == article_id), None)
         if item:
@@ -308,7 +323,7 @@ def sync_shared_news(*, wait=0, scheduled_version=''):
 @api.get('/site')
 def public_site():
     values = site_values()
-    fields = ('name', 'contact', 'email', 'telegram_url', 'tab_labels')
+    fields = ('name', 'contact', 'email', 'telegram_url', 'tab_labels', 'tab_access')
     return jsonify(settings={key: values[key] for key in fields if key in values})
 
 
@@ -416,6 +431,21 @@ def create_app(test_config: Mapping | None = None) -> Flask:
             request.max_content_length = 150000
         elif request.endpoint not in ('static',):
             app.extensions['site_settings'].current()
+
+    @app.before_request
+    def enforce_public_tab_access():
+        endpoint = request.endpoint
+        locked = {
+            'api.news': 'news', 'api.news_version': 'news',
+            'api.news_history': 'news', 'api.summary': 'news',
+            'api.events': 'horizon', 'api.weekly': 'weekly',
+            'api.telegram': 'telegram', 'api.telegram_version': 'telegram',
+        }.get(endpoint)
+        if locked and tab_locked(locked):
+            return locked_tab_response()
+        if endpoint == 'api.article_summary' and tab_locked('news') and tab_locked('weekly'):
+            return locked_tab_response()
+        return None
 
     @app.context_processor
     def settings_context():
