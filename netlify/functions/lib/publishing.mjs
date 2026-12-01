@@ -28,7 +28,16 @@ export async function checkDestination(value) {
   const channel=destination(value), chat=await telegram('getChat',{chat_id:channel.startsWith('-')?channel:'@'+channel});
   if(!['channel','group','supergroup'].includes(chat.type))throw new Error('Choose a channel or group, not a private user');
   if(channel.startsWith('-')?String(chat.id)!==channel:String(chat.username||'').toLowerCase()!==channel)throw new Error('Destination verification mismatch');
-  const me=await telegram('getMe'), member=await telegram('getChatMember',{chat_id:chat.id,user_id:me.id});
+  const me = await telegram('getMe');
+  let member;
+  try {
+    member = await telegram('getChatMember', { chat_id: chat.id, user_id: me.id });
+  } catch (error) {
+    if (error.code !== 400 && error.code !== 403) throw error;
+    const handle = me.username ? '@' + me.username : 'the configured sender bot';
+    const needed = chat.type === 'channel' ? 'as a channel administrator with Post Messages permission' : 'to the group with permission to send messages';
+    throw Object.assign(new Error(`Telegram could not verify ${handle} in this destination. Add ${handle} ${needed}, then run Check again.`), { status: 422 });
+  }
   let canPhoto=true;
   if(chat.type==='channel') {
     if(member.status!=='creator'&&!(member.status==='administrator'&&member.can_post_messages===true))throw new Error('The sender bot needs administrator posting permission');
