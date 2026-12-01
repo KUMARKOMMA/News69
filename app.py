@@ -11,7 +11,7 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from collections.abc import Mapping
-from flask import Blueprint, Flask, abort, current_app, jsonify, redirect, render_template, request, g
+from flask import Blueprint, Flask, abort, current_app, jsonify, redirect, render_template, request, send_file, g
 from werkzeug.exceptions import BadRequest, HTTPException
 from config import load_config
 from providers.fyers_provider import FyersProvider
@@ -74,10 +74,15 @@ def index(current_tab):
 
 @web.get('/downloads/News69.apk')
 def download_android_apk():
-    apk = browser_apk(request.headers.get('User-Agent', ''))
+    apk = browser_apk(request.headers.get('User-Agent', ''), current_app.root_path)
     if apk is None:
         abort(404)
-    return redirect(apk['url'], code=302)
+    return send_file(
+        apk['path'],
+        mimetype='application/vnd.android.package-archive',
+        as_attachment=True,
+        download_name='News69.apk',
+    )
 
 
 @web.get('/googleb49f8518abba544b.html')
@@ -488,7 +493,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         return {
             'site': site_values(),
             'analytics_id': app.config['GOOGLE_ANALYTICS_ID'] if request.endpoint in ('web.index', 'web.legal_page') else '',
-            'apk': browser_apk(request.headers.get('User-Agent', '')) if request.endpoint == 'web.index' else None,
+            'apk': browser_apk(request.headers.get('User-Agent', ''), current_app.root_path) if request.endpoint == 'web.index' else None,
         }
 
     @app.after_request
