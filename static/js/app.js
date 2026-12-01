@@ -799,6 +799,7 @@ function updateConnection() {
 }
 function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuotes); }
 function refreshNews(replace = false, waitForSnapshot = false) {
+  if (window.news69TabLocked?.('news')) return;
   const scope = newsScope();
   const query = new URLSearchParams({ region: state.region, sector: state.sector, source: state.source, q: state.query, limit: "200" });
   if (waitForSnapshot || !state.news || state.news.browser_cached || state.news.archive_fallback) query.set("initial", "1");
@@ -1019,7 +1020,7 @@ function setToday() {
 setToday(); setClock();
 setInterval(setClock, 1000);
 loading($("indices"), 10, "quote"); loading($("assets"), 3, "news");
-if (!hasHomepageHeadlines()) {
+if (!window.news69TabLocked?.("news") && !hasHomepageHeadlines()) {
   loading($("news-list"), 5, "news");
   restoreNewsPreview();
 }

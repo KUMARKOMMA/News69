@@ -248,7 +248,6 @@ export default async (request) => {
         if(Number(data.revision)!==Number(actual.revision))throw Object.assign(new Error("Settings changed elsewhere. Reload before saving."),{status:409});
         Object.assign(actual,{...clean,revision:Number(actual.revision)+1,audit:logChange(actual,session.actor,"Updated site settings")});return structuredClone(actual);
       });
-      await writeJSON("news:current", { items: [], sources: [], updated_at: null, status: "loading", refreshing: true });
       let scheduleSyncPending = false;
       if (new URL(request.url).hostname === "news69.online" || process.env.CONTEXT === "production") {
         try {
@@ -354,24 +353,31 @@ export default async (request) => {
     }
     if (method === "GET" && pathname === "status") {
       if (!(await requireOwner(request))) return responseError("Sign in through your Telegram owner dashboard", 401);
-      const news = await readJSON("news:current", null); const quotes = await readJSON("market:quotes", null); const events = await readJSON("market:events", null);
-      return jsonResponse({ services: { news: { status: news?.status || "unavailable", updated_at: news?.updated_at }, quotes: { status: quotes?.status || "unavailable", updated_at: quotes?.updated_at }, events: { status: events?.status || "unavailable", updated_at: events?.updated_at }, telegram: { status: "ok" } }, settings_revision: (await state()).revision });
+      const [news, markets, commodities, events, weekly, telegram, imports, settings] = await Promise.all([
+        readJSON("news:current", null), readJSON("market:quotes:markets", null), readJSON("market:quotes:assets", null),
+        readJSON("market:events", null), readJSON("market:weekly", null), readJSON("telegram:public-snapshot", null),
+        readJSON("telegram:sync-status", null), state(),
+      ]);
+      const health = value => ({ status: value?.status || "unavailable", updated_at: value?.updated_at ?? null });
+      return jsonResponse({ services: { news: health(news), quotes: health(markets), commodities: health(commodities),
+        events: health(events), weekly: health(weekly), telegram: { ...health(telegram), checked_at: imports?.checked_at ?? null }
+      }, settings_revision: settings.revision });
     }
     if (method === "POST" && pathname === "sources/check") {
       await requireCsrf(request);
-      const current = await readJSON("news:current", { items: [], sources: [], status: "loading" });
-      await writeJSON("news:current", { ...current, refreshing: true, last_attempt_at: new Date().toISOString() });
+      const requestedAt = Date.now();
       const queued = await triggerBackground(request, ["news"]);
-      if (!queued) {
-        await writeJSON("news:current", { ...current, refreshing: false });
-        return responseError("Source check could not be queued", 503);
-      }
+      if (!queued) return responseError("Source check could not be queued", 503);
+      await writeJSON("admin:rss-check", { requested_at: requestedAt });
       return jsonResponse({ status: "queued" }, 202, { "Retry-After": "2" });
     }
     if (method === "GET" && pathname === "sources/health") {
       if (!(await requireOwner(request))) return responseError("Sign in through your Telegram owner dashboard", 401);
-      const news = await readJSON("news:current", null);
-      return jsonResponse({ sources: news?.sources || [], refreshing: Boolean(news?.refreshing) });
+      const [news, check] = await Promise.all([readJSON("news:current", null), readJSON("admin:rss-check", null)]);
+      const pending = check?.requested_at && !(Date.parse(news?.last_attempt_at) >= check.requested_at);
+      const refreshing = Boolean(pending && Date.now() - check.requested_at < 115000);
+      return jsonResponse({ sources: news?.sources || [], refreshing,
+        check_status: refreshing ? "pending" : pending ? "expired" : check ? "complete" : "idle" });
     }
     if (method === "GET" && pathname === "telegram/source") {
       if (!(await requireOwner(request))) return responseError("Sign in through your Telegram owner dashboard", 401);

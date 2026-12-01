@@ -68,6 +68,8 @@ def worker_response(action, admin_origin):
             if action == 'state' and stream.status == 200:
                 value = json.loads(payload)
                 if isinstance(value, dict):
+                    if request.method == 'POST' and isinstance(value.get('settings'), dict):
+                        current_app.extensions['site_settings'].accept(value)
                     value['csrf'] = session.get('csrf', '')
                     response.set_data(json.dumps(value, separators=(',', ':')))
             for raw in stream.headers.get_all('Set-Cookie', []):

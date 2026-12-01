@@ -86,7 +86,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
   <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
   <script src="{{ url_for('static', filename='js/saved_news.js', v='4') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='homepage-headlines-1') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='admin-controls-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
@@ -295,7 +295,8 @@ window.addEventListener('DOMContentLoaded',()=>{
       <p id="quotes-notice" class="inline-notice" role="status"></p>
       <div id="indices" class="index-grid" aria-busy="true"></div>
     </section>
-    <div id="panel-news" role="tabpanel" aria-labelledby="tab-news" class="content-grid" {% if current_tab != "news" %}hidden{% endif %}>
+    {% if current_tab == "news" and "news" in disabled.tabs %}<p id="news-maintenance" class="notice" role="status">Latest News is temporarily unavailable.</p>{% endif %}
+    <div id="panel-news" role="tabpanel" aria-labelledby="tab-news" class="content-grid" {% if current_tab != "news" or "news" in disabled.tabs %}hidden{% endif %}>
       <section id="news-section" class="news-section" aria-labelledby="news-title">
         <div class="section-heading news-heading"><div class="heading-group"><h2 id="news-title">Latest news</h2><span id="news-count" class="count-label">{% if homepage_headlines %}{{ homepage_headlines|length }} headlines{% else %}Connecting{% endif %}</span></div><div class="news-actions"><span id="cron-news-countdown" class="cron-news-countdown" role="timer" aria-label="Cron refresh countdown"><span id="cron-news-ring" class="cron-news-ring" aria-hidden="true"><span id="cron-news-seconds">30</span></span><span class="cron-news-label"><strong id="cron-news-title">Next update in</strong><small id="cron-news-clock">05:00</small></span></span><button id="refresh-news" class="refresh-button" type="button">↻ Reload saved news</button><button id="news-alerts-open" {% if not site.news_alerts_enabled %}hidden{% endif %} class="refresh-button" type="button" aria-expanded="false" aria-controls="news-alerts-settings">🔔 News alerts</button><button id="saved-news-open" class="refresh-button saved-news-open" type="button">Saved (0)</button><button id="email-subscribe-open" class="refresh-button email-subscribe-trigger" type="button">📧 Get daily news by email</button></div></div>
         <div id="news-alerts-settings" class="news-alert-settings" hidden>

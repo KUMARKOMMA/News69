@@ -221,7 +221,7 @@ function moderationReasons(item, moderation, recentText) {
 export async function syncPublicTelegramImports() {
   const initial = await adminTelegramState();
   const channel = channelName(initial.source?.channel || initial.feed?.channel || CHANNEL);
-  const parsed = await fetchPublicPreview(channel, null);
+  const parsed = await loadPublicTelegram(channel);
   const cursorKey = `telegram:public-import-cursor:${channel}`;
   const savedCursor = await readJSON(cursorKey, null);
   const incomingCursor = parsed.latest_message_id;
@@ -231,6 +231,9 @@ export async function syncPublicTelegramImports() {
 
   for (let attempt = 0; attempt < 3; attempt++) {
     const state = attempt === 0 ? initial : await adminTelegramState();
+    if (channelName(state.source?.channel || state.feed?.channel || CHANNEL) !== channel) {
+      throw new Error("Telegram source changed during import; retry on the next schedule");
+    }
     const feed = state.feed || {};
     const moderation = state.moderation || {};
     let cursor = savedCursor && String(savedCursor.message_id || "");
@@ -307,6 +310,23 @@ export async function syncPublicTelegramImports() {
     return { channel, checked_at: new Date(now).toISOString(), imported, blocked, reviewed, paused: Boolean(feed.paused) };
   }
   throw new Error("Telegram imports changed concurrently; retry on the next schedule");
+}
+
+export async function managedTelegramSnapshot() {
+  const saved = await adminTelegramState();
+  const channel = channelName(saved.source?.channel || saved.feed.channel || CHANNEL);
+  const now = Date.now();
+  const hidden = new Set(saved.feed.hidden_ids || []);
+  const items = (saved.feed.items || []).flatMap(item => {
+    const id = messageId(item);
+    if (!id || !item.text || item.hidden || item.has_media || hidden.has(item.id) ||
+        (item.expires_at && !(Date.parse(item.expires_at) > now)) ||
+        String(item.channel || channel).toLowerCase() !== channel) return [];
+    return [{ id: channel + "/" + id, channel, message_id: id, text: item.text, published_at: item.published_at,
+      edited_at: item.edited_at ?? null, url: "https://t.me/" + channel + "/" + id, expires_at: item.expires_at ?? null }];
+  });
+  return { status: "ok", mode: "moderated-import", channel, channel_url: "https://t.me/" + channel,
+    paused: Boolean(saved.feed.paused), items, updated_at: saved.feed.updated_at ?? items[0]?.published_at ?? null };
 }
 
 export async function publicTelegram() {
