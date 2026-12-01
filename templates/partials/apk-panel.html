@@ -1,0 +1,74 @@
+<dialog id="apk-details" aria-labelledby="apk-title">
+  <h2 id="apk-title">News69 for Android</h2>
+  <dl class="app-details">
+    <div><dt>Version</dt><dd>{{ apk.version }}</dd></div>
+    <div><dt>File size</dt><dd>{{ apk.size }}</dd></div>
+    <div><dt>Minimum Android version</dt><dd>{{ apk.minimum }}</dd></div>
+  </dl>
+  <h3>How to install</h3>
+  <ol>
+    <li>Tap <strong>Download APK</strong> on your Android phone.</li>
+    <li>Open the APK from your browser’s Downloads or your Files app.</li>
+    <li>If prompted, allow installs from that app, tap <strong>Install</strong>, then <strong>Open</strong>. You can turn the permission off afterward.</li>
+  </ol>
+  <div class="dialog-actions">
+    <a class="apk" id="apk-download" href="{{ url_for('web.download_android_apk') }}" download="News69.apk">Download APK</a>
+    <button class="close secondary" id="close-preview" type="button" autofocus>Close preview</button>
+  </div>
+</dialog>
+<style nonce="{{ dashboard_nonce }}">
+.header-tools .header-apk {
+  order: 3;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 26px;
+  padding: 2px 7px;
+  border: 1px solid #d8aa64;
+  border-radius: 999px;
+  background: #f2ca86;
+  color: #241a12;
+  font-size: 11px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.header-tools:has(.header-apk) .header-clock {order: 4}
+@media (max-width: 600px) {
+  .dashboard-js .header-tools:has(.header-apk) .header-clock {order: -1}
+  .header-tools .header-apk {order: 6; margin-inline-start: 3px}
+}
+#apk-details {
+  width: min(28rem, calc(100% - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  overflow: auto;
+  padding: 22px;
+  border: 1px solid #a47c4f;
+  border-radius: 14px;
+  background: var(--panel, #1b202a);
+  color: var(--text, #f7efe4);
+}
+#apk-details::backdrop {background: #070a10b8}
+#apk-details h2 {margin: 0 0 14px}
+#apk-details .app-details {display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px}
+#apk-details dt {font-size: 13px; color: var(--muted)}
+#apk-details dd {margin: 3px 0 0; font-weight: 700}
+#apk-details ol {padding-left: 20px}
+#apk-details li + li {margin-top: 5px}
+#apk-details .dialog-actions {display:flex; gap:8px; flex-wrap: wrap}
+#apk-details .dialog-actions :is(button, a) {padding: 8px 13px; min-height: 38px; border-radius: 8px; font: inherit}
+#apk-details .apk {background: #f2ca86; color: #241a12; border: 1px solid #d8aa64; text-decoration:none}
+#apk-details button:disabled {opacity:.55; cursor:default}
+#apk-details .close {color: inherit; background: transparent; border:1px solid var(--border, #786544)}
+#apk-details .dialog-status {margin: 10px 0 0; font-size: 13px; color: var(--muted)}
+</style>
+<script nonce="{{ dashboard_nonce }}">
+(() => {
+  const trigger = document.getElementById('apk-trigger');
+  const panel = document.getElementById('apk-details');
+  if (!trigger || !panel) return;
+
+  trigger.addEventListener('click', () => panel.showModal());
+  document.getElementById('close-preview').addEventListener('click', () => panel.close());
+  panel.addEventListener('close', () => trigger.focus({preventScroll: true}));
+})();
+</script>
