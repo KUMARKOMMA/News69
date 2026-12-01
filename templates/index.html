@@ -86,7 +86,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
   <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
   <script src="{{ url_for('static', filename='js/saved_news.js', v='4') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='admin-controls-1') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='clean-news-layout-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
@@ -230,15 +230,6 @@ window.addEventListener('DOMContentLoaded',()=>{
  };
  themeLabel.append(theme);
  menu.append(themeLabel);
- const animation = by('animation-setting');
- const animationHome = document.createComment('desktop animation setting');
- animation.before(animationHome);
- function placeAnimationSetting() {
-   if (small.matches) themeLabel.after(animation);
-   else animationHome.after(animation);
- }
- placeAnimationSetting();
- small.addEventListener('change', placeAnimationSetting);
  menuAction('News update times','◷', () => {
    by('tab-news').click();
    const schedule = document.createElement('p');
@@ -268,9 +259,6 @@ window.addEventListener('DOMContentLoaded',()=>{
     </div>
   </header>
   <main class="shell">
-    <label class="motion-picker" id="animation-setting">Animation
-      <select id="motion-choice"><option value="slide">Directional slide</option><option value="unfold">Unfold</option><option value="focus">Focus</option></select>
-    </label>
     <div class="page-heading">
       <div><div class="eyebrow">NEWS 69 • MARKET INTELLIGENCE</div><h1>{{ page.heading }}</h1><p class="subtitle">{{ page.description }}</p></div>
       <div class="connection"><span id="connection-dot" class="status-dot"></span><span id="connection-text">Connecting to markets</span><small id="last-updated">Waiting for first update</small></div>
