@@ -1,29 +1,28 @@
-"""Return Android release information only when the website download is enabled."""
+"""Resolve the browser-only Android release from the Render deployment."""
 
 import os
-from urllib.parse import urlsplit
+from pathlib import Path
 
 
-def browser_apk(user_agent):
+def browser_apk(user_agent, application_root):
     if 'News69Android/1' in user_agent.split() or os.getenv('NEWS69_ANDROID_APK_ENABLED') != 'true':
         return None
 
-    url = os.getenv('NEWS69_ANDROID_APK_URL', '').strip()
-    try:
-        parsed = urlsplit(url)
-        if (
-            parsed.scheme != 'https' or not parsed.hostname or
-            parsed.hostname in {'news69.online', 'www.news69.online', 'news69-kumar2.onrender.com'} or
-            parsed.username or parsed.password or parsed.fragment
-        ):
-            return None
-    except ValueError:
+    version = os.getenv('NEWS69_ANDROID_APK_VERSION', '').strip()
+    minimum = os.getenv('NEWS69_ANDROID_APK_MINIMUM', '').strip()
+    if not version or not minimum:
         return None
 
-    details = {
-        'url': url,
-        'version': os.getenv('NEWS69_ANDROID_APK_VERSION', '').strip(),
-        'size': os.getenv('NEWS69_ANDROID_APK_SIZE', '').strip(),
-        'minimum': os.getenv('NEWS69_ANDROID_APK_MINIMUM', '').strip(),
+    path = Path(application_root) / 'releases' / 'android' / 'News69.apk'
+    if not path.is_file():
+        return None
+    size = path.stat().st_size
+    if not size:
+        return None
+
+    return {
+        'path': path,
+        'version': version,
+        'size': f'{size / 1_000_000:.2f} MB',
+        'minimum': minimum,
     }
-    return details if all(details.values()) else None
