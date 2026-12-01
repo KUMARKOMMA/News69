@@ -5,7 +5,7 @@ import { readJSON, writeJSON } from "./.generated/functions/lib/store.mjs";
 import { mutateJSON } from "./.generated/functions/lib/atomic.mjs";
 import { getQuotes, getWeekly } from "./.generated/functions/lib/market.mjs";
 import { getEvents } from "./.generated/functions/lib/events.mjs";
-import { publicTelegram } from "./.generated/functions/lib/telegram.mjs";
+import { managedTelegramSnapshot, syncPublicTelegramImports } from "./.generated/functions/lib/telegram.mjs";
 import admin from "./.generated/functions/admin.mjs";
 import poch from "./.generated/functions/poch-login.mjs";
 import password from "./.generated/functions/password-login.mjs";
@@ -118,8 +118,15 @@ export default {
         let result;
         if (name === "markets" || name === "commodities") result = await getQuotes(name === "markets" ? "markets" : "assets");
         else if (name === "telegram") {
-          result = await publicTelegram();
-          if (result.status === "ok") await writeJSON("telegram:public-snapshot", result);
+          try {
+            const sync = await syncPublicTelegramImports();
+            await writeJSON("telegram:sync-status", { ...sync, status: "ok" });
+            result = await managedTelegramSnapshot();
+            await writeJSON("telegram:public-snapshot", result);
+          } catch (error) {
+            await writeJSON("telegram:sync-status", { status: "unavailable", checked_at: new Date().toISOString() });
+            throw error;
+          }
         } else if (name === "events") result = await getEvents(true);
         else if (name === "weekly") result = await getWeekly();
         else {
