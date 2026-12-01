@@ -1,8 +1,9 @@
+import { timingSafeEqual as timingSafeEqualRefresh } from "node:crypto";
 import { collectNews } from "./.generated/functions/lib/news.mjs";
 import api from "./.generated/functions/api.mjs";
 import { defaults, validateIntervals, scheduleStatus, enqueueDue } from "./schedules.mjs";
 import { readJSON, writeJSON } from "./.generated/functions/lib/store.mjs";
-import { mutateJSON } from "./.generated/functions/lib/atomic.mjs";
+import { lease, mutateJSON } from "./.generated/functions/lib/atomic.mjs";
 import { getQuotes, getWeekly } from "./.generated/functions/lib/market.mjs";
 import { getEvents } from "./.generated/functions/lib/events.mjs";
 import { managedTelegramSnapshot, syncPublicTelegramImports } from "./.generated/functions/lib/telegram.mjs";
@@ -16,6 +17,50 @@ import { runBackground } from "./.generated/functions/data-refresh-background.mj
 import { releaseBackgroundJob, takeNextBackgroundJob } from "./.generated/functions/lib/background.mjs";
 
 const isProduction = env => env.NEWS69_TIMER_DEMO !== "true";
+
+async function refreshTelegramImports() {
+  const release = await lease("telegram:sync-lease", 120);
+  if (!release) return { snapshot: await managedTelegramSnapshot() };
+  try {
+    const sync = await syncPublicTelegramImports();
+    const snapshot = await managedTelegramSnapshot();
+    await writeJSON("telegram:sync-status", { ...sync, status: "ok" });
+    await writeJSON("telegram:public-snapshot", snapshot);
+    return { sync, snapshot };
+  } catch (error) {
+    await writeJSON("telegram:sync-status", { status: "unavailable", checked_at: new Date().toISOString() });
+    throw error;
+  } finally {
+    await release();
+  }
+}
+
+async function manualTelegramRefresh(request, env) {
+  const token = env.NEWS69_ADMIN_BRIDGE_SECRET || "";
+  const supplied = Buffer.from(request.headers.get("authorization") || "");
+  const expected = Buffer.from("Bearer " + token);
+  const headers = { "Cache-Control": "no-store" };
+  if (token.length < 32 || supplied.length !== expected.length || !timingSafeEqualRefresh(supplied, expected)) {
+    return Response.json({ error: { message: "Unauthorized" } }, { status: 401, headers });
+  }
+
+  const access = (await readJSON("admin:state", {})).settings?.tab_access;
+  if (access?.global === true || access?.tabs?.telegram === false) {
+    return Response.json({ error: { message: "The X tab is temporarily locked." } }, { status: 423, headers });
+  }
+  if ((await readJSON("telegram:manual-refresh", {})).until > Date.now() ||
+      !(await lease("telegram:manual-refresh", 45))) {
+    return Response.json({ status: "recent" }, { headers });
+  }
+  try {
+    const { sync } = await refreshTelegramImports();
+    const status = !sync ? "busy" : sync.paused ? "paused" : "ok";
+    return Response.json({ status, imported: sync?.imported ?? 0 }, { headers });
+  } catch {
+    return Response.json({ error: { message: "Could not import posts right now. Try again shortly." } },
+      { status: 503, headers });
+  }
+}
 
 export default {
   async fetch(request, env) {
@@ -42,6 +87,10 @@ export default {
         } catch (error) { return Response.json({ error: { message: error.message } }, { status: 400 }); }
       } else if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
       return Response.json(await scheduleStatus());
+    }
+
+    if (path === "/api/telegram/refresh" && request.method === "POST" && isProduction(env)) {
+      return manualTelegramRefresh(request, env);
     }
 
     let handler, limiter;
@@ -118,15 +167,7 @@ export default {
         let result;
         if (name === "markets" || name === "commodities") result = await getQuotes(name === "markets" ? "markets" : "assets");
         else if (name === "telegram") {
-          try {
-            const sync = await syncPublicTelegramImports();
-            await writeJSON("telegram:sync-status", { ...sync, status: "ok" });
-            result = await managedTelegramSnapshot();
-            await writeJSON("telegram:public-snapshot", result);
-          } catch (error) {
-            await writeJSON("telegram:sync-status", { status: "unavailable", checked_at: new Date().toISOString() });
-            throw error;
-          }
+          ({ snapshot: result } = await refreshTelegramImports());
         } else if (name === "events") result = await getEvents(true);
         else if (name === "weekly") result = await getWeekly();
         else {

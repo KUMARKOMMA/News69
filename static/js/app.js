@@ -1238,7 +1238,7 @@ async function refreshTelegram(force = false, page = telegramPage) {
   updateTelegramCountdown();
   const button = $('refresh-telegram');
   button.disabled = true;
-  button.textContent = 'Refreshing posts…';
+  if (!telegramImporting) button.textContent = 'Refreshing posts…';
   $('telegram-posts').setAttribute('aria-busy', 'true');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
@@ -1258,21 +1258,51 @@ async function refreshTelegram(force = false, page = telegramPage) {
     // Suppress the routine feed caption while preserving actionable status messages.
     telegramNote = data.note === 'Showing the most recent text posts available from Telegram.' ? '' : (data.note || '');
     renderTelegramPosts();
-    $('telegram-updated').textContent = data.updated_at ? 'Latest post: ' + new Date(data.updated_at).toLocaleTimeString('en-IN', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', second:'2-digit'}) + ' IST' + ' · refreshes every ' + TELEGRAM_INTERVAL / 1000 + ' sec' : 'Waiting for channel posts';
+    $('telegram-updated').textContent = data.updated_at ? 'Latest post: ' + new Date(data.updated_at).toLocaleTimeString('en-IN', {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', second:'2-digit'}) + ' IST' : 'Waiting for channel posts';
   } catch {
     // Do not keep an unverified copy of a post the owner may have deleted.
     telegramItems = []; telegramTotal = 0; telegramVersion = null; renderTelegramPosts();
     $('telegram-updated').textContent = 'Latest posts could not be verified';
     $('telegram-notice').textContent = 'Telegram’s public preview could not be read. Try Refresh posts again, or open the channel in Telegram.';
   } finally {
-    clearTimeout(timer); telegramPending = false; button.disabled = false;
-    button.textContent = '↻ Refresh posts';
+    clearTimeout(timer); telegramPending = false;
+    button.disabled = telegramImporting;
+    button.textContent = telegramImporting ? 'Importing posts…' : '↻ Refresh posts';
     telegramLastPoll = Date.now();
     updateTelegramCountdown();
     $('telegram-posts').setAttribute('aria-busy', 'false');
   }
 }
-$('refresh-telegram').addEventListener('click', () => refreshTelegram(true));
+let telegramImporting = false;
+$('refresh-telegram').addEventListener('click', async () => {
+  if (telegramPending || telegramImporting) return;
+  const button = $('refresh-telegram');
+  const notice = $('telegram-import-status');
+  telegramImporting = true;
+  button.disabled = true;
+  button.textContent = 'Importing posts…';
+  notice.textContent = 'Checking the channel for new posts…';
+  try {
+    const response = await fetch('/api/telegram/refresh', {
+      method: 'POST', headers: { 'X-News69-Refresh': '1' }, signal: AbortSignal.timeout(25000)
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error?.message || 'Could not import posts right now.');
+    await refreshTelegram(true, 1);
+    notice.textContent = result.status === 'paused' ? 'Imports are paused by the owner.'
+      : result.status === 'busy' ? 'An import is already running. Check again shortly.'
+      : result.status === 'recent' ? 'Refresh was requested recently. Showing the latest saved posts.'
+      : result.imported === 1 ? 'Imported 1 new post.'
+      : result.imported > 1 ? 'Imported ' + result.imported + ' new posts.'
+      : 'No new posts to import.';
+  } catch (error) {
+    notice.textContent = error.name === 'TimeoutError' ? 'The import took too long. Try again shortly.' : error.message;
+  } finally {
+    telegramImporting = false;
+    button.disabled = false;
+    button.textContent = '↻ Refresh posts';
+  }
+});
 function updateTelegramCountdown() { updateRefreshCountdown(); }
 function updateNewsCountdown(now) {
   const boundary = Math.floor(now / NEWS_INTERVAL) * NEWS_INTERVAL;
@@ -1354,7 +1384,7 @@ function updateRefreshCountdown() {
     'tab-assets': ['quotes', QUOTE_INTERVAL, refreshQuotes],
     'tab-horizon': ['events', 3600000, refreshEvents],
     'tab-weekly': ['weekly', 3600000, refreshWeekly],
-    'tab-telegram': ['telegram', TELEGRAM_INTERVAL, refreshTelegram]
+    'tab-telegram': ['telegram', TELEGRAM_INTERVAL, () => { if (!telegramImporting) refreshTelegram(); }]
   };
   const schedule = schedules[selected?.id];
   if (!schedule) { label.textContent = 'Contact Us · no live data to refresh'; return; }
@@ -1504,7 +1534,7 @@ refreshAll();
   if (location.hostname === 'news69-timers-preview.kommasvjc.workers.dev') {
     document.documentElement.classList.add('timer-preview');
     const previewStyle = document.createElement('style');
-    previewStyle.textContent = '#refresh,#refresh-news,#refresh-history,#refresh-weekly,#refresh-telegram{display:none!important}';
+    previewStyle.textContent = '#refresh,#refresh-news,#refresh-history,#refresh-weekly{display:none!important}';
     document.head.append(previewStyle);
   }
   window.news69ScheduledSnapshots = true;
@@ -1512,17 +1542,18 @@ refreshAll();
   const timers = {};
   const loaded = {};
   const inFlight = new Set();
-  let status = null, offset = 0, checking = false, unavailable = false;
+  let status = null, offset = 0, checking = false;
   let nextNewsReload = 0, nextEarlyScheduleCheck = 0;
-  const formatter = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+  const defaultIntervals = { news: 300, markets: 300, commodities: 300, events: 3600, weekly: 21600, telegram: 300 };
+  const istOffset = 19800000;
   const style = document.createElement('style');
   style.textContent = '.shared-timer{grid-column:1/-1;align-self:start;min-height:0!important;height:auto!important;width:max-content;max-width:100%;box-sizing:border-box;display:flex;align-items:center;padding:5px 9px;margin:0 0 10px;border:1px solid var(--border,#344150);border-radius:999px;font-size:11px;line-height:1.25;font-variant-numeric:tabular-nums;background:var(--card,#14202b);color:var(--text,#e7eef5)}.shared-timer strong{font-size:11px;font-weight:600}#refresh-countdown{display:none!important}@media(max-width:600px){.shared-timer{padding:4px 8px;margin-bottom:8px;font-size:10px}.shared-timer strong{font-size:10px}}';
   document.head.append(style);
   for (const [panel, scope] of Object.entries(scopes)) {
     const host = document.getElementById('panel-' + panel);
     if (!host) continue;
-    let countdown = null;
-    if (panel !== 'news') {
+    let countdown = panel === 'telegram' ? $('telegram-schedule-timer') : null;
+    if (panel !== 'news' && panel !== 'telegram') {
       const box = document.createElement('div');
       box.className = 'shared-timer';
       box.setAttribute('aria-label', 'Time until next update');
@@ -1549,7 +1580,10 @@ refreshAll();
       } else if (panel === 'markets' || panel === 'assets') await refreshQuotes();
       else if (panel === 'horizon') await refreshEvents();
       else if (panel === 'weekly') await refreshWeekly();
-      else if (panel === 'telegram') await refreshTelegram(true);
+      else if (panel === 'telegram') {
+        if (telegramImporting || telegramPending) return;
+        await refreshTelegram(true);
+      }
       loaded[panel] = data.last_success_at;
     } finally { inFlight.delete(panel); }
   }
@@ -1557,16 +1591,22 @@ refreshAll();
     const now = Date.now() + offset;
     for (const [panel, view] of Object.entries(timers)) {
       const data = status?.datasets?.[view.scope];
-      if (!data) {
-        if (view.countdown) view.countdown.textContent = unavailable ? 'Schedule temporarily unavailable' : 'Loading shared schedule…';
-        continue;
-      }
+      const interval = (Number(data?.interval_seconds || siteConfig.collection_intervals?.[view.scope]) ||
+        defaultIntervals[view.scope]) * 1000;
+      const nextBoundary = Math.floor((now + istOffset) / interval) * interval + interval - istOffset;
+      const nextAt = Date.parse(data?.next_at);
+      const target = nextAt > now ? nextAt : nextBoundary;
+      const seconds = Math.max(0, Math.ceil((target - now) / 1000));
+      const hours = Math.floor(seconds / 3600), mins = Math.floor(seconds % 3600 / 60), secs = seconds % 60;
+      const countdown = (hours ? String(hours).padStart(2,'0') + ':' : '') + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0');
+      const updating = data && ['queued', 'running'].includes(data.status);
       if (view.countdown) {
-        const seconds = Math.max(0, Math.ceil((Date.parse(data.next_at) - now) / 1000));
-        const hours = Math.floor(seconds / 3600), mins = Math.floor(seconds % 3600 / 60), secs = seconds % 60;
-        const countdown = (hours ? String(hours).padStart(2,'0') + ':' : '') + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0');
-        view.countdown.textContent = unavailable ? 'Update timer unavailable' : ['queued', 'running'].includes(data.status) ? 'Updating…' : seconds ? 'Updates in ' + countdown : 'Updating soon…';
+        view.countdown.textContent = updating ? 'Updating…' : 'Updates in ' + countdown;
+      } else if (panel === 'news' && !newsSchedule) {
+        $('cron-news-title').textContent = updating ? 'Updating…' : 'Next update in';
+        $('cron-news-clock').textContent = countdown;
       }
+      if (!data) continue;
       const active = !document.getElementById('panel-' + panel).hidden;
       if (!active || document.hidden || (panel === 'news' && historyView)) continue;
       const newerSnapshot = panel === 'news' && Number.isFinite(Date.parse(data.snapshot_version)) &&
@@ -1587,10 +1627,11 @@ refreshAll();
     try {
       const response = await fetch('/api/schedule', { cache: 'no-store' });
       if (!response.ok) throw new Error('Schedule unavailable');
-      status = await response.json(); offset = Date.parse(status.server_time) - Date.now(); unavailable = false;
-    } catch { unavailable = true; }
+      status = await response.json(); offset = Date.parse(status.server_time) - Date.now();
+    } catch { /* Continue counting from the configured schedule until the next successful sync. */ }
     finally { checking = false; draw(); }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  draw();
   setInterval(draw, 1000); setInterval(check, 60000); check();
 })();
