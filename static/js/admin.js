@@ -1,23 +1,43 @@
 /* Authenticated owner controls. All content is rendered through textContent. */
 'use strict';
 const $=id=>document.getElementById(id);
-let feedCheckTimer, feedCheckDeadline;
-async function showFeedHealth(){
- try{
-  const value=await api('sources/health');const host=$('feed-health');host.replaceChildren();
-  for(const source of value.sources){const row=node('p','');row.textContent=source.name+' · '+source.status+' · checked '+formatTime(source.checked_at)+' · last success '+formatTime(source.last_success_at)+' · newest story '+formatTime(source.newest_story_at)+(source.retry_after_seconds?' · retry in '+source.retry_after_seconds+'s':'')+(source.failure_reason?' · '+source.failure_reason:'');host.append(row);}
-  if(!value.sources.length)host.textContent=value.refreshing?'Checking feeds…':'No feed check results yet.';
-  clearTimeout(feedCheckTimer);
-  if(value.refreshing&&Date.now()<feedCheckDeadline){
-   feedCheckTimer=setTimeout(showFeedHealth,2000);
-   return;
-  }
-  $('check-all-feeds').disabled=false;
-  if(value.refreshing || value.check_status==='expired')notice('A fresh RSS check did not complete. Showing the last available results.',true);
-  else notice('RSS feed check finished.');
- }catch(error){$('check-all-feeds').disabled=false;notice(error.message,true);}
+function sourceTestRequest(source, usingFallback = false) {
+ return api('source-test', {method:'POST', signal:AbortSignal.timeout(15000), body:JSON.stringify({
+  url:usingFallback ? source.fallback_url : source.url, name:source.name,
+  region:source.region, publisher_domain:source.publisher_domain, via_google:usingFallback || source.via_google
+ })});
 }
-$('check-all-feeds').addEventListener('click',async()=>{const button=$('check-all-feeds');button.disabled=true;feedCheckDeadline=Date.now()+120000;notice('Checking RSS feeds…');try{await api('sources/check',{method:'POST',body:'{}'});await showFeedHealth();}catch(error){button.disabled=false;notice(error.message,true);}});
+$('check-all-feeds').addEventListener('click', async () => {
+ const button = $('check-all-feeds'), host = $('feed-health');
+ const sources = (config?.sources || []).filter(source => source.enabled);
+ button.disabled = true;
+ notice('Checking enabled RSS feeds…');
+ host.replaceChildren();
+ try {
+  let available = 0;
+  for (let index = 0; index < sources.length && !$('admin-workspace').hidden; index += 3) {
+   const batch = sources.slice(index, index + 3).map(async source => {
+    try {
+     const result = await sourceTestRequest(source).catch(error => {
+      if (!source.fallback_url || $('admin-workspace').hidden) throw error;
+      return sourceTestRequest(source, true);
+     });
+     return {source, result};
+    } catch (error) { return {source, error}; }
+   });
+   for (const row of await Promise.all(batch)) {
+    const checked = formatTime(new Date().toISOString());
+    if (row.result) {
+     available++;
+     host.append(node('p', '', row.source.name + ' · ok · ' + row.result.count + ' usable entries · checked ' + checked));
+    } else {
+     host.append(node('p', '', row.source.name + ' · unavailable · checked ' + checked + ' · ' + row.error.message));
+    }
+   }
+  }
+  if (!$('admin-workspace').hidden) notice('RSS checks finished. ' + available + ' of ' + sources.length + ' enabled feeds responded.', available < sources.length);
+ } finally { button.disabled = false; }
+});
 let postSourceRevision=0;
 function sourceInfo(source){
  const available=source?.can_change===true;
