@@ -1,11 +1,19 @@
 """Resolve the browser-only Android release from the Render deployment."""
 
 import os
+import re
 from pathlib import Path
 
 
+ANDROID_WEBVIEW = re.compile(r'\bAndroid\b[^)]*;\s*wv\s*[;)]', re.IGNORECASE)
+
+
 def browser_apk(user_agent, application_root):
-    if 'News69Android/1' in user_agent.split() or os.getenv('NEWS69_ANDROID_APK_ENABLED') != 'true':
+    if os.getenv('NEWS69_ANDROID_APK_ENABLED') != 'true':
+        return None
+
+    # Older News69 builds use the default Android WebView user agent.
+    if 'News69Android/1' in user_agent.split() or ANDROID_WEBVIEW.search(user_agent):
         return None
 
     version = os.getenv('NEWS69_ANDROID_APK_VERSION', '').strip()
