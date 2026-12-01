@@ -86,19 +86,22 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
   <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
   <script src="{{ url_for('static', filename='js/saved_news.js', v='4') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='clean-news-layout-1') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='clean-news-layout-2') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
 <link rel="stylesheet" href="{{ url_for('static',filename='css/email_digest.css',v='email-1') }}"><script src="{{ url_for('static',filename='js/email_subscription.js',v='email-1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/tab_themes.css', v='1') }}"><script src="{{ url_for('static', filename='js/tab_themes.js', v='1') }}" defer></script><link rel="stylesheet" href="{{ url_for('static', filename='css/news_filters.css', v='1') }}"><script src="{{ url_for('static', filename='js/news_filters.js', v='1') }}" defer></script><style nonce="{{ dashboard_nonce }}">
 .mobile-reader,.mobile-sheet{display:none}
+#animation-setting{justify-content:flex-start;gap:6px;margin:0;font-size:11px}
+#animation-setting select{min-height:28px;max-width:100%;padding:2px 5px;font-size:inherit}
+@media(pointer:coarse){#animation-setting select{min-height:32px}}
 .dashboard-js body:not(.news-filters-ready) :is(#news-source-tabs,#sector-filters,#region-filters){visibility:hidden;position:absolute;pointer-events:none}
 @media(max-width:600px){
  html.dashboard-js body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
  .dashboard-js .mobile-reader{display:flex}
  .dashboard-js .masthead{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;gap:6px;flex-wrap:wrap}
  .dashboard-js .brand{font-size:18px;gap:7px}.dashboard-js .brand-icon{width:30px;height:30px}
- .dashboard-js .brand-caption,.dashboard-js .masthead #refresh,.dashboard-js .masthead .theme-label,.dashboard-js #today,.dashboard-js .page-heading .subtitle,.dashboard-js .page-heading .eyebrow,.dashboard-js .page-heading .connection,.dashboard-js .dashboard-tabs,.dashboard-js #refresh-countdown,.dashboard-js #source-order-note{display:none!important}
+ .dashboard-js .brand-caption,.dashboard-js .masthead #refresh,.dashboard-js .masthead .theme-label,.dashboard-js #today,.dashboard-js .page-heading .subtitle,.dashboard-js .page-heading .eyebrow,.dashboard-js .dashboard-tabs,.dashboard-js #refresh-countdown,.dashboard-js #source-order-note{display:none!important}
  .dashboard-js .header-tools{width:auto;display:flex;gap:3px;align-items:center;flex-wrap:wrap}.dashboard-js #live-clock{font-size:11px}.dashboard-js #site-share{width:44px;min-height:44px;align-items:center;justify-content:center;padding:0;font-size:0}.dashboard-js #site-share span{font-size:18px}
  .dashboard-js .shell{width:100%;padding:0 14px}.dashboard-js .page-heading{padding:15px 0 6px;margin:0;min-height:0}.dashboard-js .page-heading h1{font-size:28px;line-height:1.12}
  .dashboard-js .mobile-reader button,.dashboard-js button.mobile-reader{min-height:44px;min-width:44px;align-items:center;justify-content:center;border:0;background:transparent;color:var(--text);font-size:14px;padding:4px}
@@ -261,7 +264,6 @@ window.addEventListener('DOMContentLoaded',()=>{
   <main class="shell">
     <div class="page-heading">
       <div><div class="eyebrow">NEWS 69 • MARKET INTELLIGENCE</div><h1>{{ page.heading }}</h1><p class="subtitle">{{ page.description }}</p></div>
-      <div class="connection"><span id="connection-dot" class="status-dot"></span><span id="connection-text">Connecting to markets</span><small id="last-updated">Waiting for first update</small></div>
     </div>
         <nav class="dashboard-tabs" role="tablist" aria-label="Dashboard sections">
       {% for key, fragment, label in [
@@ -279,7 +281,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     <p id="refresh-countdown" class="section-note" role="timer" aria-live="off">Preparing automatic refresh…</p>
     <div id="offline" class="notice" role="status" hidden>You’re offline. Previously loaded data may be out of date.</div>
     <section id="panel-markets" role="tabpanel" aria-labelledby="tab-markets" class="indices-section" {% if current_tab != "markets" %}hidden{% endif %}>
-      <div class="section-heading"><h2 id="indices-title">Global indices</h2><span class="section-note">Auto-refresh · 60 sec <span class="info-separator">/</span> Quotes may be delayed</span></div>
+      <div class="section-heading"><h2 id="indices-title">Global indices</h2></div>
       <p id="quotes-notice" class="inline-notice" role="status"></p>
       <div id="indices" class="index-grid" aria-busy="true"></div>
     </section>
@@ -400,7 +402,9 @@ window.addEventListener('DOMContentLoaded',()=>{
       <dl><dt>Name</dt><dd>{{ site.contact }}</dd><dt>Email</dt><dd><a href="mailto:{{ site.email }}">{{ site.email }}</a></dd><dt>Telegram bot</dt><dd><a href="{{ site.telegram_url }}" target="_blank" rel="noopener noreferrer">Open Telegram ↗</a></dd></dl>
       <a class="contact-email" href="mailto:{{ site.email }}">Email {{ site.contact }} ↗</a>
     </section>
-    {% include 'partials/footer.html' %}
+    {% with show_animation_picker = true %}
+      {% include 'partials/footer.html' %}
+    {% endwith %}
   </main>
   <div id="announcement" class="sr-only" role="status" aria-live="polite"></div>
   <aside id="news-alert-toast" class="news-alert-toast" aria-label="News update" hidden>

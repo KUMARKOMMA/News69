@@ -785,16 +785,7 @@ function renderSummary(data) {
   for (const source of data.sources || []) $("summary-sources").append(link(source.url, source.headline));
 }
 function updateConnection() {
-  const offline = !navigator.onLine;
-  $("offline").hidden = !offline;
-  const degraded = Object.values(state.failures).some(Boolean) ||
-    [state.quotes, state.news, state.events].some(d => d && d.status !== "ok");
-  const pending = Object.keys(state.requests).length > 0;
-  $("connection-dot").className = "status-dot " + (offline || degraded ? "warning" : pending ? "" : "live");
-  $("connection-text").textContent = offline ? "Offline · updates paused" : pending ? "Updating your market view" :
-    degraded ? "Updating · some sources unavailable" : "Automatic updates active";
-  const times = [["Quotes", state.quotes?.updated_at], ["News", state.news?.cron_completed_at]].filter(x => x[1]);
-  $("last-updated").textContent = times.length ? times.map(([label, t]) => label + " " + formatTime(t)).join(" · ") : "Waiting for first update";
+  $("offline").hidden = navigator.onLine;
 }
 function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuotes); }
 function refreshNews(replace = false, waitForSnapshot = false) {

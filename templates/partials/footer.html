@@ -2,4 +2,13 @@
   <span>◈ {{ site.name }} <span class="footer-dim">/ A global perspective</span></span>
   <p class="footer-disclaimer">{{ site.notice }}</p>
   <nav class="legal-links" aria-label="Policies"><a href="{{ url_for('web.legal_page', page='privacy') }}">Privacy</a><a href="{{ url_for('web.legal_page', page='terms') }}">Terms</a><a href="{{ url_for('web.legal_page', page='disclaimer') }}">Disclaimer</a></nav>
+  {% if show_animation_picker %}
+    <label class="motion-picker" id="animation-setting">Animation
+      <select id="motion-choice">
+        <option value="slide">Directional slide</option>
+        <option value="unfold">Unfold</option>
+        <option value="focus">Focus</option>
+      </select>
+    </label>
+  {% endif %}
 </footer>
