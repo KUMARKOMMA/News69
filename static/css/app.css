@@ -350,3 +350,33 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
   .legal-links{gap:10px}
   .legal-links a{font-size:9px}
 }
+
+.x-feed-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: "channel timer refresh";
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+.x-feed-toolbar #telegram-channel-link { grid-area: channel; justify-self: start; }
+.x-feed-toolbar #refresh-telegram { grid-area: refresh; justify-self: end; }
+.x-feed-timer {
+  grid-area: timer;
+  justify-self: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 10px;
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#telegram-updated:empty { display: none; }
+@media (max-width: 520px) {
+  .x-feed-toolbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "timer timer" "channel refresh";
+    row-gap: 8px;
+  }
+}

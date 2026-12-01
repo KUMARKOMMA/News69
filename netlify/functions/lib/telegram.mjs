@@ -221,6 +221,9 @@ function moderationReasons(item, moderation, recentText) {
 export async function syncPublicTelegramImports() {
   const initial = await adminTelegramState();
   const channel = channelName(initial.source?.channel || initial.feed?.channel || CHANNEL);
+  if (initial.feed?.paused) {
+    return { channel, checked_at: new Date().toISOString(), imported: 0, blocked: 0, reviewed: 0, paused: true };
+  }
   const parsed = await loadPublicTelegram(channel);
   const cursorKey = `telegram:public-import-cursor:${channel}`;
   const savedCursor = await readJSON(cursorKey, null);
@@ -302,7 +305,7 @@ export async function syncPublicTelegramImports() {
       }
     }
 
-    if (incomingCursor && (!cursor || BigInt(incomingCursor) > BigInt(cursor))) {
+    if (!feed.paused && incomingCursor && (!cursor || BigInt(incomingCursor) > BigInt(cursor))) {
       await writeJSON(cursorKey, { channel, message_id: incomingCursor, checked_at: new Date(now).toISOString() });
     } else if (!savedCursor && cursor) {
       await writeJSON(cursorKey, { channel, message_id: cursor, checked_at: new Date(now).toISOString() });

@@ -332,6 +332,30 @@ def telegram_version():
     return shared_public_feed('telegram/version')
 
 
+@api.post('/telegram/refresh')
+def telegram_refresh():
+    from dashboard_pages import ORIGIN
+    if request.headers.get('Origin') != ORIGIN or request.headers.get('X-News69-Refresh') != '1':
+        return jsonify(error={'message': 'Origin rejected'}), 403
+
+    token = current_app.config.get('NEWS69_ADMIN_BRIDGE_SECRET', '')
+    if len(token) < 32:
+        return jsonify(error={'message': 'Telegram import is temporarily unavailable.'}), 503
+    upstream = Request('https://news69-worker.kommasvjc.workers.dev/api/telegram/refresh',
+                       method='POST', data=b'', headers={'Accept': 'application/json',
+                                                        'Authorization': 'Bearer ' + token})
+    try:
+        with urlopen(upstream, timeout=22) as response:
+            payload = current_app.json.load(response)
+        return jsonify(payload), 200, {'Cache-Control': 'no-store'}
+    except HTTPError as error:
+        if error.code == 423:
+            return locked_tab_response()
+    except (URLError, OSError, ValueError):
+        pass
+    return jsonify(error={'message': 'Could not import posts right now. Try again shortly.'}), 503
+
+
 @api.get('/telegram')
 def telegram():
     params = {}
@@ -440,6 +464,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
             'api.news_history': 'news', 'api.summary': 'news',
             'api.events': 'horizon', 'api.weekly': 'weekly',
             'api.telegram': 'telegram', 'api.telegram_version': 'telegram',
+            'api.telegram_refresh': 'telegram',
         }.get(endpoint)
         if locked and tab_locked(locked):
             return locked_tab_response()
