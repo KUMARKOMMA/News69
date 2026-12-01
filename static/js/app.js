@@ -555,8 +555,7 @@ function showNewsSnapshot(data) {
   state.news = data;
   renderSourceTabs(data);
   drawNews();
-  const bad = (data.sources || []).filter(s => s.status !== "ok" && s.status !== "disabled" && (state.source === "all" || s.id === state.source));
-  $("news-notice").textContent = data.archive_fallback ? "Showing saved headlines while waiting for the next scheduled feed refresh." : data.browser_cached ? "Showing saved headlines while the latest news loads…" : data.refreshing ? "Updating headlines as sources respond…" : bad.length ? "Source unavailable: " + bad.map(s => s.name).join(", ") + "." : "";
+  $("news-notice").textContent = data.archive_fallback ? "Showing saved headlines while waiting for the next scheduled feed refresh." : data.browser_cached ? "Showing saved headlines while the latest news loads…" : data.refreshing ? "Updating headlines as sources respond…" : "";
   $("news-footer").textContent = data.updated_at ? (data.cron_completed_at ? "Last scheduled update " : data.archive_fallback ? "Saved headlines through " : "Feeds checked ") + new Date(data.cron_completed_at || data.updated_at).toLocaleTimeString("en-IN", {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",second:"2-digit"}) + " IST" +
     " · Brief excerpts only. Read the full story at its source." : "Waiting for available RSS sources.";
   renderSources();
@@ -1526,20 +1525,20 @@ refreshAll();
   let nextNewsReload = 0, nextEarlyScheduleCheck = 0;
   const formatter = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
   const style = document.createElement('style');
-  style.textContent = '.shared-timer{grid-column:1/-1;align-self:start;min-height:0!important;height:auto!important;width:max-content;max-width:100%;box-sizing:border-box;display:flex;align-items:center;padding:5px 9px;margin:0 0 10px;border:1px solid var(--border,#344150);border-radius:999px;font-size:11px;line-height:1.25;font-variant-numeric:tabular-nums;background:var(--card,#14202b);color:var(--text,#e7eef5)}.shared-timer strong{font-size:11px;font-weight:600}#cron-news-countdown,#refresh-countdown{display:none!important}@media(max-width:600px){.shared-timer{padding:4px 8px;margin-bottom:8px;font-size:10px}.shared-timer strong{font-size:10px}}';
+  style.textContent = '.shared-timer{grid-column:1/-1;align-self:start;min-height:0!important;height:auto!important;width:max-content;max-width:100%;box-sizing:border-box;display:flex;align-items:center;padding:5px 9px;margin:0 0 10px;border:1px solid var(--border,#344150);border-radius:999px;font-size:11px;line-height:1.25;font-variant-numeric:tabular-nums;background:var(--card,#14202b);color:var(--text,#e7eef5)}.shared-timer strong{font-size:11px;font-weight:600}#refresh-countdown{display:none!important}@media(max-width:600px){.shared-timer{padding:4px 8px;margin-bottom:8px;font-size:10px}.shared-timer strong{font-size:10px}}';
   document.head.append(style);
   for (const [panel, scope] of Object.entries(scopes)) {
     const host = document.getElementById('panel-' + panel);
     if (!host) continue;
-    const box = document.createElement('div'); box.className = 'shared-timer'; box.setAttribute('aria-label', 'Time until next update');
-    const countdown = document.createElement('strong');
-    box.append(countdown);
-    if (panel === 'news') {
-      const heading = host.querySelector('.news-heading');
-      const actions = heading?.querySelector('.news-actions');
-      if (heading) heading.insertBefore(box, actions || null);
-      else host.prepend(box);
-    } else host.prepend(box);
+    let countdown = null;
+    if (panel !== 'news') {
+      const box = document.createElement('div');
+      box.className = 'shared-timer';
+      box.setAttribute('aria-label', 'Time until next update');
+      countdown = document.createElement('strong');
+      box.append(countdown);
+      host.prepend(box);
+    }
     timers[panel] = { scope, countdown };
   }
   async function reload(panel, data) {
@@ -1567,11 +1566,16 @@ refreshAll();
     const now = Date.now() + offset;
     for (const [panel, view] of Object.entries(timers)) {
       const data = status?.datasets?.[view.scope];
-      if (!data) { view.countdown.textContent = unavailable ? 'Schedule temporarily unavailable' : 'Loading shared schedule…'; continue; }
-      const seconds = Math.max(0, Math.ceil((Date.parse(data.next_at) - now) / 1000));
-      const hours = Math.floor(seconds / 3600), mins = Math.floor(seconds % 3600 / 60), secs = seconds % 60;
-      const countdown = (hours ? String(hours).padStart(2,'0') + ':' : '') + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0');
-      view.countdown.textContent = unavailable ? 'Update timer unavailable' : ['queued', 'running'].includes(data.status) ? 'Updating…' : seconds ? 'Updates in ' + countdown : 'Updating soon…';
+      if (!data) {
+        if (view.countdown) view.countdown.textContent = unavailable ? 'Schedule temporarily unavailable' : 'Loading shared schedule…';
+        continue;
+      }
+      if (view.countdown) {
+        const seconds = Math.max(0, Math.ceil((Date.parse(data.next_at) - now) / 1000));
+        const hours = Math.floor(seconds / 3600), mins = Math.floor(seconds % 3600 / 60), secs = seconds % 60;
+        const countdown = (hours ? String(hours).padStart(2,'0') + ':' : '') + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0');
+        view.countdown.textContent = unavailable ? 'Update timer unavailable' : ['queued', 'running'].includes(data.status) ? 'Updating…' : seconds ? 'Updates in ' + countdown : 'Updating soon…';
+      }
       const active = !document.getElementById('panel-' + panel).hidden;
       if (!active || document.hidden || (panel === 'news' && historyView)) continue;
       const newerSnapshot = panel === 'news' && Number.isFinite(Date.parse(data.snapshot_version)) &&
