@@ -1314,20 +1314,22 @@ function updateNewsCountdown(now) {
     newsReloadAt = boundary + 30000;
     newsReloadTriggered = false;
   }
-  const elapsed = now - boundary;
-  const graceWindow = newsReloadAt === boundary + 30000 && elapsed <= 30000;
-  const untilCron = Math.max(0, Math.ceil((boundary + NEWS_INTERVAL - now) / 1000));
-  const seconds = graceWindow ? Math.max(0, Math.ceil((newsReloadAt - now) / 1000)) : untilCron;
-  const ring = $('cron-news-ring');
-  $('cron-news-title').textContent = graceWindow
-    ? (seconds ? 'Next update in' : 'Updating headlines…') : 'Next update in';
-  $('cron-news-clock').textContent = graceWindow
-    ? '00:' + String(seconds).padStart(2, '0')
-    : String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
-  $('cron-news-seconds').textContent = graceWindow ? String(seconds) : '↻';
-  ring.style.setProperty('--cron-progress', graceWindow
-    ? (Math.min(30, seconds) / 30 * 100) + '%'
-    : (seconds / (NEWS_INTERVAL / 1000) * 100) + '%');
+  if (!window.news69ScheduledSnapshots) {
+    const elapsed = now - boundary;
+    const graceWindow = newsReloadAt === boundary + 30000 && elapsed <= 30000;
+    const untilCron = Math.max(0, Math.ceil((boundary + NEWS_INTERVAL - now) / 1000));
+    const seconds = graceWindow ? Math.max(0, Math.ceil((newsReloadAt - now) / 1000)) : untilCron;
+    const ring = $('cron-news-ring');
+    $('cron-news-title').textContent = graceWindow
+      ? (seconds ? 'Next update in' : 'Updating headlines…') : 'Next update in';
+    $('cron-news-clock').textContent = graceWindow
+      ? '00:' + String(seconds).padStart(2, '0')
+      : String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+    $('cron-news-seconds').textContent = graceWindow ? String(seconds) : '↻';
+    ring.style.setProperty('--cron-progress', graceWindow
+      ? (Math.min(30, seconds) / 30 * 100) + '%'
+      : (seconds / (NEWS_INTERVAL / 1000) * 100) + '%');
+  }
 
   if (now >= newsReloadAt && !newsReloadTriggered &&
       !document.hidden && navigator.onLine && !historyView) {
@@ -1600,13 +1602,13 @@ refreshAll();
       const hours = Math.floor(seconds / 3600), mins = Math.floor(seconds % 3600 / 60), secs = seconds % 60;
       const countdown = (hours ? String(hours).padStart(2,'0') + ':' : '') + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0');
       const pending = data && ['queued', 'running'].includes(data.status);
-      const began = Date.parse(data?.started_at || data?.queued_at);
-      const updating = pending && (panel !== 'telegram' || (now - began < 90000 && began <= now));
       if (view.countdown) {
-        view.countdown.textContent = updating ? 'Updating…' : 'Updates in ' + countdown;
-      } else if (panel === 'news' && !newsSchedule) {
-        $('cron-news-title').textContent = updating ? 'Updating…' : 'Next update in';
+        view.countdown.textContent = 'Updates in ' + countdown;
+      } else {
+        $('cron-news-title').textContent = 'Next update in';
         $('cron-news-clock').textContent = countdown;
+        $('cron-news-seconds').textContent = '↻';
+        $('cron-news-ring').style.setProperty('--cron-progress', (seconds * 1000 / interval * 100) + '%');
       }
       if (!data) continue;
       const active = !document.getElementById('panel-' + panel).hidden;
@@ -1635,7 +1637,7 @@ refreshAll();
     checking = true;
     nextEarlyScheduleCheck = Date.now() + 10000;
     try {
-      const response = await fetch('/api/schedule', { cache: 'no-store' });
+      const response = await fetch('/api/schedule', { cache: 'no-store', signal: AbortSignal.timeout(12000) });
       if (!response.ok) throw new Error('Schedule unavailable');
       status = await response.json(); offset = Date.parse(status.server_time) - Date.now();
     } catch { /* Continue counting from the configured schedule until the next successful sync. */ }

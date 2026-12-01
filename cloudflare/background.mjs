@@ -4,6 +4,8 @@ import { readJSON } from "./store.mjs";
 
 const queueKey = "jobs:background-queue";
 const leaseMillis = 15 * 60_000;
+const scheduledJobs = new Set(["news", "markets", "commodities", "events", "weekly", "telegram"]);
+const scheduledRunMillis = 3 * 60_000;
 
 function taskName(task) {
   return typeof task === "string" ? task : task.type + ":" + task.id;
@@ -59,7 +61,7 @@ export async function takeNextBackgroundJob() {
     const claimed = await mutateJSON(job.activeKey, {}, state => {
       const now = Date.now();
       if (state.token !== job.token || !(state.expires_at > now)) return false;
-      state.expires_at = now + leaseMillis;
+      state.expires_at = now + (scheduledJobs.has(job.jobs[0]) ? scheduledRunMillis : leaseMillis);
       return true;
     });
     if (claimed) return job;

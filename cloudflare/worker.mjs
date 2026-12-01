@@ -211,24 +211,39 @@ export default {
         continue;
       }
       const key = "snapshot:schedule:" + name;
-      const state = await readJSON(key, {});
-      await writeJSON(key, { ...state, status: "running", started_at: new Date().toISOString() });
+      const started = new Date().toISOString();
       try {
-        let result;
-        if (name === "markets" || name === "commodities") result = await getQuotes(name === "markets" ? "markets" : "assets");
-        else if (name === "telegram") {
-          ({ snapshot: result } = await refreshTelegramImports());
-        } else if (name === "events") result = await getEvents(true);
-        else if (name === "weekly") result = await getWeekly();
-        else {
-          result = await collectNews();
+        const run = await mutateJSON(key, {}, state => {
+          if (state.status !== "queued") return null;
+          Object.assign(state, { status: "running", started_at: started });
+          return { boundary: state.boundary, queued_at: state.queued_at };
+        });
+        if (!run) continue;
+
+        let status = "failed";
+        try {
+          let result;
+          if (name === "markets" || name === "commodities") result = await getQuotes(name === "markets" ? "markets" : "assets");
+          else if (name === "telegram") ({ snapshot: result } = await refreshTelegramImports());
+          else if (name === "events") result = await getEvents(true);
+          else if (name === "weekly") result = await getWeekly();
+          else result = await collectNews();
+          if (result?.status === "ok" || result?.status === "degraded" &&
+              (result.sources?.some(source => source.status === "ok") || result.quotes?.some(quote => quote.status === "ok"))) {
+            status = result.status;
+          }
+        } catch (error) {
+          console.error("Scheduled snapshot refresh failed", name, error?.name || "Error");
         }
-        const available = result?.status === "ok" || result?.status === "degraded" && (result.sources?.some(source => source.status === "ok") || result.quotes?.some(quote => quote.status === "ok"));
-        await writeJSON(key, { ...state, status: available ? result.status : "failed",
-          finished_at: new Date().toISOString(), last_success_at: available ? new Date().toISOString() : state.last_success_at || null });
-      } catch (error) {
-        await writeJSON(key, { ...state, status: "failed", finished_at: new Date().toISOString(),
-          error: "Provider refresh failed. Previous saved data is retained." });
+
+        await mutateJSON(key, {}, state => {
+          if (state.boundary !== run.boundary || state.queued_at !== run.queued_at || state.started_at !== started) return false;
+          const finished = new Date().toISOString();
+          Object.assign(state, { status, finished_at: finished });
+          if (status === "failed") state.error = "Provider refresh failed. Previous saved data is retained.";
+          else state.last_success_at = finished;
+          return true;
+        });
       } finally {
         await releaseBackgroundJob(job);
       }

@@ -40,7 +40,8 @@ export async function enqueueDue(request, time, skipTelegram = false) {
     const queuedAt = new Date(now).toISOString();
     const canQueue = state => {
       const pending = state.status === 'queued' || state.status === 'running';
-      if (state.boundary > due || (pending && Date.parse(state.queued_at) > now - 60_000)) return false;
+      const pendingSince = Date.parse(state.started_at || state.queued_at);
+      if (state.boundary > due || (pending && pendingSince > now - 60_000)) return false;
       return !(state.boundary >= due) || pending;
     };
     if (!canQueue(await readJSON(key, {})) || await hasBackgroundJob(name, now)) continue;
@@ -60,7 +61,7 @@ export async function enqueueDue(request, time, skipTelegram = false) {
         Object.assign(state, { boundary: due - 1, status: 'failed', error: 'Could not queue refresh' });
         return true;
       });
-      throw error;
+      console.error("Could not queue scheduled snapshot", name, error?.name || "Error");
     }
   }
 }
