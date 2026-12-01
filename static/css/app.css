@@ -291,7 +291,7 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
 
 /* Scheduled updates replace the dashboard's manual refresh controls. */
 #refresh,#refresh-news,#refresh-history,#refresh-countdown,#show-fresh-news,
-[id^="refresh-"]{display:none!important}
+[id^="refresh-"]:not(#refresh-telegram){display:none!important}
 
 /* Keep the remaining-update badge close to the section it describes. */
 .content-grid{row-gap:10px}
