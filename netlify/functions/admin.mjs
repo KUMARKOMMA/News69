@@ -355,12 +355,12 @@ export default async (request) => {
       if (!(await requireOwner(request))) return responseError("Sign in through your Telegram owner dashboard", 401);
       const [news, markets, commodities, events, weekly, telegram, imports, settings] = await Promise.all([
         readJSON("news:current", null), readJSON("market:quotes:markets", null), readJSON("market:quotes:assets", null),
-        readJSON("market:events", null), readJSON("market:weekly", null), readJSON("telegram:public-snapshot", null),
+        readJSON("market:events", null), readJSON("snapshot:schedule:weekly", null), readJSON("telegram:public-snapshot", null),
         readJSON("telegram:sync-status", null), state(),
       ]);
       const health = value => ({ status: value?.status || "unavailable", updated_at: value?.updated_at ?? null });
       return jsonResponse({ services: { news: health(news), quotes: health(markets), commodities: health(commodities),
-        events: health(events), weekly: health(weekly), telegram: { ...health(telegram), checked_at: imports?.checked_at ?? null }
+        events: health(events), weekly: health(weekly && { status: weekly.status, updated_at: weekly.last_success_at }), telegram: { ...health(telegram), checked_at: imports?.checked_at ?? null }
       }, settings_revision: settings.revision });
     }
     if (method === "POST" && pathname === "sources/check") {
