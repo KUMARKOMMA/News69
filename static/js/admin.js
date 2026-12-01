@@ -13,7 +13,7 @@ async function showFeedHealth(){
    return;
   }
   $('check-all-feeds').disabled=false;
-  if(value.refreshing)notice('The feed check is taking longer than expected. You can retry.',true);
+  if(value.refreshing || value.check_status==='expired')notice('A fresh RSS check did not complete. Showing the last available results.',true);
   else notice('RSS feed check finished.');
  }catch(error){$('check-all-feeds').disabled=false;notice(error.message,true);}
 }
