@@ -1232,13 +1232,17 @@ function renderTelegramPosts() {
 }
 $('telegram-previous').addEventListener('click',()=>{if (telegramTotal === null) {telegramPage--;renderTelegramPosts();} else refreshTelegram(true, telegramPage-1);});
 $('telegram-next').addEventListener('click',()=>{if (telegramTotal === null) {telegramPage++;renderTelegramPosts();} else refreshTelegram(true, telegramPage+1);});
-async function refreshTelegram(force = false, page = telegramPage) {
-  if (telegramPending) return;
+let telegramLoad = null;
+function refreshTelegram(force = false, page = telegramPage) {
+  if (!telegramLoad) {
+    telegramLoad = loadTelegramFeed(page).finally(() => { telegramLoad = null; });
+  }
+  return telegramLoad;
+}
+
+async function loadTelegramFeed(page) {
   telegramPending = true;
   updateTelegramCountdown();
-  const button = $('refresh-telegram');
-  button.disabled = true;
-  if (!telegramImporting) button.textContent = 'Refreshing posts…';
   $('telegram-posts').setAttribute('aria-busy', 'true');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
@@ -1266,8 +1270,6 @@ async function refreshTelegram(force = false, page = telegramPage) {
     $('telegram-notice').textContent = 'Telegram’s public preview could not be read. Try Refresh posts again, or open the channel in Telegram.';
   } finally {
     clearTimeout(timer); telegramPending = false;
-    button.disabled = telegramImporting;
-    button.textContent = telegramImporting ? 'Importing posts…' : '↻ Refresh posts';
     telegramLastPoll = Date.now();
     updateTelegramCountdown();
     $('telegram-posts').setAttribute('aria-busy', 'false');
@@ -1275,7 +1277,7 @@ async function refreshTelegram(force = false, page = telegramPage) {
 }
 let telegramImporting = false;
 $('refresh-telegram').addEventListener('click', async () => {
-  if (telegramPending || telegramImporting) return;
+  if (telegramImporting) return;
   const button = $('refresh-telegram');
   const notice = $('telegram-import-status');
   telegramImporting = true;
@@ -1288,6 +1290,8 @@ $('refresh-telegram').addEventListener('click', async () => {
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error?.message || 'Could not import posts right now.');
+    // A poll started before the import can still contain the old snapshot.
+    await telegramLoad;
     await refreshTelegram(true, 1);
     notice.textContent = result.status === 'paused' ? 'Imports are paused by the owner.'
       : result.status === 'busy' ? 'An import is already running. Check again shortly.'
