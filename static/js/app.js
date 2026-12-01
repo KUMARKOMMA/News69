@@ -1543,7 +1543,7 @@ refreshAll();
   const loaded = {};
   const inFlight = new Set();
   let status = null, offset = 0, checking = false;
-  let nextNewsReload = 0, nextEarlyScheduleCheck = 0;
+  let nextNewsReload = 0, nextEarlyScheduleCheck = 0, nextXScheduleCheck = 0;
   const defaultIntervals = { news: 300, markets: 300, commodities: 300, events: 3600, weekly: 21600, telegram: 300 };
   const istOffset = 19800000;
   const style = document.createElement('style');
@@ -1599,7 +1599,9 @@ refreshAll();
       const seconds = Math.max(0, Math.ceil((target - now) / 1000));
       const hours = Math.floor(seconds / 3600), mins = Math.floor(seconds % 3600 / 60), secs = seconds % 60;
       const countdown = (hours ? String(hours).padStart(2,'0') + ':' : '') + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0');
-      const updating = data && ['queued', 'running'].includes(data.status);
+      const pending = data && ['queued', 'running'].includes(data.status);
+      const began = Date.parse(data?.started_at || data?.queued_at);
+      const updating = pending && (panel !== 'telegram' || (now - began < 90000 && began <= now));
       if (view.countdown) {
         view.countdown.textContent = updating ? 'Updating…' : 'Updates in ' + countdown;
       } else if (panel === 'news' && !newsSchedule) {
@@ -1612,6 +1614,14 @@ refreshAll();
       const newerSnapshot = panel === 'news' && Number.isFinite(Date.parse(data.snapshot_version)) &&
         (!state.news?.cache?.updated_at || Date.parse(data.snapshot_version) > Date.parse(state.news.cache.updated_at));
       if (newerSnapshot || (data.last_success_at && loaded[panel] !== data.last_success_at)) reload(panel, data).catch(() => {});
+      if (panel === 'telegram' && Date.now() >= nextXScheduleCheck) {
+        const due = nextBoundary - interval;
+        const currentRunFinished = data.boundary >= due && !pending;
+        if (!currentRunFinished && now - due <= 90000) {
+          nextXScheduleCheck = Date.now() + 15000;
+          check();
+        }
+      }
       if (panel === 'news' && Date.now() >= nextEarlyScheduleCheck) {
         const next = Date.parse(data.next_at);
         const due = next - data.interval_seconds * 1000;

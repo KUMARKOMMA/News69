@@ -31,8 +31,9 @@ export async function scheduleStatus(now = Date.now()) {
   }));
   return { timezone: 'Asia/Kolkata', server_time: new Date(now).toISOString(), datasets: Object.fromEntries(entries) };
 }
-export async function enqueueDue(request, time) {
+export async function enqueueDue(request, time, skipTelegram = false) {
   for (const [name, seconds] of Object.entries(await intervals())) {
+    if (skipTelegram && name === 'telegram') continue;
     const due = boundary(time, seconds);
     const key = 'snapshot:schedule:' + name;
     const now = Date.now();

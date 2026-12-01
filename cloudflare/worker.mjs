@@ -1,7 +1,7 @@
 import { timingSafeEqual as timingSafeEqualRefresh } from "node:crypto";
 import { collectNews } from "./.generated/functions/lib/news.mjs";
 import api from "./.generated/functions/api.mjs";
-import { defaults, validateIntervals, scheduleStatus, enqueueDue } from "./schedules.mjs";
+import { boundary, defaults, intervals, validateIntervals, scheduleStatus, enqueueDue } from "./schedules.mjs";
 import { readJSON, writeJSON } from "./.generated/functions/lib/store.mjs";
 import { lease, mutateJSON } from "./.generated/functions/lib/atomic.mjs";
 import { getQuotes, getWeekly } from "./.generated/functions/lib/market.mjs";
@@ -60,6 +60,44 @@ async function manualTelegramRefresh(request, env) {
     return Response.json({ error: { message: "Could not import posts right now. Try again shortly." } },
       { status: 503, headers });
   }
+}
+
+async function refreshScheduledTelegram(time) {
+  const key = "snapshot:schedule:telegram";
+  const due = boundary(time, (await intervals()).telegram);
+  const started = new Date().toISOString();
+  const canRun = state => {
+    if (state.boundary > due) return false;
+    if (state.status === "running" && Date.parse(state.started_at) > Date.now() - 120000) return false;
+    return state.boundary !== due || !["ok", "degraded"].includes(state.status);
+  };
+  if (!canRun(await readJSON(key, {}))) return;
+  const claimed = await mutateJSON(key, {}, state => {
+    if (!canRun(state)) return false;
+    Object.assign(state, { boundary: due, status: "running", started_at: started });
+    delete state.queued_at;
+    delete state.finished_at;
+    delete state.error;
+    return true;
+  });
+  if (!claimed) return;
+
+  let status = "failed";
+  let error = "Telegram import already running. The next cron tick will retry.";
+  try {
+    const { sync } = await refreshTelegramImports();
+    if (sync) status = "ok";
+  } catch {
+    error = "Telegram import failed. Saved posts are retained.";
+  }
+  await mutateJSON(key, {}, state => {
+    if (state.boundary !== due || state.started_at !== started) return false;
+    const finished = new Date().toISOString();
+    Object.assign(state, { status, finished_at: finished });
+    if (status === "ok") state.last_success_at = finished;
+    else state.error = error;
+    return true;
+  });
 }
 
 export default {
@@ -130,7 +168,15 @@ export default {
     });
   },
 
-  async scheduled(controller, env) {
+  async scheduled(controller, env, context) {
+    const production = isProduction(env);
+    if (production) {
+      const work = refreshScheduledTelegram(controller.scheduledTime).catch(error => {
+        console.error("Scheduled X import failed", error?.name || "Error");
+      });
+      if (context) context.waitUntil(work);
+      else await work;
+    }
     const request = new Request("https://news69-timers-preview.invalid/");
     if (isProduction(env)) {
       try {
@@ -149,11 +195,15 @@ export default {
         }
       }
     }
-    await enqueueDue(request, controller.scheduledTime);
+    await enqueueDue(request, controller.scheduledTime, production);
     for (let count = 0; count < 2; count++) {
       const job = await takeNextBackgroundJob();
       if (!job) break;
       const name = job.jobs[0];
+      if (production && name === "telegram") {
+        await releaseBackgroundJob(job);
+        continue;
+      }
       if (typeof name !== "string" || !Object.hasOwn(defaults, name)) {
         try { await runBackground(job); }
         catch { /* The background handler records its own failure. */ }
