@@ -1,7 +1,7 @@
 # News69 Android download
 
-Store the approved signed build as a versioned object in Cloudflare R2. Use the bucket `news69-android-releases` and the key `releases/<version>/News69.apk`. Render serves the stable URL `/downloads/News69.apk`, which redirects to the configured HTTPS object. Keep the object outside the Git repository and serve it with content type `application/vnd.android.package-archive` and attachment filename `News69.apk`.
+Include the verified signed release file at `releases/android/News69.apk` in the Render deployment. This path is outside Flask’s public static directory. The website responds at `/downloads/News69.apk` with the APK bytes as a file attachment. The file size shown in the panel comes from that deployed file.
 
-Keep `NEWS69_ANDROID_APK_ENABLED` unset until the release is approved. Configure `NEWS69_ANDROID_APK_URL`, `NEWS69_ANDROID_APK_VERSION`, `NEWS69_ANDROID_APK_SIZE`, and `NEWS69_ANDROID_APK_MINIMUM` in Render. Use the verified release APK metadata and object URL. Enable the feature by setting `NEWS69_ANDROID_APK_ENABLED=true`.
+Keep `NEWS69_ANDROID_APK_ENABLED` unset until the release is approved. Set `NEWS69_ANDROID_APK_VERSION` and `NEWS69_ANDROID_APK_MINIMUM` from the signed APK metadata in Render. Set `NEWS69_ANDROID_APK_ENABLED=true` once the signed file and settings are ready. Each release replaces the file and updates its metadata in the deployment.
 
-Before enabling, verify the release signer and package, test the downloaded bytes against the signed file, and check a regular Android browser and the installed reader on initial load, refresh, and navigation. Earlier installed readers lack the identifying token and show browser controls if the feature is enabled while they are still in use.
+Before enabling, verify the release signer and package, compare a browser download with the signed file, and check the installed reader on first load, reload, and navigation. Earlier readers lack the identifying token and must be updated before enabling the website feature for those installations.
