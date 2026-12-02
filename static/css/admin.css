@@ -5,3 +5,5 @@
 .admin-login{max-width:560px;margin:65px auto;padding:30px}.admin-login h1{font-size:28px}.admin-login a{display:inline-block;text-decoration:none;margin-top:18px}.admin-login .note{color:var(--muted)}.custom-policy{white-space:pre-wrap}
 
 .spaced-card{margin-top:20px}.spaced-heading{margin-top:25px}.btn{display:inline-block;text-decoration:none;color:var(--ink)}.btn.primary{color:#241d12}
+
+nav a.nav{text-decoration:none}
