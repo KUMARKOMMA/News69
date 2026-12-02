@@ -17,6 +17,7 @@ import { runBackground } from "./.generated/functions/data-refresh-background.mj
 import { releaseBackgroundJob, takeNextBackgroundJob } from "./.generated/functions/lib/background.mjs";
 
 import { adminLinks } from "./admin-links.mjs";
+import { adminPasskeyStore } from "./admin-passkeys.mjs";
 
 const isProduction = env => env.NEWS69_TIMER_DEMO !== "true";
 
@@ -137,6 +138,9 @@ export default {
       return adminLinks(request, env, { versionedJSON, conditionalJSON });
     }
 
+    if (path === "/admin/api/passkey-store") {
+      return adminPasskeyStore(request, env, { versionedJSON, conditionalJSON });
+    }
     let handler, limiter;
 
     if (path === "/admin/api/password-session") {

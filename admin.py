@@ -33,6 +33,23 @@ def owner():
             raise Unauthorized('Your password changed. Sign in again.')
 
 
+def start_owner_session(**details):
+    session.clear()
+    session.permanent = True
+    now = time.time()
+    expiry = now + 1800
+    sessions = current_app.extensions['admin_sessions']
+    for key, until in list(sessions.items()):
+        if until < now:
+            sessions.pop(key, None)
+    if len(sessions) >= 16:
+        sessions.pop(next(iter(sessions)))
+    sid = secrets.token_urlsafe(24)
+    sessions[sid] = expiry
+    session.update(owner_until=expiry, csrf=secrets.token_urlsafe(32), sid=sid, **details)
+    return jsonify(ok=True, redirect=url_for('admin.page'))
+
+
 def origin():
     if request.headers.get('Origin')!=current_app.config['ADMIN_ORIGIN']:raise Forbidden('Origin rejected')
 
@@ -58,7 +75,7 @@ def composed(value):
 @admin.get('/')
 def page():
     return render_template('admin.html', login_url=current_app.config.get('NEWS69_BOT_ORIGIN', BOT_ORIGIN) + '/owner/news69-login',
-                           links_enabled=True)
+                           links_enabled=True, owner_app=True)
 
 
 @admin.get('/links', strict_slashes=False)
@@ -99,16 +116,7 @@ def login():
     token=body().get('ticket')
     if not isinstance(token,str) or not 20<=len(token)<=128:raise Unauthorized('Invalid owner ticket')
     bridge(current_app.config,'session',method='POST',payload={'ticket':token})
-    session.clear();session.permanent=True
-    expiry=time.time()+1800
-    sessions=current_app.extensions['admin_sessions']
-    for key,until in list(sessions.items()):
-        if until<time.time():sessions.pop(key,None)
-    if len(sessions)>=16:sessions.pop(next(iter(sessions)))
-    sid=secrets.token_urlsafe(24);sessions[sid]=expiry
-    session.update(owner_until=expiry,csrf=secrets.token_urlsafe(32),sid=sid)
-    return jsonify(ok=True)
-
+    return start_owner_session()
 
 @admin.post('/api/logout')
 def logout():
@@ -232,6 +240,8 @@ def init_admin(app):
     app.register_blueprint(publishing)
     from direct_admin import install_direct_admin
     install_direct_admin(app)
+    from services.admin_passkeys import install_admin_passkeys
+    install_admin_passkeys(app)
 
 
 

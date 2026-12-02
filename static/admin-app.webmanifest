@@ -1,0 +1,15 @@
+{
+  "id": "/admin/",
+  "name": "News69 Admin",
+  "short_name": "News69 Admin",
+  "description": "News69 owner dashboard",
+  "start_url": "/admin/login",
+  "scope": "/admin/",
+  "display": "standalone",
+  "background_color": "#0c1018",
+  "theme_color": "#171821",
+  "icons": [
+    {"src": "/static/admin-app-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/static/admin-app-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

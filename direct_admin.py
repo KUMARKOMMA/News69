@@ -4,10 +4,10 @@ import hmac
 import secrets
 import time
 from threading import Lock
-from flask import Blueprint, current_app, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import BadRequest, Forbidden, ServiceUnavailable, TooManyRequests, Unauthorized
 from werkzeug.security import check_password_hash
-from admin import origin, owner
+from admin import origin, owner, start_owner_session
 
 
 def install_direct_admin(app):
@@ -24,7 +24,7 @@ def install_direct_admin(app):
             pass
         token = secrets.token_urlsafe(32)
         session['password_login_csrf'] = token
-        return render_template('admin_password_login.html', login_csrf=token,
+        return render_template('admin_password_login.html', login_csrf=token, owner_app=True,
                                configured=bool(current_app.config.get('NEWS69_ADMIN_PASSWORD_HASH')))
 
     @bp.post('/api/password-session')
@@ -58,21 +58,8 @@ def install_direct_admin(app):
                 valid = False
             if not valid:
                 raise Unauthorized('Incorrect password')
-            expiry = time.time() + 1800
-            sessions = current_app.extensions['admin_sessions']
-            for key, until in list(sessions.items()):
-                if until < time.time():
-                    sessions.pop(key, None)
-            if len(sessions) >= 16:
-                sessions.pop(next(iter(sessions)))
-            sid = secrets.token_urlsafe(24)
-            sessions[sid] = expiry
-            session.clear()
-            session.permanent = True
-            session.update(owner_until=expiry, csrf=secrets.token_urlsafe(32), sid=sid,
-                           auth_method='password',
-                           password_version=hashlib.sha256(password_hash.encode()).hexdigest())
-            return jsonify(ok=True, redirect=url_for('admin.page'))
+            return start_owner_session(auth_method='password',
+                                       password_version=hashlib.sha256(password_hash.encode()).hexdigest())
         finally:
             lock.release()
 
