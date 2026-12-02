@@ -76,6 +76,34 @@ class AdminTests(unittest.TestCase):
         self.assertNotIn('x'*48,response.get_data(as_text=True))
         self.assertEqual(response.headers['Cache-Control'],'no-store')
 
+    def test_links_page_requires_an_active_owner_session(self):
+        self.app.config['NEWS69_CLOUDFLARE_ADMIN'] = True
+        public = self.client.get('/').get_data(as_text=True)
+        self.assertNotIn('/admin/links', public)
+        self.assertNotIn('admin_links.js', public)
+
+        for path in ('/admin/links', '/admin/links/'):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 302)
+            self.assertIn(response.location, ('/admin', '/admin/'))
+            self.assertNotIn('admin_links.js', response.get_data(as_text=True))
+
+        token = self.login()
+        dashboard = self.client.get('/admin').get_data(as_text=True)
+        self.assertIn('href="/admin/links"', dashboard)
+        self.assertNotIn('admin_links.js', dashboard)
+        with patch('admin.bridge') as bridge:
+            response = self.client.get('/admin/links')
+            bridge.assert_not_called()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers['Cache-Control'], 'no-store')
+        self.assertEqual(response.headers['X-Robots-Tag'], 'noindex, nofollow')
+        self.assertIn('admin_links.js', response.get_data(as_text=True))
+
+        response = self.client.post('/admin/api/logout', json={}, headers={**self.origin, 'X-CSRF-Token': token})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get('/admin/links').status_code, 302)
+
     def test_tab_appearance_roundtrip_and_public_metadata(self):
         token=self.login()
         for enabled in (False, True):

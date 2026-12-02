@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Links · News69 control room</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='admin-links-1') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_links.css', v='1') }}">
+  <script defer src="{{ url_for('static', filename='js/admin_links.js', v='1') }}"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="brandmark">N69</span><div><strong>News 69</strong><small>CONTROL ROOM</small></div></div>
+    <div class="topright"><span class="badge">Owner access</span></div>
+  </header>
+  <div class="shell" id="links-workspace" data-session-expires="{{ session_expires }}">
+    <aside>
+      <nav aria-label="Admin navigation">
+        <a class="nav" id="links-back" href="{{ url_for('admin.page') }}">Admin overview</a>
+        <span class="nav" aria-current="page">Links</span>
+      </nav>
+    </aside>
+    <main>
+      <div class="heading">
+        <div><h1>Links</h1><p>Save and organize links to your other sites.</p></div>
+        <button class="btn primary" type="button" id="add-link">+ Add link</button>
+      </div>
+      <p class="notice" id="links-status" role="status">Links are saved in this browser on this device.</p>
+      <div class="links-columns">
+        <section class="card" aria-labelledby="saved-links-heading">
+          <h2 id="saved-links-heading">Saved links</h2>
+          <p id="links-count" aria-live="polite"></p>
+          <div class="toolbar">
+            <input class="field" type="search" id="link-search" placeholder="Search links" aria-label="Search links">
+            <select class="field" id="link-filter" aria-label="Filter by category">
+              <option value="">All categories</option>
+              {% for category in ('Website', 'Tool', 'Repository', 'Other') %}<option>{{ category }}</option>{% endfor %}
+            </select>
+          </div>
+          <ul id="links-list" class="links-list"></ul>
+          <p id="links-empty" class="empty" hidden></p>
+        </section>
+        <section class="card" aria-labelledby="link-details-heading">
+          <div class="section-top"><h2 id="link-details-heading" tabindex="-1">Link details</h2><span class="badge">Admin only</span></div>
+          <p id="link-details-empty">Select a saved link to see its details.</p>
+          <div id="link-details" hidden>
+            <h3 id="link-title"></h3>
+            <p id="link-category-label"></p>
+            <p id="link-notes"></p>
+            <a id="link-address" class="link-address" target="_blank" rel="noopener noreferrer"></a>
+            <div class="link-actions">
+              <a class="btn primary" id="open-link" target="_blank" rel="noopener noreferrer">Open link</a>
+              <button class="btn" type="button" id="copy-link">Copy URL</button>
+              <button class="btn" type="button" id="edit-link">Edit</button>
+              <button class="btn danger" type="button" id="delete-link">Delete</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <dialog id="link-editor" aria-labelledby="link-editor-heading">
+    <form id="link-form">
+      <h2 id="link-editor-heading">Add link</h2>
+      <label class="label">Link name<input class="field" id="link-name" maxlength="80" required autofocus></label>
+      <label class="label">Website URL<input class="field" id="link-url" type="url" maxlength="2048" placeholder="https://example.com" required></label>
+      <label class="label">Category<select class="field" id="link-category">
+        {% for category in ('Website', 'Tool', 'Repository', 'Other') %}<option>{{ category }}</option>{% endfor %}
+      </select></label>
+      <label class="label">Description (optional)<textarea class="field" id="link-description" rows="3" maxlength="300"></textarea></label>
+      <p class="danger" id="link-error" role="alert"></p>
+      <div class="link-actions">
+        <button class="btn" type="button" id="cancel-link-edit">Cancel</button>
+        <button class="btn primary" type="submit">Save link</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="link-delete-dialog" aria-labelledby="link-delete-heading">
+    <h2 id="link-delete-heading">Delete link?</h2>
+    <p id="link-delete-message"></p>
+    <div class="link-actions">
+      <button class="btn" type="button" id="cancel-link-delete" autofocus>Cancel</button>
+      <button class="btn danger" type="button" id="confirm-link-delete">Delete link</button>
+    </div>
+  </dialog>
+</body>
+</html>

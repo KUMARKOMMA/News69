@@ -8,7 +8,7 @@ from urllib.request import urlopen
 import time
 from datetime import timedelta
 from dataclasses import asdict
-from flask import Blueprint, current_app, jsonify, render_template, request, session
+from flask import Blueprint, current_app, jsonify, make_response, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import Unauthorized, Forbidden, BadRequest, TooManyRequests
 from services.admin_settings import bridge, default_sources, BOT_ORIGIN
 from services.feed_security import fetch_managed_feed, public_target
@@ -57,7 +57,20 @@ def composed(value):
 @admin.get('')
 @admin.get('/')
 def page():
-    return render_template('admin.html',login_url=current_app.config.get('NEWS69_BOT_ORIGIN',BOT_ORIGIN)+'/owner/news69-login')
+    return render_template('admin.html', login_url=current_app.config.get('NEWS69_BOT_ORIGIN', BOT_ORIGIN) + '/owner/news69-login',
+                           links_url=url_for('admin.links_page'))
+
+
+@admin.get('/links', strict_slashes=False)
+def links_page():
+    try:
+        owner()
+    except Unauthorized:
+        response = redirect(url_for('admin.page'))
+    else:
+        response = make_response(render_template('admin_links.html', session_expires=session['owner_until']))
+    response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+    return response
 
 
 @admin.post('/api/session')
