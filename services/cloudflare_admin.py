@@ -25,7 +25,8 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def worker_response(action, admin_origin):
+def worker_response(action, admin_origin, *, payload=None, method=None):
+    method = method or request.method
     headers = {'Accept': 'application/json', 'User-Agent': 'News69-Kumar2/1.0'}
     bridge_token = (current_app.config.get('NEWS69_D1_SETTINGS_TOKEN', '')
                     if action == 'state' else current_app.config.get('NEWS69_ADMIN_BRIDGE_SECRET', ''))
@@ -33,7 +34,10 @@ def worker_response(action, admin_origin):
         raise ServiceUnavailable('Owner dashboard backend unavailable')
     headers['Authorization'] = 'Bearer ' + bridge_token
     body = None
-    if request.method == 'POST':
+    if payload is not None:
+        body = json.dumps(payload, separators=(',', ':')).encode('utf-8')
+        headers.update({'Origin': WORKER, 'Content-Type': 'application/json'})
+    elif method == 'POST':
         if request.headers.get('Origin') != admin_origin:
             raise Forbidden('Origin rejected')
         if request.mimetype != 'application/json':
@@ -49,9 +53,9 @@ def worker_response(action, admin_origin):
     if cookies:
         headers['Cookie'] = cookies.output(header='', sep=';').strip()
     path = WORKER + '/admin/api/' + action
-    if request.args:
+    if request.args and action != 'passkey-store':
         path += '?' + urlencode(list(request.args.items(multi=True)))
-    upstream = Request(path, headers=headers, method=request.method, data=body)
+    upstream = Request(path, headers=headers, method=method, data=body)
     try:
         try:
             stream = build_opener(NoRedirect()).open(upstream, timeout=12)
@@ -97,7 +101,7 @@ def install_cloudflare_admin(app):
             return None
         action = request.path.removeprefix('/admin/api/')
         # The local login route exchanges the bot's one-time ticket before a session exists.
-        if action in {'login-config', 'password-session', 'session', 'logout', 'links'}:
+        if action in {'login-config', 'password-session', 'session', 'logout', 'links'} or action.startswith('passkeys/'):
             return None
         allowed = READS if request.method == 'GET' else WRITES if request.method == 'POST' else ()
         if action not in allowed:
