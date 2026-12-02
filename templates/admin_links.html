@@ -1,31 +1,12 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Links · News69 control room</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='admin-links-1') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_links.css', v='1') }}">
-  <script defer src="{{ url_for('static', filename='js/admin_links.js', v='1') }}"></script>
-</head>
-<body>
-  <header>
-    <div class="brand"><span class="brandmark">N69</span><div><strong>News 69</strong><small>CONTROL ROOM</small></div></div>
-    <div class="topright"><span class="badge">Owner access</span></div>
-  </header>
-  <div class="shell" id="links-workspace" data-session-expires="{{ session_expires }}">
-    <aside>
-      <nav aria-label="Admin navigation">
-        <a class="nav" id="links-back" href="{{ url_for('admin.page') }}">Admin overview</a>
-        <span class="nav" aria-current="page">Links</span>
-      </nav>
-    </aside>
-    <main>
+<section data-panel="links" hidden
+         data-stylesheet="{{ url_for('static', filename='css/admin_links.css', v='2') }}">
       <div class="heading">
         <div><h1>Links</h1><p>Save and organize links to your other sites.</p></div>
-        <button class="btn primary" type="button" id="add-link">+ Add link</button>
+        <button class="btn primary" type="button" id="add-link" disabled>+ Add link</button>
       </div>
-      <p class="notice" id="links-status" role="status">Links are saved in this browser on this device.</p>
+      <p class="notice" id="links-status" role="status">Loading saved links…</p>
+      <button class="btn" type="button" id="import-links" hidden>Move links saved in this browser</button>
+      <button class="btn" type="button" id="retry-links" hidden>Reload links</button>
       <div class="links-columns">
         <section class="card" aria-labelledby="saved-links-heading">
           <h2 id="saved-links-heading">Saved links</h2>
@@ -57,8 +38,6 @@
           </div>
         </section>
       </div>
-    </main>
-  </div>
   <dialog id="link-editor" aria-labelledby="link-editor-heading">
     <form id="link-form">
       <h2 id="link-editor-heading">Add link</h2>
@@ -71,7 +50,7 @@
       <p class="danger" id="link-error" role="alert"></p>
       <div class="link-actions">
         <button class="btn" type="button" id="cancel-link-edit">Cancel</button>
-        <button class="btn primary" type="submit">Save link</button>
+        <button class="btn primary" type="submit" id="save-link">Save link</button>
       </div>
     </form>
   </dialog>
@@ -83,5 +62,4 @@
       <button class="btn danger" type="button" id="confirm-link-delete">Delete link</button>
     </div>
   </dialog>
-</body>
-</html>
+</section>
