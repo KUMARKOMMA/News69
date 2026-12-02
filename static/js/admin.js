@@ -64,7 +64,28 @@ let config=null,csrfToken='',editId=null,selectedPolicy='privacy',telegram=null,
 function node(tag,cls,value){const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=String(value);return n;}
 function notice(message,error=false){$('admin-notice').textContent=message;$('admin-notice').style.color=error?'#ffaaaa':'';}
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,5000);}
-function showLogin(message){$('admin-workspace').hidden=true;$('admin-login').hidden=false;$('logout').hidden=true;if(message)$('login-message').textContent=message;}
+let linksController;
+async function loadLinks() {
+ const panel = document.querySelector('[data-panel="links"]');
+ if (!panel) return;
+ if (!document.querySelector('#admin-links-styles')) {
+  const stylesheet = document.createElement('link');
+  stylesheet.id = 'admin-links-styles';
+  stylesheet.rel = 'stylesheet';
+  stylesheet.href = panel.dataset.stylesheet;
+  document.head.append(stylesheet);
+ }
+ try {
+  if (!linksController) {
+   const {createLinksController} = await import('./admin_links.js?v=2');
+   linksController ??= createLinksController(api);
+  }
+  if (currentScreen === 'links' && !$('admin-workspace').hidden) await linksController.load();
+ } catch (error) {
+  $('links-status').textContent = 'Could not load Links. Reopen this tab to retry.';
+ }
+}
+function showLogin(message){linksController?.clear();$('admin-workspace').hidden=true;$('admin-login').hidden=false;$('logout').hidden=true;if(message)$('login-message').textContent=message;}
 async function api(path,options={}){
  const response=await fetch('/admin/api/'+path,{credentials:'same-origin',cache:'no-store',...options,headers:{...(options.body?{'Content-Type':'application/json','X-CSRF-Token':csrfToken}:{}),...options.headers}});
  if(response.status===401)showLogin('Session expired. Continue through your owner login.');
@@ -77,10 +98,10 @@ function changed(){dirty=true;notice('Unsaved changes. Save the relevant section
 $('tabs-kill-all').addEventListener('change',()=>{for(const id of ['news','markets','assets','horizon','weekly','telegram'])$('tab-access-'+id).disabled=$('tabs-kill-all').checked;});
 
 function confirmDiscard(){return !dirty||window.confirm('Discard unsaved changes and reload the saved configuration?');}
-function screen(name){const entering=name!==currentScreen;if(entering&&dirty){if(!confirmDiscard())return;dirty=false;policiesDraft={...config.policies};fillSettings();renderPolicies();}currentScreen=name;document.querySelectorAll('[data-panel]').forEach(n=>n.hidden=n.dataset.panel!==name);document.querySelectorAll('[data-screen]').forEach(n=>{if(n.dataset.screen===name)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});if(name==='telegram'){loadTelegram();scheduleTelegramPoll();}else clearTimeout(telegramPollTimer);if(name==='overview')overview();if(name==='email'&&entering)loadEmailDigest();window.scrollTo({top:0});}
+function screen(name){const entering=name!==currentScreen;if(entering&&dirty){if(!confirmDiscard())return;dirty=false;policiesDraft={...config.policies};fillSettings();renderPolicies();}currentScreen=name;document.querySelectorAll('[data-panel]').forEach(n=>n.hidden=n.dataset.panel!==name);document.querySelectorAll('[data-screen]').forEach(n=>{if(n.dataset.screen===name)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});if(name==='telegram'){loadTelegram();scheduleTelegramPoll();}else clearTimeout(telegramPollTimer);if(name==='overview')overview();if(name==='email'&&entering)loadEmailDigest();if(name==='links'&&entering)loadLinks();window.scrollTo({top:0});}
 function switchButton(label,enabled,handler){const button=node('button','switch');button.type='button';button.setAttribute('role','switch');button.setAttribute('aria-checked',String(enabled));button.setAttribute('aria-label',label);button.addEventListener('click',handler);return button;}
 function formatTime(value){return value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'Not recorded';}
-async function load(){config=await api('state');csrfToken=config.csrf;dirty=false;policiesDraft={...config.policies};$('admin-workspace').hidden=false;$('admin-login').hidden=true;$('logout').hidden=false;renderSources();fillSettings();renderPolicies();renderHistory();overview();notice('Settings loaded. Changes are saved to the private website store.');}
+async function load(){config=await api('state');csrfToken=config.csrf;dirty=false;policiesDraft={...config.policies};$('admin-workspace').hidden=false;$('admin-login').hidden=true;$('logout').hidden=false;renderSources();fillSettings();renderPolicies();renderHistory();overview();notice('Settings loaded. Changes are saved to the private website store.');if(location.hash==='#links'&&document.querySelector('[data-screen=links]'))screen('links');}
 function overview(){if(!config)return;$('stats-enabled').textContent=config.sources.filter(s=>s.enabled).length;$('stats-tabs').textContent=config.sources.filter(s=>s.enabled&&s.tab).length;$('stats-rules').textContent=telegram?Object.values(telegram.moderation.rules).filter(Boolean).length:'—';$('stats-timer').textContent=config.settings.telegram_seconds+'s';const mock=$('website-mock');mock.replaceChildren(node('strong','',config.settings.name),node('p','','Latest News'));const tabs=node('div','mini-tabs');tabs.append(node('span','','All sources'));config.sources.filter(s=>s.enabled&&s.tab).forEach(s=>tabs.append(node('span','',s.name)));mock.append(tabs,node('div','mock-notice',config.settings.notice));}
 function renderHistory(){const host=$('activity-list');host.replaceChildren();for(const event of config.audit){const row=node('div','activity'),label=node('div');label.append(node('span','',event.action),node('p','',formatTime(event.at)+' · '+event.actor));row.append(node('span','dot'),label);host.append(row);}if(!config.audit.length)host.append(node('p','empty','No saved configuration changes yet.'));}
 async function persist(next){if(busy)throw Error('A save is already in progress');busy=true;try{config=await api('state',{method:'POST',body:JSON.stringify(next)});csrfToken=config.csrf;dirty=false;policiesDraft={...config.policies};renderSources();fillSettings();renderPolicies();renderHistory();overview();if(config.schedule_sync_pending){notice('Saved. Cloudflare timer sync is pending. Opening the public dashboard retries it.',true);}else{notice('Saved. Public website updates within about 30 seconds.');}toast('Saved to the database.');}finally{busy=false;}}

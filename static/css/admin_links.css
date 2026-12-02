@@ -74,3 +74,8 @@
     gap: 0;
   }
 }
+
+#import-links,
+#retry-links {
+  margin-bottom: 16px;
+}

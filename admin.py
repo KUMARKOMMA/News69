@@ -8,7 +8,7 @@ from urllib.request import urlopen
 import time
 from datetime import timedelta
 from dataclasses import asdict
-from flask import Blueprint, current_app, jsonify, make_response, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import Unauthorized, Forbidden, BadRequest, TooManyRequests
 from services.admin_settings import bridge, default_sources, BOT_ORIGIN
 from services.feed_security import fetch_managed_feed, public_target
@@ -58,7 +58,7 @@ def composed(value):
 @admin.get('/')
 def page():
     return render_template('admin.html', login_url=current_app.config.get('NEWS69_BOT_ORIGIN', BOT_ORIGIN) + '/owner/news69-login',
-                           links_url=url_for('admin.links_page'))
+                           links_enabled=True)
 
 
 @admin.get('/links', strict_slashes=False)
@@ -68,7 +68,21 @@ def links_page():
     except Unauthorized:
         response = redirect(url_for('admin.page'))
     else:
-        response = make_response(render_template('admin_links.html', session_expires=session['owner_until']))
+        response = redirect(url_for('admin.page') + '#links')
+    response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+    return response
+
+
+@admin.route('/api/links', methods=['GET', 'POST'])
+def links_api():
+    from services.cloudflare_admin import worker_response
+    if request.method == 'POST':
+        csrf()
+    else:
+        owner()
+        if request.method == 'HEAD':
+            return ''
+    response = worker_response('links', current_app.config['ADMIN_ORIGIN'])
     response.headers['X-Robots-Tag'] = 'noindex, nofollow'
     return response
 

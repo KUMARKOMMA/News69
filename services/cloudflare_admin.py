@@ -97,7 +97,7 @@ def install_cloudflare_admin(app):
             return None
         action = request.path.removeprefix('/admin/api/')
         # The local login route exchanges the bot's one-time ticket before a session exists.
-        if action in {'login-config', 'password-session', 'session', 'logout'}:
+        if action in {'login-config', 'password-session', 'session', 'logout', 'links'}:
             return None
         allowed = READS if request.method == 'GET' else WRITES if request.method == 'POST' else ()
         if action not in allowed:

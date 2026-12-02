@@ -2,7 +2,7 @@ import { timingSafeEqual as timingSafeEqualRefresh } from "node:crypto";
 import { collectNews } from "./.generated/functions/lib/news.mjs";
 import api from "./.generated/functions/api.mjs";
 import { boundary, defaults, intervals, validateIntervals, scheduleStatus, enqueueDue } from "./schedules.mjs";
-import { readJSON, writeJSON } from "./.generated/functions/lib/store.mjs";
+import { conditionalJSON, readJSON, versionedJSON, writeJSON } from "./.generated/functions/lib/store.mjs";
 import { lease, mutateJSON } from "./.generated/functions/lib/atomic.mjs";
 import { getQuotes, getWeekly } from "./.generated/functions/lib/market.mjs";
 import { getEvents } from "./.generated/functions/lib/events.mjs";
@@ -15,6 +15,8 @@ import { runEmail } from "./.generated/functions/lib/email.mjs";
 import { runPublishing } from "./.generated/functions/lib/publishing.mjs";
 import { runBackground } from "./.generated/functions/data-refresh-background.mjs";
 import { releaseBackgroundJob, takeNextBackgroundJob } from "./.generated/functions/lib/background.mjs";
+
+import { adminLinks } from "./admin-links.mjs";
 
 const isProduction = env => env.NEWS69_TIMER_DEMO !== "true";
 
@@ -129,6 +131,10 @@ export default {
 
     if (path === "/api/telegram/refresh" && request.method === "POST" && isProduction(env)) {
       return manualTelegramRefresh(request, env);
+    }
+
+    if (path === "/admin/api/links") {
+      return adminLinks(request, env, { versionedJSON, conditionalJSON });
     }
 
     let handler, limiter;
