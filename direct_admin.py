@@ -15,7 +15,7 @@ def install_direct_admin(app):
     attempts = []
     lock = Lock()
 
-    @bp.get('/login')
+    @bp.get('/login', strict_slashes=False)
     def login_page():
         try:
             owner()
