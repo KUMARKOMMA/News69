@@ -1,7 +1,7 @@
 """Small, provider-independent sitemap and crawler discovery endpoints."""
 from xml.etree.ElementTree import Element, SubElement, tostring
 
-from flask import Blueprint, Response, current_app
+from flask import Blueprint, Response, current_app, send_from_directory
 
 seo = Blueprint('seo', __name__)
 from dashboard_pages import PAGES
@@ -31,3 +31,8 @@ def robots():
             'Sitemap: ' + site_origin() + '/sitemap.xml\n')
     return Response(body, content_type='text/plain; charset=utf-8',
                     headers={'Cache-Control': 'public, max-age=3600'})
+
+
+@seo.get('/ads.txt')
+def ads_txt():
+    return send_from_directory(current_app.root_path, 'ads.txt', mimetype='text/plain')
