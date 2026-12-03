@@ -1464,6 +1464,18 @@ function renderHistoryPageNumbers(disabled=false) {
       await loadHistory(page,true); $('history-count').scrollIntoView({block:'start'});
     }, disabled);
 }
+function historyQueryFilters() {
+  const params = new URLSearchParams({
+    source: $('history-source').value,
+    region: $('history-region').value,
+    q: $('history-search').value.trim(),
+  });
+  if ($('history-from').value) params.set('from', $('history-from').value);
+  if ($('history-to').value) params.set('to', $('history-to').value);
+  if (historySnapshot) params.set('as_of', historySnapshot);
+  return params;
+}
+
 async function loadHistory(targetPage=1, keepSnapshot=false) {
   if(targetPage!==1&&historyBusy)return;
   const page=Math.max(1,Number(targetPage)||1);
@@ -1473,8 +1485,9 @@ async function loadHistory(targetPage=1, keepSnapshot=false) {
   const timer=setTimeout(()=>controller.abort(),30000);
   $('refresh-history').disabled=true;$('history-previous').disabled=true;$('history-next').disabled=true;$('history-list').setAttribute('aria-busy','true');
   if(page===1){$('history-pagination').hidden=true;loading($('history-list'),3,'news');}
-  const params=new URLSearchParams({source:$('history-source').value,region:$('history-region').value,q:$('history-search').value.trim(),limit:String(NEWS_PAGE_SIZE),offset:String((page-1)*NEWS_PAGE_SIZE)});
-  if($('history-from').value)params.set('from',$('history-from').value);if($('history-to').value)params.set('to',$('history-to').value);if(historySnapshot)params.set('as_of',historySnapshot);
+  const params = historyQueryFilters();
+  params.set('limit', String(NEWS_PAGE_SIZE));
+  params.set('offset', String((page - 1) * NEWS_PAGE_SIZE));
   try {
     const response=await fetch('/api/news/history?'+params,{signal:controller.signal,cache:'no-store'});const data=await response.json();
     if(!response.ok)throw Error(data.error?.message||'Archive unavailable');if(serial!==historySerial)return;
@@ -1511,6 +1524,76 @@ $('history-reset').addEventListener('click',()=>{clearTimeout(historySearchTimer
 
 
 
+
+
+const historyEmailButton = $('history-email-open');
+if (historyEmailButton) {
+  const dialog = $('history-email-dialog');
+  const summary = $('history-email-summary');
+  const send = $('history-email-send');
+  const result = $('history-email-result');
+  let confirmation = '';
+
+  async function emailRequest(path, options) {
+    const response = await fetch('/api/email/history/' + path, {cache: 'no-store', ...options});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || 'News History email is unavailable.');
+    return data;
+  }
+
+  historyEmailButton.addEventListener('click', async () => {
+    historyEmailButton.disabled = true;
+    result.hidden = true;
+    confirmation = '';
+    send.disabled = true;
+    summary.textContent = 'Counting matching headlines…';
+    dialog.showModal();
+    try {
+      const filters = historyQueryFilters();
+      const preview = await emailRequest('preview?' + filters);
+      confirmation = preview.confirmation;
+      const dates = [filters.get('from'), filters.get('to')].filter(Boolean);
+      const range = dates.length === 2 && dates[0] !== dates[1]
+        ? dates.join(' to ')
+        : dates[0] || 'Last 7 days';
+      summary.textContent = range + ' · ' + new Intl.NumberFormat().format(preview.count) +
+        ' headlines across all matching pages. Send one email with a CSV attachment to ' + preview.recipient + '.';
+      send.disabled = false;
+    } catch (error) {
+      summary.textContent = error.message;
+    } finally {
+      historyEmailButton.disabled = false;
+    }
+  });
+
+  send.addEventListener('click', async () => {
+    if (!confirmation) return;
+    send.disabled = true;
+    historyEmailButton.disabled = true;
+    summary.textContent = 'Preparing the archive attachment…';
+    try {
+      let job = await emailRequest('send', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': historyEmailButton.dataset.csrf},
+        body: JSON.stringify({confirmation}),
+      });
+      for (let retry = 0; job.state === 'preparing' && retry < 30; retry++) {
+        await new Promise(resolve => setTimeout(resolve, 4000));
+        job = await emailRequest('status/' + job.id);
+      }
+      result.textContent = job.state === 'preparing'
+        ? 'The email is still being prepared. Check your inbox before sending again.'
+        : job.message;
+    } catch (error) {
+      result.textContent = error.message + ' Check your inbox before sending again.';
+    } finally {
+      confirmation = '';
+      summary.textContent = result.textContent;
+      result.hidden = false;
+      historyEmailButton.disabled = false;
+    }
+  });
+}
 
 // The saved stories are already rendered; viewing an alert needs no network call.
 document.addEventListener('news69:view-alert', () => {

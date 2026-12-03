@@ -86,7 +86,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
   <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
   <script src="{{ url_for('static', filename='js/saved_news.js', v='4') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='x-pagination-scroll-3') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='news-history-email-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
@@ -342,7 +342,9 @@ window.addEventListener('DOMContentLoaded',()=>{
           <div class="history-filters"><label>From<input id="history-from" type="date"></label><label>Through<input id="history-to" type="date"></label><label>Publisher<select id="history-source"><option value="all">All publishers</option></select></label><label>Region<select id="history-region">{% for region in ['All', 'US', 'Europe', 'Asia', 'India', 'Macro'] %}<option>{{ region }}</option>{% endfor %}</select></label></div>
           <div class="history-search"><input id="history-search" type="search" maxlength="120" placeholder="Search archived headlines and summaries…" aria-label="Search history"><button id="history-reset" class="refresh-button" type="button">Reset filters</button></div>
           <p id="history-notice" class="inline-notice" role="status">History begins collecting when feeds are checked. Earlier stories appear only if the feeds still provide them.</p>
-          <p id="history-count" class="section-note" role="status" aria-live="polite"></p><div id="history-list" class="news-list"></div><nav id="history-pagination" class="news-pagination" aria-label="News history pages" hidden><button id="history-previous" class="refresh-button" type="button">← Previous</button><div id="history-page-numbers" class="page-number-buttons" role="group" aria-label="Page numbers"></div><span id="history-page-label" role="status" aria-live="polite"></span><button id="history-next" class="refresh-button" type="button">Next page →</button></nav>
+          <div class="history-results-bar"><p id="history-count" class="section-note" role="status" aria-live="polite"></p>
+            {% if history_email_csrf %}<button id="history-email-open" class="refresh-button" type="button" data-csrf="{{ history_email_csrf }}">Email headlines</button>{% endif %}
+          </div>{% if history_email_csrf %}<p id="history-email-result" class="inline-notice" role="status" hidden></p>{% endif %}<div id="history-list" class="news-list"></div><nav id="history-pagination" class="news-pagination" aria-label="News history pages" hidden><button id="history-previous" class="refresh-button" type="button">← Previous</button><div id="history-page-numbers" class="page-number-buttons" role="group" aria-label="Page numbers"></div><span id="history-page-label" role="status" aria-live="polite"></span><button id="history-next" class="refresh-button" type="button">Next page →</button></nav>
           <p class="section-footnote">Full articles are not stored. Records older than seven days are excluded automatically. Original publisher links remain available.</p>
         </section>
       </section>
@@ -441,6 +443,25 @@ window.addEventListener('DOMContentLoaded',()=>{
   <p>This section is temporarily unavailable. Latest News is still available.</p>
   <form method="dialog"><button type="submit" autofocus>Back to Latest News</button></form>
 </dialog>
+{% if history_email_csrf %}
+<dialog id="history-email-dialog" aria-labelledby="history-email-title">
+  <h2 id="history-email-title">Email headlines</h2>
+  <p id="history-email-summary" role="status"></p>
+  <form method="dialog" class="history-email-actions">
+    <button type="submit" class="refresh-button" autofocus>Close</button>
+    <button type="button" class="refresh-button" id="history-email-send" disabled>Send email</button>
+  </form>
+</dialog>
+<style nonce="{{ dashboard_nonce }}">
+.history-results-bar {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:.85rem 0}
+.history-results-bar .section-note {margin:0}
+#history-email-open,#history-email-send {background:#f6cf7b;color:#281c0b;border-color:#f6cf7b;font-weight:700}
+#history-email-dialog {width:min(28rem,calc(100% - 1.5rem));padding:1.25rem;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--text)}
+#history-email-dialog::backdrop {background:#080910b8}
+.history-email-actions {display:flex;justify-content:flex-end;gap:.5rem;flex-wrap:wrap}
+@media(max-width:600px) {.history-results-bar {flex-direction:column;align-items:flex-start}}
+</style>
+{% endif %}
 {% if apk %}{% include "partials/apk-panel.html" %}{% endif %}
 </body>
 </html>
