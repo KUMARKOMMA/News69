@@ -9,3 +9,4 @@ beautifulsoup4>=4.12,<5
 waitress>=3,<4
 trafilatura>=2.3,<3
 webauthn==2.7.0
+reportlab>=4.4,<5

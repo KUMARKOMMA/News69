@@ -86,7 +86,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
   <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
   <script src="{{ url_for('static', filename='js/saved_news.js', v='4') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='news-history-email-2') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='news-history-email-formats') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
@@ -446,6 +446,13 @@ window.addEventListener('DOMContentLoaded',()=>{
 <dialog id="history-email-dialog" aria-labelledby="history-email-title">
   <h2 id="history-email-title">Email headlines</h2>
   <p id="history-email-summary"></p>
+  <div id="history-email-format-field" class="history-email-field" hidden>
+    <label for="history-email-format">Attachment format</label>
+    <select id="history-email-format">
+      <option value="pdf">PDF</option>
+      <option value="csv">CSV</option>
+    </select>
+  </div>
   <div id="history-email-address-field" class="history-email-field" hidden>
     <label for="history-email-address">Your email address</label>
     <input id="history-email-address" type="email" autocomplete="email" maxlength="254" required>
@@ -469,7 +476,7 @@ window.addEventListener('DOMContentLoaded',()=>{
 #history-email-dialog::backdrop {background:#080910b8}
 .history-email-field {display:grid;gap:.5rem;margin:.75rem 0}
 .history-email-field[hidden] {display:none}
-.history-email-field input {width:100%;padding:.65rem;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text)}
+.history-email-field input, .history-email-field select {width:100%;padding:.65rem;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text)}
 .history-email-field button {justify-self:start}
 .history-email-actions {display:flex;justify-content:flex-end;gap:.5rem;flex-wrap:wrap}
 @media(max-width:600px) {.history-results-bar {flex-direction:column;align-items:flex-start}}

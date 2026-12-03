@@ -18,6 +18,7 @@ from werkzeug.exceptions import BadRequest, Forbidden, Gone, NotFound, ServiceUn
 from admin import origin, owner
 from services.email_digest import email_address, fingerprint, formatted_time
 from services.email_provider import EmailConfigurationError
+from services.history_pdf import build_pdf
 from services.news import safe_url
 
 history_email = Blueprint('history_email', __name__, url_prefix='/api/email/history')
@@ -25,6 +26,7 @@ log = logging.getLogger(__name__)
 FILTERS = ('from', 'to', 'source', 'region', 'q', 'as_of')
 PAGE_SIZE = 100
 MAX_ATTACHMENT = 10_000_000
+ATTACHMENT_FORMATS = ("csv", "pdf")
 CONFIRMATION_SECONDS = 600
 PUBLIC_CODES_PER_DAY = 30
 MINIMUM_DIGEST_RESERVE = 20
@@ -51,14 +53,8 @@ def spreadsheet_text(value):
     return value
 
 
-def attachment(query, filters, count):
-    result = StringIO(newline='')
-    writer = csv.writer(result)
-    writer.writerow(('Headline', 'Publisher', 'Published (IST)', 'Article URL'))
+def archive_rows(query, filters, count):
     keys = set()
-    buffer = StringIO(newline='')
-    page_writer = csv.writer(buffer)
-    size = len(result.getvalue().encode('utf-8')) + 3
 
     def read(offset):
         return query({**filters, 'limit': PAGE_SIZE, 'offset': offset})
@@ -75,19 +71,34 @@ def attachment(query, filters, count):
                     if not key or key in keys or not url:
                         raise ArchiveExportError('The archive returned an incomplete result. No email was sent.')
                     keys.add(key)
-                    page_writer.writerow((
-                        spreadsheet_text(story.get('headline')),
-                        spreadsheet_text(story.get('source')),
+                    yield (
+                        str(story.get('headline') or ''),
+                        str(story.get('source') or ''),
                         formatted_time(story.get('published_at'), 'Asia/Kolkata'),
-                        spreadsheet_text(url),
-                    ))
-                data = buffer.getvalue()
-                size += len(data.encode('utf-8'))
-                if size > MAX_ATTACHMENT:
-                    raise ArchiveExportError('This export is too large for one attachment. Narrow the filters.')
-                result.write(data)
-                buffer.seek(0)
-                buffer.truncate()
+                        url,
+                    )
+
+
+def attachment(query, filters, count, file_format):
+    rows = archive_rows(query, filters, count)
+    too_large = 'This export is too large for one attachment. Narrow the filters.'
+    if file_format == 'pdf':
+        data = build_pdf(rows, count)
+        if len(data) > MAX_ATTACHMENT:
+            raise ArchiveExportError(too_large)
+        return data
+
+    result = StringIO(newline='')
+    writer = csv.writer(result)
+    size = writer.writerow(('Headline', 'Publisher', 'Published (IST)', 'Article URL')) + 3
+    for row in rows:
+        offset = result.tell()
+        writer.writerow(tuple(spreadsheet_text(value) for value in row))
+        end = result.tell()
+        result.seek(offset)
+        size += len(result.read(end - offset).encode('utf-8'))
+        if size > MAX_ATTACHMENT:
+            raise ArchiveExportError(too_large)
     return result.getvalue().encode('utf-8-sig')
 
 
@@ -195,16 +206,17 @@ class HistoryEmail:
                 verify_allowance(svc, public=not intent['owner'])
                 if intent['owner'] and current_app.config['EMAIL_OWNER_EMAIL'] != intent['recipient']:
                     raise EmailConfigurationError('The verified owner address changed. Open a new preview.')
-                csv_bytes = attachment(current_app.extensions['news_history'].query, intent['filters'], intent['count'])
                 count = intent['count']
+                file_format = intent['format']
+                archive_bytes = attachment(current_app.extensions['news_history'].query, intent['filters'], count, file_format)
                 payload = {
                     'sender': sender(),
                     'to': [{'email': intent['recipient']}],
                     'subject': 'News69 · News History',
                     'htmlContent': f'<p>Your News History export contains {count:,} headlines.</p>'
-                                   '<p>Open the CSV attachment to see the headlines and original article URLs.</p>',
-                    'attachment': [{'name': 'News69-News-History.csv',
-                                    'content': b64encode(csv_bytes).decode('ascii')}],
+                                   f'<p>Open the {file_format.upper()} attachment to see the headlines and original article links.</p>',
+                    'attachment': [{'name': f'News69-News-History.{file_format}',
+                                    'content': b64encode(archive_bytes).decode('ascii')}],
                     'headers': {'idempotencyKey': str(uuid5(NAMESPACE_URL, 'news69-history:' + intent['id']))},
                 }
                 sending = True
@@ -317,7 +329,10 @@ def send():
     code = data.get('code', '')
     if not intent['owner'] and (not isinstance(code, str) or len(code) != 6 or not code.isascii() or not code.isdecimal()):
         raise BadRequest('Enter the six-digit code from your email.')
-    return jsonify(service().queue(intent, code)), 202
+    file_format = data.get('format', 'csv')
+    if file_format not in ATTACHMENT_FORMATS:
+        raise BadRequest('Choose CSV or PDF.')
+    return jsonify(service().queue({**intent, 'format': file_format}, code)), 202
 
 
 @history_email.get('/status/<uuid:request_id>')

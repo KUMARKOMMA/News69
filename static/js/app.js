@@ -1532,6 +1532,8 @@ if (historyEmailButton) {
   const summary = $('history-email-summary');
   const message = $('history-email-message');
   const send = $('history-email-send');
+  const format = $('history-email-format');
+  const formatField = $('history-email-format-field');
   const result = $('history-email-result');
   const address = $('history-email-address');
   const addressField = $('history-email-address-field');
@@ -1564,6 +1566,7 @@ if (historyEmailButton) {
     result.hidden = true;
     preview = null;
     send.disabled = true;
+    formatField.hidden = true;
     addressField.hidden = true;
     codeField.hidden = true;
     address.disabled = false;
@@ -1580,12 +1583,13 @@ if (historyEmailButton) {
         : dates[0] || 'Last 7 days';
       const count = new Intl.NumberFormat().format(preview.count);
       summary.textContent = range + ' · ' + count + ' headlines across all matching pages. ';
+      formatField.hidden = false;
       if (preview.recipient) {
-        summary.textContent += 'Send the CSV to ' + preview.recipient + '.';
+        summary.textContent += 'Send the attachment to ' + preview.recipient + '.';
         send.textContent = 'Send email';
         send.disabled = false;
       } else {
-        summary.textContent += 'Verify your email address to receive the CSV.';
+        summary.textContent += 'Verify your email address to receive the attachment.';
         send.textContent = 'Verify and send';
         addressField.hidden = false;
         if (dialog.open) address.focus();
@@ -1621,10 +1625,11 @@ if (historyEmailButton) {
     if (!preview || (!preview.recipient && (!awaitingCode || !code.reportValidity()))) return;
     send.disabled = true;
     historyEmailButton.disabled = true;
+    format.disabled = true;
     message.textContent = 'Preparing the archive attachment…';
     let queued = false;
     try {
-      let job = await emailRequest('send', {code: code.value});
+      let job = await emailRequest('send', {code: code.value, format: format.value});
       queued = true;
       for (let retry = 0; job.state === 'preparing' && retry < 30; retry++) {
         await new Promise(resolve => setTimeout(resolve, 4000));
@@ -1637,6 +1642,7 @@ if (historyEmailButton) {
       if (!queued && [400, 429].includes(error.status)) {
         message.textContent = error.message;
         send.disabled = false;
+        format.disabled = false;
         historyEmailButton.disabled = false;
         return;
       }
@@ -1646,6 +1652,8 @@ if (historyEmailButton) {
     awaitingCode = false;
     requestCode.hidden = false;
     address.value = '';
+    format.disabled = false;
+    formatField.hidden = true;
     code.value = '';
     addressField.hidden = true;
     codeField.hidden = true;
