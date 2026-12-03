@@ -436,7 +436,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     install_cloudflare_admin(app)
     from services.email_routes import install_email
     install_email(app)
-    from services.history_email import install_history_email, owner_email_csrf
+    from services.history_email import install_history_email
     install_history_email(app)
     app.extensions['scheduled_news'] = ScheduledNewsRefresh(app)
     from services.scheduled_news import ScheduledMarketDataRefresh
@@ -495,7 +495,6 @@ def create_app(test_config: Mapping | None = None) -> Flask:
         return {
             'site': site_values(),
             'analytics_id': app.config['GOOGLE_ANALYTICS_ID'] if request.endpoint in ('web.index', 'web.legal_page') else '',
-            'history_email_csrf': owner_email_csrf() if request.endpoint == 'web.index' else None,
             'apk': browser_apk(request.headers.get('User-Agent', ''), current_app.root_path) if request.endpoint == 'web.index' else None,
         }
 

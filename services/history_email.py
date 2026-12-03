@@ -1,19 +1,22 @@
-"""Send a filtered archive as one attachment to the verified owner."""
+"""Send a filtered archive as one attachment to a verified recipient."""
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 import csv
+from datetime import datetime, timezone
+import hmac
 from io import StringIO
 import logging
+import secrets
 from threading import Lock, Thread
 from time import monotonic
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from flask import Blueprint, current_app, jsonify, request, session
-from itsdangerous import BadData, URLSafeTimedSerializer
-from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable, TooManyRequests, Unauthorized
+from itsdangerous import BadData, SignatureExpired, URLSafeTimedSerializer
+from werkzeug.exceptions import BadRequest, Forbidden, Gone, NotFound, ServiceUnavailable, TooManyRequests, Unauthorized
 
-from admin import csrf, owner
-from services.email_digest import formatted_time
+from admin import origin, owner
+from services.email_digest import email_address, fingerprint, formatted_time
 from services.email_provider import EmailConfigurationError
 from services.news import safe_url
 
@@ -23,6 +26,9 @@ FILTERS = ('from', 'to', 'source', 'region', 'q', 'as_of')
 PAGE_SIZE = 100
 MAX_ATTACHMENT = 10_000_000
 CONFIRMATION_SECONDS = 600
+PUBLIC_CODES_PER_DAY = 30
+MINIMUM_DIGEST_RESERVE = 20
+MAX_CODE_ATTEMPTS = 5
 
 
 def service():
@@ -91,25 +97,90 @@ class HistoryEmail:
         self.lock = Lock()
         self.job = None
         self.next_attempt = 0
+        self.job_browser = None
+        self.challenges = {}
+        self.addresses = {}
+        self.code_day = None
+        self.codes_requested = 0
 
-    def queue(self, intent):
+    def code_digest(self, key, code):
+        secret = self.app.config['EMAIL_TOKEN_SECRET'].encode()
+        return hmac.digest(secret, (key + ':' + code).encode(), 'sha256')
+
+    def request_code(self, intent, address):
+        now = monotonic()
+        day = datetime.now(timezone.utc).date()
+        browser = intent['browser']
+        key = intent['id']
+        address_key = fingerprint(address)
+        code = f'{secrets.randbelow(1_000_000):06d}'
+
         with self.lock:
-            if self.job and self.job['id'] == intent['id']:
+            self.challenges = {k: v for k, v in self.challenges.items() if v['expires'] > now}
+            self.addresses = {k: v for k, v in self.addresses.items() if v > now}
+            if self.code_day != day:
+                self.code_day, self.codes_requested = day, 0
+            if self.codes_requested >= PUBLIC_CODES_PER_DAY:
+                raise TooManyRequests('The public verification allowance is used up for today.')
+            if browser in self.challenges or address_key in self.addresses:
+                raise TooManyRequests('A verification code was requested recently. Check the inbox or try again in 10 minutes.')
+            self.codes_requested += 1
+            self.addresses[address_key] = now + CONFIRMATION_SECONDS
+            self.challenges[browser] = {
+                'id': key, 'recipient': address, 'expires': now + CONFIRMATION_SECONDS,
+                'code': self.code_digest(key, code), 'attempts': 0,
+            }
+
+        try:
+            svc = email_service()
+            verify_allowance(svc, public=True, credits=2)
+            response = svc.provider.send({
+                'sender': sender(),
+                'to': [{'email': address}],
+                'subject': 'News69 · Your email verification code',
+                'htmlContent': f'<p>Your News69 verification code is <strong>{code}</strong>.</p>'
+                               '<p>Enter it in News History to send the archive to this address. The code expires in 10 minutes.</p>'
+                               '<p>If you did not request it, you can ignore this email.</p>',
+                'headers': {'idempotencyKey': key},
+            })
+            if response.get('outcome') == 'failed':
+                raise ServiceUnavailable('Could not send the verification code. Please try again later.')
+        except EmailConfigurationError as error:
+            raise ServiceUnavailable(str(error)) from None
+
+    def queue(self, intent, code):
+        browser = intent['browser']
+        request_id = intent['id']
+        with self.lock:
+            if self.job and self.job['id'] == request_id and self.job_browser == browser:
                 return self.job.copy()
             if (self.job and self.job['state'] == 'preparing') or monotonic() < self.next_attempt:
-                raise TooManyRequests('A News History email was requested recently. Check its status before retrying.')
-            self.job = {'id': intent['id'], 'state': 'preparing', 'message': 'Preparing the archive attachment…'}
+                raise TooManyRequests('An archive email is being processed or was just requested. Try again shortly.')
+            if not intent['owner']:
+                challenge = self.challenges.get(browser)
+                if not challenge or challenge['id'] != request_id or monotonic() >= challenge['expires']:
+                    raise Gone('The verification code has expired. Open a new preview.')
+                if challenge['attempts'] >= MAX_CODE_ATTEMPTS:
+                    raise TooManyRequests('Too many incorrect codes. Wait for the code to expire before trying again.')
+                if not hmac.compare_digest(challenge['code'], self.code_digest(request_id, code)):
+                    challenge['attempts'] += 1
+                    raise BadRequest('That verification code is incorrect.')
+                intent = {**intent, 'recipient': challenge['recipient']}
+            self.job = {'id': request_id, 'state': 'preparing', 'message': 'Preparing the archive attachment…'}
+            self.job_browser = browser
             job = self.job.copy()
             try:
                 Thread(target=self.run, args=(intent,), name='news-history-email', daemon=True).start()
             except RuntimeError:
-                self.job = None
+                self.job = self.job_browser = None
                 raise ServiceUnavailable('Could not start the email export. Please try again.') from None
+            if not intent['owner']:
+                self.challenges.pop(browser)
             return job
 
-    def status(self, request_id):
+    def status(self, request_id, browser):
         with self.lock:
-            if not self.job or self.job['id'] != request_id:
+            if not self.job or self.job['id'] != request_id or self.job_browser != browser:
                 raise NotFound('Email status is no longer available. Check your inbox before retrying.')
             return self.job.copy()
 
@@ -119,28 +190,22 @@ class HistoryEmail:
         sending = False
         try:
             with self.app.app_context():
-                svc = current_app.extensions['email_digest']
+                svc = email_service()
                 provider = svc.provider
-                if not provider.live_ready() or svc.requirements():
-                    raise EmailConfigurationError('Live email delivery is unavailable.')
-                report = provider.verify(owner_test=True)
-                remaining = svc.storage('status')['allowance']['remaining_local']
-                if min(remaining, report['remaining']) < 1:
-                    raise EmailConfigurationError('There are no email credits available today.')
-                if current_app.config['EMAIL_OWNER_EMAIL'] != intent['recipient']:
+                verify_allowance(svc, public=not intent['owner'])
+                if intent['owner'] and current_app.config['EMAIL_OWNER_EMAIL'] != intent['recipient']:
                     raise EmailConfigurationError('The verified owner address changed. Open a new preview.')
                 csv_bytes = attachment(current_app.extensions['news_history'].query, intent['filters'], intent['count'])
                 count = intent['count']
                 payload = {
-                    'sender': {'name': current_app.config['BREVO_SENDER_NAME'],
-                               'email': current_app.config['BREVO_SENDER_EMAIL']},
+                    'sender': sender(),
                     'to': [{'email': intent['recipient']}],
                     'subject': 'News69 · News History',
                     'htmlContent': f'<p>Your News History export contains {count:,} headlines.</p>'
                                    '<p>Open the CSV attachment to see the headlines and original article URLs.</p>',
                     'attachment': [{'name': 'News69-News-History.csv',
                                     'content': b64encode(csv_bytes).decode('ascii')}],
-                    'headers': {'idempotencyKey': intent['id']},
+                    'headers': {'idempotencyKey': str(uuid5(NAMESPACE_URL, 'news69-history:' + intent['id']))},
                 }
                 sending = True
                 state, message = 'uncertain', 'Email acceptance could not be confirmed. Check your inbox before retrying.'
@@ -161,12 +226,57 @@ class HistoryEmail:
                 self.next_attempt = monotonic() + (900 if state == 'uncertain' else 60)
 
 
-@history_email.get('/preview')
-def preview():
-    owner()
+def email_service():
     svc = current_app.extensions['email_digest']
     if not svc.provider.live_ready() or svc.requirements():
-        raise ServiceUnavailable('Live email delivery is unavailable.')
+        raise EmailConfigurationError('Live email delivery is unavailable.')
+    return svc
+
+
+def sender():
+    return {'name': current_app.config['BREVO_SENDER_NAME'], 'email': current_app.config['BREVO_SENDER_EMAIL']}
+
+
+def verify_allowance(svc, *, public, credits=1):
+    report = svc.provider.verify(owner_test=not public)
+    remaining = min(svc.storage('status')['allowance']['remaining_local'], report['remaining'])
+    if remaining < credits + (MINIMUM_DIGEST_RESERVE if public else 0):
+        raise EmailConfigurationError('News History email is temporarily out of sending allowance.')
+
+
+def read_intent():
+    origin()
+    request.max_content_length = 8192
+    browser = session.get('history_email_browser')
+    if not browser or not hmac.compare_digest(browser, request.headers.get('X-CSRF-Token', '')):
+        raise Forbidden('Open a new email preview.')
+    data = request.get_json(silent=True)
+    token = data.get('confirmation') if isinstance(data, dict) else None
+    if not isinstance(token, str):
+        raise BadRequest('Open an email preview before sending.')
+    try:
+        intent = signature().loads(token, max_age=CONFIRMATION_SECONDS)
+    except SignatureExpired:
+        raise Gone('This preview expired. Open a new preview.') from None
+    except BadData:
+        raise BadRequest('Open a valid email preview.') from None
+    if intent['browser'] != browser:
+        raise Unauthorized('This preview belongs to another browser session.')
+    if intent['owner']:
+        owner()
+        if intent['sid'] != session['sid']:
+            raise Unauthorized('Open a new preview after signing in.')
+    return intent, data
+
+
+@history_email.get('/preview')
+def preview():
+    if request.method != 'GET':
+        return ''
+    try:
+        email_service()
+    except EmailConfigurationError as error:
+        raise ServiceUnavailable(str(error)) from None
     filters = {key: request.args[key] for key in FILTERS if request.args.get(key)}
     if any(len(value) > 150 for value in filters.values()):
         raise BadRequest('Archive filter is too long.')
@@ -175,46 +285,44 @@ def preview():
     if type(count) is not int or count < 1 or not archive.get('as_of'):
         raise BadRequest('No headlines match these filters.')
     filters['as_of'] = archive['as_of']
-    recipient = current_app.config['EMAIL_OWNER_EMAIL']
-    intent = {'sid': session['sid'], 'id': str(uuid4()), 'recipient': recipient,
-              'filters': filters, 'count': count}
-    return jsonify(recipient=recipient, count=count, confirmation=signature().dumps(intent))
+    signed_in = bool(session.get('sid'))
+    if signed_in:
+        try:
+            owner()
+        except Unauthorized:
+            signed_in = False
+    recipient = current_app.config['EMAIL_OWNER_EMAIL'] if signed_in else None
+    browser = session.setdefault('history_email_browser', secrets.token_urlsafe(32))
+    intent = {'sid': session.get('sid'), 'browser': browser, 'owner': signed_in, 'id': str(uuid4()),
+              'recipient': recipient, 'filters': filters, 'count': count}
+    return jsonify(recipient=recipient, count=count, csrf=browser, confirmation=signature().dumps(intent))
+
+
+@history_email.post('/code')
+def public_code():
+    intent, data = read_intent()
+    if intent['owner']:
+        raise BadRequest('The configured owner address is already verified.')
+    try:
+        address = email_address(data.get('email', '').strip() if isinstance(data.get('email'), str) else '')
+    except ValueError as error:
+        raise BadRequest(str(error)) from None
+    service().request_code(intent, address)
+    return jsonify(message='Check your email for a six-digit verification code.'), 202
 
 
 @history_email.post('/send')
 def send():
-    csrf()
-    request.max_content_length = 8192
-    data = request.get_json(silent=True)
-    token = data.get('confirmation') if isinstance(data, dict) else None
-    if not isinstance(token, str):
-        raise BadRequest('Open an email preview before sending.')
-    try:
-        intent = signature().loads(token, max_age=CONFIRMATION_SECONDS)
-    except BadData:
-        raise BadRequest('This preview expired. Open a new preview.') from None
-    if intent['sid'] != session['sid']:
-        raise Unauthorized('This preview belongs to another session.')
-    return jsonify(service().queue(intent)), 202
+    intent, data = read_intent()
+    code = data.get('code', '')
+    if not intent['owner'] and (not isinstance(code, str) or len(code) != 6 or not code.isascii() or not code.isdecimal()):
+        raise BadRequest('Enter the six-digit code from your email.')
+    return jsonify(service().queue(intent, code)), 202
 
 
 @history_email.get('/status/<uuid:request_id>')
 def status(request_id):
-    owner()
-    return jsonify(service().status(str(request_id)))
-
-
-def owner_email_csrf():
-    if not session.get('sid'):
-        return None
-    svc = current_app.extensions['email_digest']
-    if not svc.provider.live_ready() or svc.requirements():
-        return None
-    try:
-        owner()
-    except Unauthorized:
-        return None
-    return session.get('csrf')
+    return jsonify(service().status(str(request_id), session.get('history_email_browser')))
 
 
 def install_history_email(app):

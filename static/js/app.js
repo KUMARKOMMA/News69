@@ -1530,53 +1530,102 @@ const historyEmailButton = $('history-email-open');
 if (historyEmailButton) {
   const dialog = $('history-email-dialog');
   const summary = $('history-email-summary');
+  const message = $('history-email-message');
   const send = $('history-email-send');
   const result = $('history-email-result');
-  let confirmation = '';
+  const address = $('history-email-address');
+  const addressField = $('history-email-address-field');
+  const code = $('history-email-code');
+  const codeField = $('history-email-code-field');
+  const requestCode = $('history-email-code-request');
+  let preview = null;
+  let awaitingCode = false;
 
-  async function emailRequest(path, options) {
+  async function emailRequest(path, body) {
+    const options = body ? {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-CSRF-Token': preview.csrf},
+      body: JSON.stringify({confirmation: preview.confirmation, ...body}),
+    } : {};
     const response = await fetch('/api/email/history/' + path, {cache: 'no-store', ...options});
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message || 'News History email is unavailable.');
+    if (!response.ok) {
+      const error = new Error(data.error?.message || 'News History email is unavailable.');
+      error.status = response.status;
+      throw error;
+    }
     return data;
   }
 
   historyEmailButton.addEventListener('click', async () => {
+    dialog.showModal();
+    if (awaitingCode) return;
     historyEmailButton.disabled = true;
     result.hidden = true;
-    confirmation = '';
+    preview = null;
     send.disabled = true;
+    addressField.hidden = true;
+    codeField.hidden = true;
+    address.disabled = false;
+    requestCode.disabled = false;
+    code.value = '';
     summary.textContent = 'Counting matching headlines…';
-    dialog.showModal();
+    message.textContent = '';
     try {
       const filters = historyQueryFilters();
-      const preview = await emailRequest('preview?' + filters);
-      confirmation = preview.confirmation;
+      preview = await emailRequest('preview?' + filters);
       const dates = [filters.get('from'), filters.get('to')].filter(Boolean);
       const range = dates.length === 2 && dates[0] !== dates[1]
         ? dates.join(' to ')
         : dates[0] || 'Last 7 days';
-      summary.textContent = range + ' · ' + new Intl.NumberFormat().format(preview.count) +
-        ' headlines across all matching pages. Send one email with a CSV attachment to ' + preview.recipient + '.';
-      send.disabled = false;
+      const count = new Intl.NumberFormat().format(preview.count);
+      summary.textContent = range + ' · ' + count + ' headlines across all matching pages. ';
+      if (preview.recipient) {
+        summary.textContent += 'Send the CSV to ' + preview.recipient + '.';
+        send.textContent = 'Send email';
+        send.disabled = false;
+      } else {
+        summary.textContent += 'Verify your email address to receive the CSV.';
+        send.textContent = 'Verify and send';
+        addressField.hidden = false;
+        if (dialog.open) address.focus();
+      }
     } catch (error) {
-      summary.textContent = error.message;
+      message.textContent = error.message;
     } finally {
       historyEmailButton.disabled = false;
     }
   });
 
+  requestCode.addEventListener('click', async () => {
+    if (!preview || awaitingCode || !address.reportValidity()) return;
+    requestCode.disabled = true;
+    address.disabled = true;
+    message.textContent = 'Requesting your verification code…';
+    try {
+      const response = await emailRequest('code', {email: address.value.trim()});
+      awaitingCode = true;
+      message.textContent = response.message;
+      requestCode.hidden = true;
+      codeField.hidden = false;
+      send.disabled = false;
+      if (dialog.open) code.focus();
+    } catch (error) {
+      address.disabled = false;
+      requestCode.disabled = error.status === 410;
+      message.textContent = error.message;
+    }
+  });
+
   send.addEventListener('click', async () => {
-    if (!confirmation) return;
+    if (!preview || (!preview.recipient && (!awaitingCode || !code.reportValidity()))) return;
     send.disabled = true;
     historyEmailButton.disabled = true;
-    summary.textContent = 'Preparing the archive attachment…';
+    message.textContent = 'Preparing the archive attachment…';
+    let queued = false;
     try {
-      let job = await emailRequest('send', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': historyEmailButton.dataset.csrf},
-        body: JSON.stringify({confirmation}),
-      });
+      let job = await emailRequest('send', {code: code.value});
+      queued = true;
       for (let retry = 0; job.state === 'preparing' && retry < 30; retry++) {
         await new Promise(resolve => setTimeout(resolve, 4000));
         job = await emailRequest('status/' + job.id);
@@ -1585,13 +1634,24 @@ if (historyEmailButton) {
         ? 'The email is still being prepared. Check your inbox before sending again.'
         : job.message;
     } catch (error) {
-      result.textContent = error.message + ' Check your inbox before sending again.';
-    } finally {
-      confirmation = '';
-      summary.textContent = result.textContent;
-      result.hidden = false;
-      historyEmailButton.disabled = false;
+      if (!queued && [400, 429].includes(error.status)) {
+        message.textContent = error.message;
+        send.disabled = false;
+        historyEmailButton.disabled = false;
+        return;
+      }
+      result.textContent = error.status === 410 ? error.message : error.message + ' Check your inbox before sending again.';
     }
+    preview = null;
+    awaitingCode = false;
+    requestCode.hidden = false;
+    address.value = '';
+    code.value = '';
+    addressField.hidden = true;
+    codeField.hidden = true;
+    message.textContent = result.textContent;
+    result.hidden = false;
+    historyEmailButton.disabled = false;
   });
 }
 
