@@ -1224,14 +1224,24 @@ function renderTelegramPosts() {
   $('telegram-previous').disabled = telegramPage <= 1;
   $('telegram-next').disabled = telegramPage >= pages;
   $('telegram-page-label').textContent = 'Page '+telegramPage+' of '+pages+' · 10 posts per page';
-  globalThis.News69Pagination?.render('telegram-page-numbers', telegramPage, pages, page => {
-    if (telegramTotal === null) { telegramPage = page; renderTelegramPosts(); }
-    else refreshTelegram(true, page);
-    $('telegram-posts').scrollIntoView({block:'start'});
-  });
+  globalThis.News69Pagination?.render('telegram-page-numbers', telegramPage, pages, changeTelegramPage);
 }
-$('telegram-previous').addEventListener('click',()=>{if (telegramTotal === null) {telegramPage--;renderTelegramPosts();} else refreshTelegram(true, telegramPage-1);});
-$('telegram-next').addEventListener('click',()=>{if (telegramTotal === null) {telegramPage++;renderTelegramPosts();} else refreshTelegram(true, telegramPage+1);});
+
+async function changeTelegramPage(page) {
+  const previousPage = telegramPage;
+  if (telegramTotal === null) {
+    telegramPage = page;
+    renderTelegramPosts();
+  } else {
+    await refreshTelegram(true, page);
+  }
+  if (telegramPage !== previousPage && !$('panel-telegram').hidden) {
+    window.scrollTo({top: 0, behavior: 'instant'});
+  }
+}
+
+$('telegram-previous').addEventListener('click', () => changeTelegramPage(telegramPage - 1));
+$('telegram-next').addEventListener('click', () => changeTelegramPage(telegramPage + 1));
 let telegramLoad = null;
 function refreshTelegram(force = false, page = telegramPage) {
   if (!telegramLoad) {
