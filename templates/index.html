@@ -80,13 +80,13 @@
     }
     document.documentElement.classList.add('dashboard-js');
   </script>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='scheduled-x-refresh-2') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='x-current-page-1') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard_motion.css', v='motion-1') }}">
   <script src="{{ url_for('static', filename='js/pagination.js', v='numbered-pages-1') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
   <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
   <script src="{{ url_for('static', filename='js/saved_news.js', v='4') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='x-pagination-scroll-2') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='x-pagination-scroll-3') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
@@ -399,11 +399,10 @@ window.addEventListener('DOMContentLoaded',()=>{
         <span class="x-feed-timer" role="timer" aria-live="off"><strong id="telegram-schedule-timer">Next update</strong></span>
         <button id="refresh-telegram" class="refresh-button" type="button">↻ Refresh posts</button>
       </div>
-      <p id="telegram-page-position" class="section-note" role="status" hidden></p>
       <p id="telegram-updated" class="section-note"></p>
       <p id="telegram-import-status" class="inline-notice" role="status"></p>
       <p id="telegram-notice" class="inline-notice" role="status"></p>
-      <div id="telegram-posts" class="news-list" aria-live="polite"></div><nav id="telegram-pagination" class="news-pagination" aria-label="Telegram post pages" hidden><button id="telegram-previous" class="refresh-button" type="button">← Previous</button><div id="telegram-page-numbers" class="page-number-buttons" role="group" aria-label="Page numbers"></div><span id="telegram-page-label"></span><button id="telegram-next" class="refresh-button" type="button">Next →</button></nav>
+      <div id="telegram-posts" class="news-list" aria-live="polite"></div><nav id="telegram-pagination" class="news-pagination" aria-label="Telegram post pages" hidden><button id="telegram-previous" class="refresh-button" type="button">← Previous</button><div id="telegram-page-numbers" class="page-number-buttons" role="group" aria-label="Page numbers"></div><button id="telegram-next" class="refresh-button" type="button">Next →</button></nav>
     </section>
     <section id="panel-contact" class="panel contact-panel" role="tabpanel" aria-labelledby="tab-contact" {% if current_tab != "contact" %}hidden{% endif %}>
       <div class="eyebrow">GET IN TOUCH</div><h2>Contact Us</h2>

@@ -380,3 +380,10 @@ body{background-image:radial-gradient(ellipse at top right,#a621301a,transparent
     row-gap: 8px;
   }
 }
+
+#telegram-page-numbers .page-number[aria-current="page"] {
+  background: #f6cf7b;
+  color: #281c0b;
+  border-color: #f6cf7b;
+  font-weight: 700;
+}

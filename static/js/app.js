@@ -1220,15 +1220,9 @@ function renderTelegramPosts() {
   });
   $('telegram-posts').replaceChildren(...cards);
   $('telegram-notice').textContent = telegramNote || (!telegramItems.length ? 'No active posts.' : '');
-  const hasPosts = Boolean(telegramTotal ?? telegramItems.length);
-  $('telegram-pagination').hidden = !hasPosts;
+  $('telegram-pagination').hidden = !(telegramTotal ?? telegramItems.length);
   $('telegram-previous').disabled = telegramPage <= 1;
   $('telegram-next').disabled = telegramPage >= pages;
-  const pageLabel = 'Page ' + telegramPage + ' of ' + pages;
-  const position = $('telegram-page-position');
-  position.textContent = hasPosts ? pageLabel : '';
-  position.hidden = !hasPosts;
-  $('telegram-page-label').textContent = pageLabel + ' · 10 posts per page';
   globalThis.News69Pagination?.render('telegram-page-numbers', telegramPage, pages, changeTelegramPage);
 }
 
