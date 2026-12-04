@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {triggerBackground} from "./background.mjs";
-import {readJSON,writeJSON} from './store.mjs';
+import {readJSON,writeHistoryDay,writeJSON} from './store.mjs';
 import {lease,mutateJSON} from './atomic.mjs';
 import {DEFAULT_SETTINGS,defaultAdminState} from './feeds.mjs';
 import {emptyEmail,emailAddress,DEFAULT_EMAIL} from './email.mjs';
@@ -46,7 +46,7 @@ export async function importMigration(body){
   for(let i=0;i<editions.length;i+=12)await Promise.all(editions.slice(i,i+12).map(([editionId,value])=>writeJSON('email:edition:'+editionId,value)));
   for(let i=0;i<(body.email.events||[]).length;i+=300)await writeJSON('email:legacy-events:'+id+':'+i,body.email.events.slice(i,i+300));
   for(let i=0;i<archiveJobs.length;i+=300)await writeJSON('email:legacy-deliveries:'+id+':'+i,archiveJobs.slice(i,i+300));
-  for(const [day,rows]of groups)await mutateJSON('history:'+day,[],existing=>{const merged=new Map(existing.map(x=>[x.key||x.id,x]));for(const row of rows)merged.set(row.key,row);existing.splice(0,existing.length,...merged.values());});
+  for(const [day,rows]of groups)await writeHistoryDay('history:'+day,rows,true);
   const result={package_id:id,imported_at:new Date().toISOString(),site_settings:true,telegram_state:true,history_items:body.history.length,subscribers:email.subscribers.length,delivery_records:body.email.messages.length,webhook_events:(body.email.events||[]).length,publishing_destinations:2,source_exported_at:body.exported_at||null};
   await writeJSON('migration:legacy-import-complete',result);await writeJSON('migration:attempt',{...result,status:'completed'});return {ok:true,...result};
  }catch(e){await writeJSON('migration:attempt',{package_id:id,status:'failed',error:'Import incomplete; delivery remains paused. Retry the same export.',at:new Date().toISOString()});throw e;}finally{await release();}

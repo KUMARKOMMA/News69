@@ -1,10 +1,11 @@
+import { readHistoryPage } from "./history-view.mjs";
 import { enqueuePublishing } from "./publishing.mjs";
 import { sectorsFor, SECTOR_RULES } from "./sectors.mjs";
 import { createHash } from "node:crypto";
 import { XMLParser } from "fast-xml-parser";
 import { DEFAULT_SOURCES } from "./feeds.mjs";
 import { fetchFeed } from "./feed-fetch.mjs";
-import { findHistoryArticleKeys, readJSON, removeKey, writeJSON } from "./store.mjs";
+import { findHistoryArticleKeys, readJSON, removeKey, writeHistoryDay, writeJSON } from "./store.mjs";
 
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_", textNodeName: "#text", trimValues: true });
 const REGIONS = ["US", "Europe", "Asia", "India", "Macro"];
@@ -123,17 +124,10 @@ async function archive(items) {
       additions.push({ ...item, key: keyHash, collected_at: item.collected_at || new Date().toISOString() });
     }
   }
-  if (additions.length) {
-    const merged = new Map(array(await readJSON(key, [])).map(item => [item.key, item]));
-    for (const item of additions) merged.set(item.key, item);
-    const records = [...merged.values()];
-    if (Buffer.byteLength(JSON.stringify(records)) > 4_800_000) {
-      throw new Error("Daily archive capacity reached; existing history retained");
-    }
-    await writeJSON(key, records);
-  }
+  if (additions.length) await writeHistoryDay(key, additions);
 
-  const oldDay = new Date(dayStart.getTime() - 8 * 86_400_000).toISOString().slice(0, 10);
+  // Keep one extra UTC partition for confirmed exports that cross midnight.
+  const oldDay = new Date(dayStart.getTime() - 9 * 86_400_000).toISOString().slice(0, 10);
   await removeKey(`history:${oldDay}`);
   return items;
 }
@@ -237,37 +231,6 @@ export async function getNews({ region = "All", sector = "All", query = "", sour
   return { ...payload, items: items.slice(offset, offset + limit), total: items.length, offset, limit, source, source_counts: sourceCounts, source_latest: sourceLatest };
 }
 
-export async function getHistory(params = {}) {
-  const now = new Date();
-  const cutoff = new Date(now.getTime() - 7 * 86_400_000);
-  const asOfRaw = params.get("as_of");
-  const asOf = asOfRaw ? new Date(asOfRaw) : now;
-  if (!Number.isFinite(asOf.getTime()) || asOf < cutoff || asOf > new Date(now.getTime() + 60_000)) throw new Error("Invalid archive snapshot; refresh history");
-  const istToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
-  const from = params.get("from") || new Date(now.getTime() - 7 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-  const to = params.get("to") || istToday;
-  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-  if (!datePattern.test(from) || !datePattern.test(to) || from > to) throw new Error("Invalid archive date range");
-  const days = [];
-  const startTime = Date.parse(`${from}T00:00:00+05:30`), endTime = Date.parse(`${to}T00:00:00+05:30`);
-  if (endTime - startTime > 31 * 86_400_000) throw new Error("History date range is too wide");
-  for (let time = Date.parse(`${cutoff.toISOString().slice(0, 10)}T00:00:00Z`), end = Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`); time <= end; time += 86_400_000) days.push(new Date(time).toISOString().slice(0, 10));
-  let items = (await Promise.all(days.map((day) => readJSON(`history:${day}`, [])))).flat().filter((item) => !item.collected_at || Date.parse(item.collected_at) <= asOf);
-  const source = params.get("source") || "all", region = params.get("region") || "All", query = (params.get("q") || "").toLocaleLowerCase();
-  if (params.get("q")?.length > 120 || !["All", "US", "Europe", "Asia", "India", "Macro"].includes(region)) throw new Error("Invalid archive filters");
-  if (source !== "all") items = items.filter((item) => item.source_id === source);
-  if (region !== "All") items = items.filter((item) => item.region === region);
-  if (query) {
-    const terms = query.trim().split(/\s+/).filter(Boolean);
-    items = items.filter((item) => terms.every((term) => `${item.headline} ${item.summary || ""}`.toLocaleLowerCase().includes(term)));
-  }
-  const startUtc = Date.parse(`${from}T00:00:00+05:30`), endUtc = Date.parse(`${to}T00:00:00+05:30`) + 86_400_000;
-  items = items.filter((item) => {
-    const sortAt = Date.parse(item.published_at || item.collected_at || item.updated_at || 0);
-    return sortAt >= startUtc && sortAt < endUtc && sortAt >= cutoff.getTime();
-  }).sort((a, b) => (b.published_at || b.collected_at || "").localeCompare(a.published_at || a.collected_at || ""));
-  const publishers = [...new Map(items.map((item) => [item.source_id, { id: item.source_id, name: item.source }])).values()].sort((a, b) => a.name.localeCompare(b.name));
-  const total = items.length, limit = Math.min(100, Math.max(1, Number(params.get("limit")) || 7)), offset = Math.max(0, Number(params.get("offset")) || 0);
-  return { status: "ok", items: items.slice(offset, offset + limit).map((item) => ({ ...item, collected_at: item.collected_at || item.updated_at, summary_kind: item.summary ? "publisher_excerpt" : "unavailable" })), total, offset, limit, has_more: offset + limit < total, as_of: asOf.toISOString(), retention_days: 7, timezone: "Asia/Kolkata", publishers, checked_at: now.toISOString() };
+export function getHistory(params = new URLSearchParams()) {
+  return readHistoryPage(params, day => readJSON(`history:${day}`, []));
 }
-

@@ -7,6 +7,6 @@ const target = path.join(here, ".generated/functions");
 await mkdir(target, { recursive: true });
 await cp(path.join(here, "../netlify/functions"), target, { recursive: true });
 
-for (const name of ["background", "feed-fetch", "d1-store"]) {
+for (const name of ["background", "feed-fetch", "d1-store", "d1-history"]) {
   await copyFile(path.join(here, name + ".mjs"), path.join(target, "lib", name + ".mjs"));
 }

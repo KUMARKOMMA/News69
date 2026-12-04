@@ -1,3 +1,4 @@
+import { d1History } from "./d1-history.mjs";
 import { env } from "cloudflare:workers";
 
 function database() {
@@ -9,22 +10,13 @@ export function getStore({ name }) {
   if (name !== "news69-primary") throw new Error("Unknown store");
 
   return {
+    ...d1History(database(), env.NEWS69_ARCHIVE_SHARDS === "true"),
     async get(key) {
       const row = await database()
         .prepare("SELECT value FROM news69_state WHERE key = ?")
         .bind(key)
         .first();
       return row ? JSON.parse(row.value) : null;
-    },
-
-    async findHistoryArticleKeys(days, articleKeys) {
-      const { results } = await database().prepare(`
-        SELECT DISTINCT json_extract(entry.value, '$.key') AS article_key
-        FROM news69_state AS history, json_each(history.value) AS entry
-        WHERE history.key IN (SELECT value FROM json_each(?))
-          AND json_extract(entry.value, '$.key') IN (SELECT value FROM json_each(?))
-      `).bind(JSON.stringify(days), JSON.stringify(articleKeys)).all();
-      return results.map(row => row.article_key);
     },
 
     async getWithMetadata(key) {

@@ -17,7 +17,7 @@ const fs=require('node:fs');const path=require('node:path');const vm=require('no
   if(String(url).startsWith('https://api.telegram.org/')){telegramCalls++;if(ambiguousTelegram)throw Error('Fixture timeout');return Response.json({ok:true,result:{message_id:100}});}
   throw Error('Unexpected outbound call');
  }});
- const store={readJSON:async(k,f)=>structuredClone(rows.get(k)?.data??f),writeJSON:async(k,v)=>backend.setJSON(k,v),removeKey:async(k)=>rows.delete(k),jsonResponse:(value,status=200,headers={})=>Response.json(value,{status,headers})};
+ const store={writeHistoryDay:async(k,data)=>{const merged=new Map((rows.get(k)?.data||[]).map(x=>[x.key||x.id,x]));for(const x of data)merged.set(x.key||x.id,x);await backend.setJSON(k,[...merged.values()]);},readJSON:async(k,f)=>structuredClone(rows.get(k)?.data??f),writeJSON:async(k,v)=>backend.setJSON(k,v),removeKey:async(k)=>rows.delete(k),jsonResponse:(value,status=200,headers={})=>Response.json(value,{status,headers})};
  const special={
   '/lib/news.mjs':{getNews:async()=>({items:[],status:'ok'}),getHistory:async()=>({items:[],total:0})},
   '/lib/summary.mjs':{buildDailySummary:async()=>({}),summaryDay:()=>new Date().toISOString().slice(0,10)},
