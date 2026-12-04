@@ -1,6 +1,7 @@
 """Public-only, opt-in analytics config and security policy coverage."""
 import os
 import unittest
+from bs4 import BeautifulSoup
 from unittest.mock import patch
 from app import create_app
 from config import load_config
@@ -32,6 +33,23 @@ class AnalyticsTests(unittest.TestCase):
         self.assertIn('Owner custom text',html)
         self.assertIn('Optional Google Analytics',html)
         self.assertIn('Rejecting stops future measurements',html)
+
+    def test_ad_loader_uses_the_dashboard_response_nonce(self):
+        app = create_app({'TESTING': True, 'NEWS69_SHARED_NEWS': False})
+        client = app.test_client()
+        nonces = []
+        for path in ('/', '/', '/commodities/', '/events/'):
+            response = client.get(path)
+            soup = BeautifulSoup(response.data, 'html.parser')
+            loader = soup.select_one('script[src^="https://pagead2.googlesyndication.com/"]')
+            nonce = loader['nonce']
+            script_policy = next(part.strip() for part in response.headers['Content-Security-Policy'].split(';')
+                                 if part.strip().startswith('script-src '))
+            self.assertIn(f"'nonce-{nonce}'", script_policy.split())
+            self.assertNotIn("'unsafe-inline'", script_policy.split())
+            nonces.append(nonce)
+        self.assertEqual(len(set(nonces)), len(nonces))
+        self.assertNotIn('pagead2.googlesyndication.com', client.get('/privacy').get_data(as_text=True))
 
     def test_measurement_id_validation(self):
         with patch.dict(os.environ,{'GOOGLE_ANALYTICS_ID':' g-x67qq3t58d '}):

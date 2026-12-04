@@ -97,7 +97,7 @@ def google_site_verification():
 def legal_page(page):
     saved = current_app.extensions['site_settings'].value
     custom = saved.get('policies', {}).get(page)
-    updated = datetime.fromisoformat(saved['audit'][0]['at']).astimezone(ZoneInfo('Asia/Kolkata')).strftime('%d %B %Y') if custom and saved.get('audit') else UPDATED
+    updated = datetime.fromisoformat(saved['audit'][0]['at']).astimezone(ZoneInfo('Asia/Kolkata')).strftime('%d %B %Y') if custom and saved.get('audit') else PAGES[page].get('updated', UPDATED)
     return render_template('legal.html', page=page, document=PAGES[page], pages=PAGES,
                            updated=updated, contact=site_values()['email'], custom_text=custom)
 
@@ -534,7 +534,8 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     @app.errorhandler(HTTPException)
     def http_error(error):
         response = error.get_response()
-        message = error.description if isinstance(error, BadRequest) or request.path.startswith('/admin') else error.name
+        show_detail = isinstance(error, BadRequest) or request.path.startswith('/admin') or request.endpoint == 'history_email.public_code'
+        message = error.description if show_detail else error.name
         response.data = app.json.dumps({'error': {'code': error.code, 'message': message}})
         response.content_type = 'application/json'
         return response
