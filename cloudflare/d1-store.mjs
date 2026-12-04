@@ -1,4 +1,5 @@
 import { d1History } from "./d1-history.mjs";
+import { publishingRecords } from "./d1-publishing.mjs";
 import { env } from "cloudflare:workers";
 
 function database() {
@@ -9,9 +10,11 @@ function database() {
 export function getStore({ name }) {
   if (name !== "news69-primary") throw new Error("Unknown store");
 
+  const publishing = publishingRecords(database(), env.NEWS69_PUBLISHING_PARTS === "true");
   return {
     ...d1History(database(), env.NEWS69_ARCHIVE_SHARDS === "true"),
     async get(key) {
+      if (key === "publishing:state") return (await publishing.read())?.data ?? null;
       const row = await database()
         .prepare("SELECT value FROM news69_state WHERE key = ?")
         .bind(key)
@@ -20,6 +23,7 @@ export function getStore({ name }) {
     },
 
     async getWithMetadata(key) {
+      if (key === "publishing:state") return publishing.read();
       const row = await database()
         .prepare("SELECT value, version FROM news69_state WHERE key = ?")
         .bind(key)
@@ -30,6 +34,7 @@ export function getStore({ name }) {
     },
 
     async setJSON(key, data, options = {}) {
+      if (key === "publishing:state") return publishing.set(data, options);
       const value = JSON.stringify(data);
       let result;
 
@@ -54,6 +59,7 @@ export function getStore({ name }) {
     },
 
     async delete(key) {
+      if (key === "publishing:state") return publishing.remove();
       await database().prepare("DELETE FROM news69_state WHERE key = ?").bind(key).run();
     }
   };
