@@ -253,8 +253,29 @@ def article_summary(article_id):
     if not re.fullmatch(r'[0-9a-f]{20}', article_id):
         return jsonify(error={'message': 'Article not found'}), 404
     cache = current_app.extensions['market_cache']
+    weekly_only = request.args.get('section') == 'weekly'
+    if weekly_only and tab_locked('weekly'):
+        return locked_tab_response()
+    if weekly_only and cache.get('weekly', allow_stale=True) is None:
+        # A weekly card may come from browser storage or a different Render process.
+        # Coalesce cold lookups. A missing ID must never trigger a publisher crawl.
+        lock = current_app.extensions['weekly_lookup_lock']
+        if not lock.acquire(blocking=False):
+            return jsonify(status='pending'), 202
+        try:
+            if cache.get('weekly', allow_stale=True) is None and not cache.get('weekly-lookup-attempted'):
+                cache.set('weekly-lookup-attempted', True, 30)
+                shared = shared_public_feed('weekly')
+                if shared.status_code == 423:
+                    return shared
+                payload = shared.get_json() if shared.status_code == 200 else None
+                if isinstance(payload, dict) and payload.get('status') in ('ok', 'degraded') and isinstance(payload.get('items'), list):
+                    weekly_service = service('weekly')
+                    cache.set(weekly_service.key, payload, weekly_service.ttl)
+        finally:
+            lock.release()
     item = None
-    for key in ('news', 'weekly'):
+    for key in (('weekly',) if weekly_only else ('news', 'weekly')):
         if tab_locked(key):
             continue
         payload = cache.get(key, allow_stale=True) or {}
@@ -420,6 +441,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     logging.getLogger('yfinance').setLevel(logging.CRITICAL)
     cache = MemoryTTLCache(app.config['CACHE_MAX_ENTRIES'])
     app.extensions['market_cache'] = cache
+    app.extensions['weekly_lookup_lock'] = Lock()
     app.extensions['news_restore'] = {'lock': Lock(), 'retry_after': 0}
     timeout = app.config['EXTERNAL_TIMEOUT_SECONDS']
     yahoo = YFinanceProvider(timeout)

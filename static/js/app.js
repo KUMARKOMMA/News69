@@ -374,6 +374,8 @@ function runArticleQueue() {
 async function readArticleSummary(id) {
   const fingerprint = articleFingerprint(articleItems.get(id));
   const deadline = Date.now() + 90000;
+  const weekly = !$('panel-weekly').hidden && state.weekly?.items?.some(item => item.id === id);
+  const endpoint = '/api/news/' + encodeURIComponent(id) + '/summary' + (weekly ? '?section=weekly' : '');
   let result = {status:'unavailable'};
   try {
     do {
@@ -382,7 +384,7 @@ async function readArticleSummary(id) {
       const timer = setTimeout(() => controller.abort(), 12000);
       let response;
       try {
-        response = await fetch('/api/news/' + encodeURIComponent(id) + '/summary', {signal:controller.signal, cache:'no-store'});
+        response = await fetch(endpoint, {signal:controller.signal, cache:'no-store'});
         result = await response.json();
       } finally { clearTimeout(timer); }
       if (response.status === 202 || response.status === 429) {

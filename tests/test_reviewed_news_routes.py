@@ -40,3 +40,14 @@ class ReviewedNewsRoutes(TestCase):
                               return_value={'status': 'ok', 'summary': 'A weekly brief'}) as request_summary:
                 self.assertEqual(self.client.get('/api/news/' + item['id'] + '/summary').get_json()['summary'], 'A weekly brief')
                 request_summary.assert_called_once_with(item)
+
+    def test_weekly_brief_after_an_instance_restart(self):
+        item = {'id': '0123456789abcdef0123', 'headline': 'A weekly story', 'url': 'https://example.test/week'}
+        endpoint = f"/api/news/{item['id']}/summary?section=weekly"
+        with patch('app.shared_public_feed', side_effect=lambda name: jsonify(status='ok', items=[item])) as upstream, patch.object(
+            self.app.extensions['market_services']['article_summaries'], 'request', return_value={'status': 'ok'}
+        ) as brief:
+            for _ in range(2):
+                self.assertEqual(self.client.get(endpoint).status_code, 200)
+            self.assertEqual(brief.call_count, 2)
+            upstream.assert_called_once_with('weekly')
