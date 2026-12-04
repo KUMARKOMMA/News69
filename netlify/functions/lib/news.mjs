@@ -156,17 +156,21 @@ export async function collectNews() {
       }
       return { items: parsed, status: { id: source.id, name: selected.name, status: "ok", delivery: selected.via_google ? "google_news" : "direct", count: parsed.length, checked_at: checked, last_success_at: checked, newest_story_at: parsed.map(storyTime).sort().at(-1) || null, consecutive_failures: 0, retry_after_seconds: 0 } };
     } catch (error) {
-      const stale = (old?.items || []).filter((item) => item.source_id === source.id && Date.now() - Date.parse(old.updated_at || 0) < 86_400_000).map((item) => ({ ...item, stale: true }));
       const previousStatus = old?.sources?.find((item) => item.id === source.id);
-      return { items: stale, status: { id: source.id, name: source.name, status: "unavailable", note: `Source unavailable${stale.length ? " · showing cached headlines" : ""}`, checked_at: checked, last_success_at: previousStatus?.last_success_at || null, consecutive_failures: (previousStatus?.consecutive_failures || 0) + 1, failure_reason: error?.name || "FeedError" } };
+      const lastSuccess = previousStatus?.last_success_at ||
+        (previousStatus?.status === "ok" ? previousStatus.checked_at || old.updated_at : null);
+      const age = Date.parse(checked) - Date.parse(lastSuccess);
+      const stale = age >= 0 && age < 86_400_000
+        ? (old?.items || []).filter(item => item.source_id === source.id).map(item => ({ ...item, stale: true }))
+        : [];
+      return { items: stale, status: { id: source.id, name: source.name, status: "unavailable", note: `Source unavailable${stale.length ? " · showing cached headlines" : ""}`, checked_at: checked, last_success_at: lastSuccess || null, consecutive_failures: (previousStatus?.consecutive_failures || 0) + 1, failure_reason: error?.name || "FeedError" } };
     }
   });
   const items = results.flatMap((result) => result.items).sort((a, b) => storyTime(b).localeCompare(storyTime(a))).slice(0, Math.max(60, 60 * sources.length));
   const good = results.filter((result) => result.status.status === "ok").length;
-  const payload = { items, sources: results.map((result) => result.status), updated_at: good ? new Date().toISOString() : old?.updated_at || null, status: good === enabled.length ? "ok" : items.length ? "degraded" : "unavailable", refreshing: false, last_attempt_at: new Date().toISOString() };
-  if (!good && old?.items?.length) return { ...old, status: "degraded" };
+  const payload = { items, sources: results.map((result) => result.status), updated_at: good ? new Date().toISOString() : old?.updated_at || null, status: good && good === enabled.length ? "ok" : items.length ? "degraded" : "unavailable", refreshing: false, last_attempt_at: new Date().toISOString() };
   await writeJSON("news:current", payload);
-  if (items.length) { await archive(items); await enqueuePublishing(items); }
+  if (good && items.length) { await archive(items); await enqueuePublishing(items); }
   return payload;
 }
 

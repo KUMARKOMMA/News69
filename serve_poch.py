@@ -1,6 +1,7 @@
 """Opt-in production entry point; existing website initialization is preserved."""
 import os
 from waitress import serve
+from serve import warm_news
 from app import create_app as existing_app
 from poch_admin import install
 
@@ -11,5 +12,5 @@ def create_app():
 
 if __name__=='__main__':
     app=create_app()
-    app.extensions['market_services']['news'].fast_snapshot()
+    warm_news(app)
     serve(app,host=os.getenv('HOST','0.0.0.0'),port=app.config['PORT'],threads=12)

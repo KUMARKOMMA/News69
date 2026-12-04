@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mutateJSON } from "./atomic.mjs";
+import { mutateJSON, SKIP_WRITE } from "./atomic.mjs";
 import { readJSON } from "./store.mjs";
 
 const queueKey = "jobs:background-queue";
@@ -55,7 +55,7 @@ export async function triggerBackground(_request, jobs) {
 
 export async function takeNextBackgroundJob() {
   for (let skipped = 0; skipped < 8; skipped++) {
-    const job = await mutateJSON(queueKey, [], pending => pending.shift() || null);
+    const job = await mutateJSON(queueKey, [], pending => pending.length ? pending.shift() : SKIP_WRITE);
     if (!job) return null;
     if (!job.activeKey || !job.token) continue;
     const claimed = await mutateJSON(job.activeKey, {}, state => {

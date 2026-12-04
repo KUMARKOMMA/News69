@@ -1,7 +1,7 @@
 import { timingSafeEqual as timingSafeEqualRefresh } from "node:crypto";
 import { collectNews } from "./.generated/functions/lib/news.mjs";
 import api from "./.generated/functions/api.mjs";
-import { boundary, defaults, intervals, validateIntervals, scheduleStatus, enqueueDue } from "./schedules.mjs";
+import { boundary, collectionAllowed, collectionSettings, defaults, intervals, validateIntervals, scheduleStatus, enqueueDue } from "./schedules.mjs";
 import { conditionalJSON, readJSON, versionedJSON, writeJSON } from "./.generated/functions/lib/store.mjs";
 import { lease, mutateJSON } from "./.generated/functions/lib/atomic.mjs";
 import { getQuotes, getWeekly } from "./.generated/functions/lib/market.mjs";
@@ -65,9 +65,10 @@ async function manualTelegramRefresh(request, env) {
   }
 }
 
-async function refreshScheduledTelegram(time) {
+async function refreshScheduledTelegram(time, settings) {
+  if (!collectionAllowed("telegram", settings)) return;
   const key = "snapshot:schedule:telegram";
-  const due = boundary(time, (await intervals()).telegram);
+  const due = boundary(time, intervals(settings).telegram);
   const started = new Date().toISOString();
   const canRun = state => {
     if (state.boundary > due) return false;
@@ -180,8 +181,12 @@ export default {
 
   async scheduled(controller, env, context) {
     const production = isProduction(env);
-    if (production) {
-      const work = refreshScheduledTelegram(controller.scheduledTime).catch(error => {
+    const settings = await collectionSettings().catch(error => {
+      console.error("Scheduled collection settings unavailable", error?.name || "Error");
+      return null;
+    });
+    if (production && settings) {
+      const work = refreshScheduledTelegram(controller.scheduledTime, settings).catch(error => {
         console.error("Scheduled X import failed", error?.name || "Error");
       });
       if (context) context.waitUntil(work);
@@ -205,24 +210,34 @@ export default {
         }
       }
     }
-    await enqueueDue(request, controller.scheduledTime, production);
+    if (!settings) return;
+    await enqueueDue(request, controller.scheduledTime, production, settings);
     for (let count = 0; count < 2; count++) {
       const job = await takeNextBackgroundJob();
       if (!job) break;
       const name = job.jobs[0];
-      if (production && name === "telegram") {
-        await releaseBackgroundJob(job);
-        continue;
-      }
-      if (typeof name !== "string" || !Object.hasOwn(defaults, name)) {
-        try { await runBackground(job); }
-        catch { /* The background handler records its own failure. */ }
-        finally { await releaseBackgroundJob(job); }
-        continue;
-      }
-      const key = "snapshot:schedule:" + name;
-      const started = new Date().toISOString();
       try {
+        const scheduled = typeof name === "string" && Object.hasOwn(defaults, name);
+        // Locks may have changed after this job was queued.
+        if (scheduled || name === "telegram-import" || name === "quotes") {
+          const current = await collectionSettings();
+          if (name === "quotes") {
+            const allowed = ["markets", "commodities"].filter(tab => collectionAllowed(tab, current));
+            if (!allowed.length) continue;
+            if (allowed.length === 1) {
+              await getQuotes(allowed[0] === "markets" ? "markets" : "assets");
+              continue;
+            }
+          } else if (!collectionAllowed(name, current)) continue;
+        }
+        if (production && name === "telegram") continue;
+        if (!scheduled) {
+          try { await runBackground(job); }
+          catch { /* The background handler records its own failure. */ }
+          continue;
+        }
+        const key = "snapshot:schedule:" + name;
+        const started = new Date().toISOString();
         const run = await mutateJSON(key, {}, state => {
           if (state.status !== "queued") return null;
           Object.assign(state, { status: "running", started_at: started });

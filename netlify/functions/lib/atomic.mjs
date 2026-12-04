@@ -4,6 +4,9 @@ import { getStore } from "@netlify/blobs";
 const primaryStore = () =>
   getStore({ name: "news69-primary", consistency: "strong" });
 
+// Mutators may decline a write based on the same strongly consistent read.
+export const SKIP_WRITE = Symbol("skip storage write");
+
 export function atomicUpdater(backend) {
   const getBackend = () => (typeof backend === "function" ? backend() : backend);
   return async (key, fallback, change) => {
@@ -14,6 +17,7 @@ export function atomicUpdater(backend) {
       const old = await store.getWithMetadata(key, { type: "json" });
       const value = structuredClone(old?.data ?? fallback);
       const result = change(value);
+      if (result === SKIP_WRITE) return null;
       if (Buffer.byteLength(JSON.stringify(value)) > 4_800_000) {
         throw new Error("Storage record exceeds safe size");
       }
