@@ -54,7 +54,7 @@
       if(commit(exists?saved.filter(v=>v.url!==record.url):[record,...saved]))say(exists?'Story removed.':'Saved on this browser.');
     });return b;
   }
-  function actions(item) {
+  function actions(item, {shareOriginal = false} = {}) {
     const record = normalize(item);
     if (!record) return node('span');
     const group = node('div', 'news-card-actions');
@@ -65,12 +65,12 @@
       const canonical = document.querySelector('link[rel="canonical"]')?.href;
       const isDeployPreview = window.location.hostname.startsWith('deploy-preview-');
       const origin = isDeployPreview ? window.location.origin + '/' : (canonical || window.location.origin + '/');
-      const shareUrl = new URL('/#story=' + encodeURIComponent(item.id), origin).href;
+      const shareUrl = shareOriginal ? record.url : new URL('/#story=' + encodeURIComponent(item.id), origin).href;
       if (typeof navigator.share === 'function') {
         try {
           await navigator.share({
             title: record.headline,
-            text: 'Read this story on News69',
+            text: shareOriginal ? 'Read the original story from ' + record.source : 'Read this story on News69',
             url: shareUrl
           });
           say('Choose an app to share this story.');
@@ -84,9 +84,9 @@
       }
       try {
         await navigator.clipboard.writeText(shareUrl);
-        say('News69 story link copied.');
+        say('Story link copied.');
       } catch {
-        window.prompt('Copy the News69 story link:', shareUrl);
+        window.prompt('Copy the story link:', shareUrl);
       }
     });
     group.append(button(record), share);

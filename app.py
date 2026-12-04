@@ -207,6 +207,12 @@ def news():
         raise BadRequest('limit must be an integer from 1 to 200') from None
     if not 1 <= limit <= 200:
         raise BadRequest('limit must be an integer from 1 to 200')
+    try:
+        offset = int(request.args.get('offset', '0'))
+    except ValueError:
+        raise BadRequest('offset must be a non-negative integer') from None
+    if offset < 0:
+        raise BadRequest('offset must be a non-negative integer')
     source = request.args.get('source', 'all').strip().lower() or 'all'
     if source != 'all' and source not in {feed.id for feed in service('news').feeds}:
         raise BadRequest('Unknown news source')
@@ -226,7 +232,7 @@ def news():
                 raise
         return jsonify(status='pending', refreshing=True, retry_after_seconds=2,
                        note='Loading saved headlines…')
-    result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True, sector=sector)
+    result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True, sector=sector, offset=offset)
     result['news_alerts_enabled'] = site_values().get('news_alerts_enabled', False)
     result['photos_enabled'] = site_values().get('rss_images_enabled', True)
     if not result['photos_enabled']:
@@ -284,12 +290,20 @@ def weekly():
 
 def shared_snapshot_or_local(name, item_key, params=None):
     response = shared_public_feed(name, params) if params else shared_public_feed(name)
-    if params and response.status_code == 423:
+    if response.status_code == 423:
         return response
     if response.status_code == 200:
         payload = response.get_json()
         if isinstance(payload, dict) and payload.get('status') in ('ok', 'degraded'):
-            if isinstance(payload.get(item_key), list) and payload[item_key]:
+            has_items = isinstance(payload.get(item_key), list) and bool(payload[item_key])
+            if name == 'weekly':
+                markets = payload.get('markets') or []
+                has_prices = any(isinstance(row, dict) and row.get('end_close') is not None for row in markets)
+                if has_items or has_prices:
+                    weekly_service = service('weekly')
+                    weekly_service.cache.set(weekly_service.key, payload, weekly_service.ttl)
+                    return response
+            elif has_items:
                 return response
     result = current_app.extensions['background_reads'].snapshot(name)
     response = jsonify(result)

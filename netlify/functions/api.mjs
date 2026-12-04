@@ -87,10 +87,12 @@ export default async (request, context) => {
       if (!regions.has(region)) return responseError("region must be All, US, Europe, Asia, India, or Macro");
       if (query.length > 120) return responseError("q must be at most 120 characters");
       if (!Number.isInteger(limit) || limit < 1 || limit > 10000) return responseError("limit must be an integer from 1 to 10000");
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      if (!Number.isSafeInteger(offset) || offset < 0) return responseError("offset must be a non-negative integer");
       const current = await readJSON("news:current", null);
       const needsRefresh = url.searchParams.get("refresh") === "1" || !current || Date.now() - Date.parse(current.updated_at || 0) > 300_000;
       const queued = needsRefresh && !context?.scheduledSnapshotsOnly ? await triggerBackground(request, ["news"]) : false;
-      const data = await getNews({ region, sector, query, source, limit, noRefresh: true });
+      const data = await getNews({ region, sector, query, source, limit, offset, noRefresh: true });
       if (!current && queued) { data.status = "pending"; data.note = "Loading headlines from the configured RSS sources…"; }
       data.refreshing = needsRefresh && queued;
       const job = await readJSON("jobs:news-refresh", null);
