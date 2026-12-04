@@ -1,5 +1,5 @@
 import { load } from "cheerio";
-import { readJSON, writeJSON } from "./store.mjs";
+import { versionedJSON, conditionalJSON } from "./store.mjs";
 
 export const CHANNEL = "knews69";
 const emptyState = () => ({
@@ -22,7 +22,6 @@ const emptyState = () => ({
 });
 
 export async function adminTelegramState() {
-  const { versionedJSON } = await import("./store.mjs");
   const record = await versionedJSON("telegram:state");
   const saved = record?.data;
   const defaults = emptyState();
@@ -56,12 +55,14 @@ export function parsePublicTelegram(html, requestedChannel = CHANNEL) {
   let matchedPosts = 0;
   let nextBefore = null;
   let latestMessageId = null;
+  let oldestPublishedAt = Infinity;
   messages.each((_, element) => {
     const message = $(element);
     const identity = String(message.attr("data-post") || "").match(/^([a-zA-Z][a-zA-Z0-9_]{4,31})\/([0-9]{1,20})$/);
     if (!identity || identity[1].toLowerCase() !== channel) return;
     const date = message.find(".tgme_widget_message_date time[datetime]").first().attr("datetime");
     if (!date || !Number.isFinite(Date.parse(date))) return;
+    oldestPublishedAt = Math.min(oldestPublishedAt, Date.parse(date));
     const messageId = identity[2];
     if (nextBefore === null || BigInt(messageId) < BigInt(nextBefore)) nextBefore = messageId;
     if (latestMessageId === null || BigInt(messageId) > BigInt(latestMessageId)) latestMessageId = messageId;
@@ -88,12 +89,13 @@ export function parsePublicTelegram(html, requestedChannel = CHANNEL) {
   const items = [...found.values()].sort((a, b) => {
     const x = BigInt(a.message_id), y = BigInt(b.message_id);
     return x === y ? 0 : x > y ? -1 : 1;
-  }).slice(0, 50);
+  });
   return {
     status: "ok", mode: "public-preview", channel,
     channel_url: "https://t.me/" + channel,
     items, updated_at: items[0]?.published_at || null, paused: false,
     next_before: nextBefore,
+    oldest_published_at: Number.isFinite(oldestPublishedAt) ? oldestPublishedAt : null,
     latest_message_id: latestMessageId,
     note: items.length ? "" : matchedPosts ? "No text-only posts are available in this channel's public preview." : "No posts are available in this channel's public preview.",
   };
@@ -216,36 +218,64 @@ function moderationReasons(item, moderation, recentText) {
   return reasons;
 }
 
-// Scheduled Netlify sync keeps the admin website-copy list current even when
-// the separate bot service is unavailable. The public website remains text-only.
-export async function syncPublicTelegramImports() {
-  const initial = await adminTelegramState();
-  const channel = channelName(initial.source?.channel || initial.feed?.channel || CHANNEL);
-  if (initial.feed?.paused) {
-    return { channel, checked_at: new Date().toISOString(), imported: 0, blocked: 0, reviewed: 0, paused: true };
-  }
-  const parsed = await loadPublicTelegram(channel);
-  const cursorKey = `telegram:public-import-cursor:${channel}`;
-  const savedCursor = await readJSON(cursorKey, null);
-  const incomingCursor = parsed.latest_message_id;
-  const now = Date.now();
-  const configuredMinutes = Number(initial.moderation?.default_expiry_minutes);
-  const expiryMinutes = Number.isInteger(configuredMinutes) ? Math.min(10_080, Math.max(1, configuredMinutes)) : 30;
+// The committed message ID covers a contiguous range. An unfinished scan
+// keeps its original high-water mark while continuing from the oldest page.
+async function importCheckpoint(state, channel) {
+  if (Object.hasOwn(state.public_imports || {}, channel)) return state.public_imports[channel];
+  const legacy = await versionedJSON(`telegram:public-import-cursor:${channel}`);
+  return { message_id: messageId(legacy?.data) };
+}
 
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const state = attempt === 0 ? initial : await adminTelegramState();
-    if (channelName(state.source?.channel || state.feed?.channel || CHANNEL) !== channel) {
-      throw new Error("Telegram source changed during import; retry on the next schedule");
+async function loadImportBatch(channel, checkpoint, expiresBefore) {
+  const items = new Map();
+  let before = checkpoint.before || null;
+  let newest = checkpoint.newest || null;
+  for (let page = 0; page < MAX_TELEGRAM_PREVIEW_PAGES; page++) {
+    let result;
+    try {
+      result = await fetchPublicPreview(channel, before);
+    } catch (error) {
+      if (!page) throw error;
+      break; // Retry this same page on the next scheduled pass.
     }
+    if (!newest) {
+      const latest = result.latest_message_id;
+      newest = latest && BigInt(latest) > BigInt(checkpoint.message_id || 0) ? latest : checkpoint.message_id;
+    }
+    for (const item of result.items) {
+      if (!checkpoint.message_id || BigInt(item.message_id) > BigInt(checkpoint.message_id)) {
+        items.set(item.id, item);
+      }
+    }
+    const oldest = result.next_before;
+    if (!oldest || BigInt(oldest) <= BigInt(checkpoint.message_id || 1) ||
+        result.oldest_published_at <= expiresBefore) {
+      return { items: [...items.values()], checkpoint: { message_id: newest || checkpoint.message_id } };
+    }
+    if (before && BigInt(oldest) >= BigInt(before)) {
+      throw new Error("Telegram pagination did not advance; retrying the same page next time");
+    }
+    before = oldest;
+  }
+  return { items: [...items.values()], checkpoint: { message_id: checkpoint.message_id, before, newest } };
+}
+
+// Apply accepted posts, moderation decisions and import position in one
+// compare-and-swap, including on pages containing only blocked or media posts.
+export async function syncPublicTelegramImports() {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const state = await adminTelegramState();
+    const channel = channelName(state.source?.channel || state.feed?.channel || CHANNEL);
     const feed = state.feed || {};
     const moderation = state.moderation || {};
-    let cursor = savedCursor && String(savedCursor.message_id || "");
-    if (!/^\d+$/.test(cursor || "")) {
-      const priorIds = (feed.items || []).filter((item) => String(item.channel || channel).toLowerCase() === channel)
-        .map(messageId).filter(Boolean);
-      cursor = priorIds.reduce((latest, id) => !latest || BigInt(id) > BigInt(latest) ? id : latest, null);
+    const now = Date.now();
+    if (feed.paused) {
+      return { channel, checked_at: new Date(now).toISOString(), imported: 0, blocked: 0, reviewed: 0, paused: true };
     }
-
+    const configuredMinutes = Number(moderation.default_expiry_minutes);
+    const expiryMinutes = Number.isInteger(configuredMinutes) ? Math.min(10_080, Math.max(1, configuredMinutes)) : 30;
+    const checkpoint = await importCheckpoint(state, channel);
+    const parsed = await loadImportBatch(channel, checkpoint, now - expiryMinutes * 60_000);
     const hidden = new Set(feed.hidden_ids || []);
     const activeItems = (feed.items || []).filter((item) => !item.hidden && !hidden.has(item.id) && (!item.expires_at || Date.parse(item.expires_at) > now));
     const pending = (moderation.pending || []).filter((item) => !item.expires_at || Date.parse(item.expires_at) > now);
@@ -260,32 +290,28 @@ export async function syncPublicTelegramImports() {
     let blocked = 0;
     let reviewed = 0;
 
-    if (!feed.paused) {
-      const newPosts = parsed.items.filter((item) => {
-        const id = messageId(item);
-        return id && (!cursor || BigInt(id) > BigInt(cursor)) && !known.has(item.id) && !hidden.has(item.id);
-      }).sort((a, b) => Date.parse(a.published_at) - Date.parse(b.published_at));
+    const newPosts = parsed.items.filter(item => !known.has(item.id) && !hidden.has(item.id))
+      .sort((a, b) => Date.parse(a.published_at) - Date.parse(b.published_at));
 
-      for (const item of newPosts) {
-        const expiresAt = expiryFor(item, expiryMinutes, now);
-        if (!expiresAt) continue;
-        const post = { ...item, expires_at: expiresAt, has_media: false };
-        const reasons = moderationReasons(post, moderation, recentText);
-        if (reasons.length) {
-          log.unshift({ id: post.id, at: new Date(now).toISOString(), outcome: "blocked", reasons });
-          blocked++;
-          continue;
-        }
-        recentText.add(normalizedText(post.text));
-        if (moderation.rules?.review) {
-          nextPending.push(post);
-          log.unshift({ id: post.id, at: new Date(now).toISOString(), outcome: "review", reasons: [] });
-          reviewed++;
-        } else {
-          nextItems.unshift(post);
-          log.unshift({ id: post.id, at: new Date(now).toISOString(), outcome: "allowed", reasons: [] });
-          imported++;
-        }
+    for (const item of newPosts) {
+      const expiresAt = expiryFor(item, expiryMinutes, now);
+      if (!expiresAt) continue;
+      const post = { ...item, expires_at: expiresAt, has_media: false };
+      const reasons = moderationReasons(post, moderation, recentText);
+      if (reasons.length) {
+        log.unshift({ id: post.id, at: new Date(now).toISOString(), outcome: "blocked", reasons });
+        blocked++;
+        continue;
+      }
+      recentText.add(normalizedText(post.text));
+      if (moderation.rules?.review) {
+        nextPending.push(post);
+        log.unshift({ id: post.id, at: new Date(now).toISOString(), outcome: "review", reasons: [] });
+        reviewed++;
+      } else {
+        nextItems.unshift(post);
+        log.unshift({ id: post.id, at: new Date(now).toISOString(), outcome: "allowed", reasons: [] });
+        imported++;
       }
     }
 
@@ -297,6 +323,9 @@ export async function syncPublicTelegramImports() {
         updated_at: new Date(now).toISOString(),
       };
       state.moderation = { ...moderation, pending: nextPending.slice(-100), log: log.slice(0, 100) };
+    }
+    if (changed || !Object.hasOwn(state.public_imports || {}, channel) || JSON.stringify(checkpoint) !== JSON.stringify(parsed.checkpoint)) {
+      state.public_imports = { ...state.public_imports, [channel]: parsed.checkpoint };
       try {
         await saveTelegramState(state);
       } catch (error) {
@@ -305,12 +334,7 @@ export async function syncPublicTelegramImports() {
       }
     }
 
-    if (!feed.paused && incomingCursor && (!cursor || BigInt(incomingCursor) > BigInt(cursor))) {
-      await writeJSON(cursorKey, { channel, message_id: incomingCursor, checked_at: new Date(now).toISOString() });
-    } else if (!savedCursor && cursor) {
-      await writeJSON(cursorKey, { channel, message_id: cursor, checked_at: new Date(now).toISOString() });
-    }
-    return { channel, checked_at: new Date(now).toISOString(), imported, blocked, reviewed, paused: Boolean(feed.paused) };
+    return { channel, checked_at: new Date(now).toISOString(), imported, blocked, reviewed, paused: false, catching_up: Boolean(parsed.checkpoint.before) };
   }
   throw new Error("Telegram imports changed concurrently; retry on the next schedule");
 }
@@ -363,7 +387,6 @@ export async function publicTelegram() {
 }
 
 export async function saveTelegramState(value) {
-  const { conditionalJSON } = await import("./store.mjs");
   await conditionalJSON("telegram:state", value, value.__etag);
 }
 
