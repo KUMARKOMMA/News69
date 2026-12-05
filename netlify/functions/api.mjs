@@ -1,5 +1,6 @@
 import { queueMigration } from "./lib/migration.mjs";
 import { createHash } from "node:crypto";
+import { weeklySnapshotKey } from "./lib/weekly-key.mjs";
 import { SECTOR_RULES } from "./lib/sectors.mjs";
 import { readJSON, writeJSON, jsonResponse } from "./lib/store.mjs";
 import { DEFAULT_SETTINGS } from "./lib/feeds.mjs";
@@ -27,7 +28,8 @@ async function publicTabAccess(context){
  return {global:access.global===true,tabs:Object.fromEntries(TAB_KEYS.map(key=>[key,access.tabs?.[key]!==false]))};
 }
 function accessForPath(path,url){
- if(path==="news"||path==="news/snapshot"||path==="news/version"||path==="news/history"||path==="summary"||/^news\/[^/]+\/summary$/.test(path))return ["news"];
+ if(/^news\/[^/]+\/summary$/.test(path))return [url.searchParams.get("section")==="weekly"?"weekly":"news"];
+ if(path==="news"||path==="news/snapshot"||path==="news/version"||path==="news/history"||path==="summary")return ["news"];
  if(path==="quotes") {
   const tab=url.searchParams.get("tab");
   return tab==="markets"?["markets"]:tab==="assets"?["assets"]:["markets","assets"];
@@ -87,10 +89,12 @@ export default async (request, context) => {
       if (!regions.has(region)) return responseError("region must be All, US, Europe, Asia, India, or Macro");
       if (query.length > 120) return responseError("q must be at most 120 characters");
       if (!Number.isInteger(limit) || limit < 1 || limit > 10000) return responseError("limit must be an integer from 1 to 10000");
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      if (!Number.isSafeInteger(offset) || offset < 0) return responseError("offset must be a non-negative integer");
       const current = await readJSON("news:current", null);
       const needsRefresh = url.searchParams.get("refresh") === "1" || !current || Date.now() - Date.parse(current.updated_at || 0) > 300_000;
       const queued = needsRefresh && !context?.scheduledSnapshotsOnly ? await triggerBackground(request, ["news"]) : false;
-      const data = await getNews({ region, sector, query, source, limit, noRefresh: true });
+      const data = await getNews({ region, sector, query, source, limit, offset, noRefresh: true });
       if (!current && queued) { data.status = "pending"; data.note = "Loading headlines from the configured RSS sources…"; }
       data.refreshing = needsRefresh && queued;
       const job = await readJSON("jobs:news-refresh", null);
@@ -145,11 +149,9 @@ export default async (request, context) => {
       return snapshot(request,cached(saved ? { ...saved, refreshing: queued } : { status: queued ? "pending" : "unavailable", refreshing: queued, events: [], sources: [], updated_at: null }));
     }
     if (method === "GET" && path === "weekly") {
-      const todayText = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-      const today = new Date(`${todayText}T00:00:00Z`);
-      const monday = new Date(today.getTime() - ((today.getUTCDay() + 6) % 7) * 86_400_000);
-      const start = new Date(monday.getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
-      const saved = await readJSON(`weekly:${start}`, null);
+      const key = weeklySnapshotKey();
+      const start = key.slice("weekly:".length);
+      const saved = await readJSON(key, null);
       const forceRefresh = url.searchParams.get("refresh") === "1";
       const fresh = saved && !forceRefresh && Date.now() - Date.parse(saved.updated_at || 0) < 3_600_000;
       if (fresh || context?.scheduledSnapshotsOnly && saved) return snapshot(request,cached(saved));
@@ -167,7 +169,9 @@ export default async (request, context) => {
     }
     const articleMatch = path.match(/^news\/([0-9a-f]{20})\/summary$/);
     if (method === "GET" && articleMatch) {
-      const data = await readJSON("news:current", null);
+      const weekly = url.searchParams.get("section") === "weekly";
+      const snapshotKey = weekly ? weeklySnapshotKey() : "news:current";
+      const data = await readJSON(snapshotKey, null);
       const item = data?.items?.find((entry) => entry.id === articleMatch[1]);
       if (!item) return responseError("Article not found; refresh the headlines", 404);
       const cached = await readJSON(`article-summary:${item.id}`, null);
@@ -175,6 +179,7 @@ export default async (request, context) => {
       if (context?.articleSummaryOrigin) {
         try {
           const upstream = new URL(`/api/news/${item.id}/summary`, context.articleSummaryOrigin);
+          if (weekly) upstream.searchParams.set("section", "weekly");
           const reply = await fetch(upstream, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
           if ([200, 202, 429].includes(reply.status) && reply.headers.get('Content-Type')?.startsWith('application/json')) {
             return jsonResponse(await reply.json(), reply.status, { 'Retry-After': reply.headers.get('Retry-After') || '2' });
@@ -182,7 +187,7 @@ export default async (request, context) => {
         } catch { /* Keep the public fallback available during a Render cold start. */ }
         return jsonResponse({ status: 'unavailable', note: 'Summary unavailable. Read the original article for details.' });
       }
-      const queued = context?.scheduledSnapshotsOnly ? false : await triggerBackground(request, [{ type: "article", id: item.id }]);
+      const queued = context?.scheduledSnapshotsOnly ? false : await triggerBackground(request, [{ type: "article", id: item.id, ...(weekly && {snapshotKey}) }]);
       return jsonResponse(queued ? { status: "pending" } : { status: "unavailable", note: "Summary unavailable. Read the original article for details." }, queued ? 202 : 200, { "Retry-After": "2" });
     }
     if (method === "GET" && path === "telegram/version") {const data=await (context?.scheduledSnapshotsOnly ? managedTelegramSnapshot() : publicTelegram());return jsonResponse({version:createHash("sha256").update(JSON.stringify(data)).digest("hex"),updated_at:data.updated_at,status:data.status,note:data.note},data.status==="unavailable"?503:200);}

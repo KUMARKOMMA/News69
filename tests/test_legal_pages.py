@@ -24,5 +24,13 @@ class LegalPageTests(unittest.TestCase):
         self.assertIn('Not investment advice',home)
     def test_privacy_discloses_current_processing(self):
         html=create_app({'TESTING':True}).test_client().get('/privacy').get_data(as_text=True)
-        for label in ['localStorage','24 hours','Gemini','Render','Telegram','30 minutes']:
+        for label in ['localStorage','24 hours','Gemini','Render','Cloudflare D1','Telegram','30 minutes']:
             self.assertIn(label,html)
+        self.assertNotIn('Netlify', html)
+
+    def test_custom_privacy_text_is_preserved(self):
+        app = create_app({'TESTING': True})
+        app.extensions['site_settings'].value['policies'] = {'privacy': 'My custom policy'}
+        html = app.test_client().get('/privacy').get_data(as_text=True)
+        self.assertIn('My custom policy', html)
+        self.assertNotIn('Render hosts the public website', html)

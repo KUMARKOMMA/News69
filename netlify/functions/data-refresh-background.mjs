@@ -64,8 +64,9 @@ export async function runBackground(job) {
         await importMigration(packageData);
       }
       else if (task?.type === "article" && typeof task.id === "string") {
-        const latest = await readJSON("news:current", null);
-        const item = latest?.items?.find((entry) => entry.id === task.id);
+        const key = /^weekly:\d{4}-\d{2}-\d{2}$/.test(task.snapshotKey) ? task.snapshotKey : "news:current";
+        const snapshot = await readJSON(key, null);
+        const item = snapshot?.items?.find((entry) => entry.id === task.id);
         if (item) {
           const admin = await readJSON("admin:state", null);
           await getArticleSummary(item, admin?.settings || {});

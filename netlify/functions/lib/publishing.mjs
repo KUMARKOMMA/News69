@@ -107,8 +107,13 @@ export async function enqueuePublishing(items) {
       v.baseline=false;
       const groups=[];
       for(const item of fresh){const group=groups.at(-1);const test=group&&payload([...group,item],c);if(c.format==='digest'&&group&&group.length<10&&test.text.length<(test.image_url?1000:3500))group.push(item);else groups.push([item]);}
-      for(const group of groups.slice(0,60))v.jobs.push({id:randomUUID(),revision:c.revision,channel:c.channel,chat_id:c.chat_id,can_send_photos:c.can_send_photos,...payload(group,c),status:'pending',created_at:now,due_at:now,attempts:0});
-      v.jobs=v.jobs.filter(j=>j.status==='pending'||j.created_at>now-8*86400000).slice(-300);
+      for(const group of groups)v.jobs.push({id:randomUUID(),revision:c.revision,channel:c.channel,chat_id:c.chat_id,can_send_photos:c.can_send_photos,...payload(group,c),status:'pending',created_at:now,due_at:now,attempts:0});
+      // Apply the history limit only to finished jobs. In-flight jobs must still
+      // exist when the provider replies, even if more news has arrived meanwhile.
+      const active = job => job.status === 'pending' || job.status === 'sending';
+      const recent = v.jobs.filter(job => !active(job) && job.created_at > now - 8 * 86400000).slice(-300);
+      const keep = new Set(recent);
+      v.jobs = v.jobs.filter(job => active(job) || keep.has(job));
     }
   });
 }

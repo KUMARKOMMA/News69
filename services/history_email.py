@@ -124,40 +124,77 @@ class HistoryEmail:
         browser = intent['browser']
         key = intent['id']
         address_key = fingerprint(address)
-        code = f'{secrets.randbelow(1_000_000):06d}'
+        # A retry of the same signed intent must generate the same code, even
+        # if the process restarted after the provider accepted the first send.
+        seed = self.code_digest(key, 'recipient:' + address_key)
+        code = f'{int.from_bytes(seed[:8], "big") % 1_000_000:06d}'
+        expires = now + CONFIRMATION_SECONDS
 
         with self.lock:
             self.challenges = {k: v for k, v in self.challenges.items() if v['expires'] > now}
             self.addresses = {k: v for k, v in self.addresses.items() if v > now}
             if self.code_day != day:
                 self.code_day, self.codes_requested = day, 0
+            previous = self.challenges.get(browser)
+            if previous and previous['id'] == key and previous['recipient'] == address:
+                if previous['state'] == 'sending':
+                    raise ServiceUnavailable('The verification request is in progress. Try again shortly.')
+                return previous['state']
             if self.codes_requested >= PUBLIC_CODES_PER_DAY:
                 raise TooManyRequests('The public verification allowance is used up for today.')
             if browser in self.challenges or address_key in self.addresses:
                 raise TooManyRequests('A verification code was requested recently. Check the inbox or try again in 10 minutes.')
             self.codes_requested += 1
-            self.addresses[address_key] = now + CONFIRMATION_SECONDS
-            self.challenges[browser] = {
-                'id': key, 'recipient': address, 'expires': now + CONFIRMATION_SECONDS,
-                'code': self.code_digest(key, code), 'attempts': 0,
+            self.addresses[address_key] = expires
+            challenge = {
+                'id': key, 'recipient': address, 'expires': expires,
+                'code': self.code_digest(key, code), 'attempts': 0, 'state': 'sending',
             }
+            self.challenges[browser] = challenge
 
+        state = None
         try:
             svc = email_service()
             verify_allowance(svc, public=True, credits=2)
-            response = svc.provider.send({
+            payload = {
                 'sender': sender(),
                 'to': [{'email': address}],
                 'subject': 'News69 · Your email verification code',
                 'htmlContent': f'<p>Your News69 verification code is <strong>{code}</strong>.</p>'
                                '<p>Enter it in News History to send the archive to this address. The code expires in 10 minutes.</p>'
                                '<p>If you did not request it, you can ignore this email.</p>',
-                'headers': {'idempotencyKey': key},
-            })
+                'headers': {'idempotencyKey': str(uuid5(NAMESPACE_URL, f'news69-code:{key}:{address_key}'))},
+            }
+            try:
+                response = svc.provider.send(payload)
+            except EmailConfigurationError:
+                raise
+            except Exception:
+                # The request may have reached the provider before the connection failed.
+                log.warning('Verification email acceptance could not be confirmed')
+                response = {}
+            if not isinstance(response, dict):
+                response = {}
+            if response.get('error') == 'provider_429':
+                delay = response.get('retry_after_seconds') or 60
+                raise ServiceUnavailable(f'The email service is busy. Try again in {delay} seconds.', retry_after=delay)
             if response.get('outcome') == 'failed':
-                raise ServiceUnavailable('Could not send the verification code. Please try again later.')
+                raise ServiceUnavailable('The email service rejected the request. Check the address and try again.')
+            state = 'accepted' if response.get('outcome') in ('accepted', 'duplicate') else 'uncertain'
+            return state
         except EmailConfigurationError as error:
             raise ServiceUnavailable(str(error)) from None
+        finally:
+            with self.lock:
+                if state:
+                    challenge['state'] = state
+                else:
+                    if self.challenges.get(browser) is challenge:
+                        self.challenges.pop(browser)
+                    if self.addresses.get(address_key) == expires:
+                        self.addresses.pop(address_key)
+                    if self.code_day == day:
+                        self.codes_requested -= 1
 
     def queue(self, intent, code):
         browser = intent['browser']
@@ -319,8 +356,11 @@ def public_code():
         address = email_address(data.get('email', '').strip() if isinstance(data.get('email'), str) else '')
     except ValueError as error:
         raise BadRequest(str(error)) from None
-    service().request_code(intent, address)
-    return jsonify(message='Check your email for a six-digit verification code.'), 202
+    state = service().request_code(intent, address)
+    message = ('Check your email for a six-digit verification code.' if state == 'accepted' else
+               'The email service could not confirm acceptance. If a code arrives, enter it here. '
+               'Otherwise, open a new preview in 10 minutes.')
+    return jsonify(state=state, message=message), 202
 
 
 @history_email.post('/send')

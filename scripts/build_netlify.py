@@ -66,7 +66,7 @@ def main() -> None:
         for slug, document in PAGES.items():
             page_dir = PUBLIC / slug
             page_dir.mkdir(parents=True, exist_ok=True)
-            updated = UPDATED
+            updated = document.get("updated", UPDATED)
             (page_dir / "index.html").write_text(
                 render_template("legal.html", page=slug, document=document, pages=PAGES,
                                 updated=updated, contact=defaults["email"], custom_text=None,

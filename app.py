@@ -97,7 +97,7 @@ def google_site_verification():
 def legal_page(page):
     saved = current_app.extensions['site_settings'].value
     custom = saved.get('policies', {}).get(page)
-    updated = datetime.fromisoformat(saved['audit'][0]['at']).astimezone(ZoneInfo('Asia/Kolkata')).strftime('%d %B %Y') if custom and saved.get('audit') else UPDATED
+    updated = datetime.fromisoformat(saved['audit'][0]['at']).astimezone(ZoneInfo('Asia/Kolkata')).strftime('%d %B %Y') if custom and saved.get('audit') else PAGES[page].get('updated', UPDATED)
     return render_template('legal.html', page=page, document=PAGES[page], pages=PAGES,
                            updated=updated, contact=site_values()['email'], custom_text=custom)
 
@@ -207,6 +207,12 @@ def news():
         raise BadRequest('limit must be an integer from 1 to 200') from None
     if not 1 <= limit <= 200:
         raise BadRequest('limit must be an integer from 1 to 200')
+    try:
+        offset = int(request.args.get('offset', '0'))
+    except ValueError:
+        raise BadRequest('offset must be a non-negative integer') from None
+    if offset < 0:
+        raise BadRequest('offset must be a non-negative integer')
     source = request.args.get('source', 'all').strip().lower() or 'all'
     if source != 'all' and source not in {feed.id for feed in service('news').feeds}:
         raise BadRequest('Unknown news source')
@@ -226,7 +232,7 @@ def news():
                 raise
         return jsonify(status='pending', refreshing=True, retry_after_seconds=2,
                        note='Loading saved headlines…')
-    result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True, sector=sector)
+    result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True, sector=sector, offset=offset)
     result['news_alerts_enabled'] = site_values().get('news_alerts_enabled', False)
     result['photos_enabled'] = site_values().get('rss_images_enabled', True)
     if not result['photos_enabled']:
@@ -247,8 +253,29 @@ def article_summary(article_id):
     if not re.fullmatch(r'[0-9a-f]{20}', article_id):
         return jsonify(error={'message': 'Article not found'}), 404
     cache = current_app.extensions['market_cache']
+    weekly_only = request.args.get('section') == 'weekly'
+    if weekly_only and tab_locked('weekly'):
+        return locked_tab_response()
+    if weekly_only and cache.get('weekly', allow_stale=True) is None:
+        # A weekly card may come from browser storage or a different Render process.
+        # Coalesce cold lookups. A missing ID must never trigger a publisher crawl.
+        lock = current_app.extensions['weekly_lookup_lock']
+        if not lock.acquire(blocking=False):
+            return jsonify(status='pending'), 202
+        try:
+            if cache.get('weekly', allow_stale=True) is None and not cache.get('weekly-lookup-attempted'):
+                cache.set('weekly-lookup-attempted', True, 30)
+                shared = shared_public_feed('weekly')
+                if shared.status_code == 423:
+                    return shared
+                payload = shared.get_json() if shared.status_code == 200 else None
+                if isinstance(payload, dict) and payload.get('status') in ('ok', 'degraded') and isinstance(payload.get('items'), list):
+                    weekly_service = service('weekly')
+                    cache.set(weekly_service.key, payload, weekly_service.ttl)
+        finally:
+            lock.release()
     item = None
-    for key in ('news', 'weekly'):
+    for key in (('weekly',) if weekly_only else ('news', 'weekly')):
         if tab_locked(key):
             continue
         payload = cache.get(key, allow_stale=True) or {}
@@ -284,12 +311,20 @@ def weekly():
 
 def shared_snapshot_or_local(name, item_key, params=None):
     response = shared_public_feed(name, params) if params else shared_public_feed(name)
-    if params and response.status_code == 423:
+    if response.status_code == 423:
         return response
     if response.status_code == 200:
         payload = response.get_json()
         if isinstance(payload, dict) and payload.get('status') in ('ok', 'degraded'):
-            if isinstance(payload.get(item_key), list) and payload[item_key]:
+            has_items = isinstance(payload.get(item_key), list) and bool(payload[item_key])
+            if name == 'weekly':
+                markets = payload.get('markets') or []
+                has_prices = any(isinstance(row, dict) and row.get('end_close') is not None for row in markets)
+                if has_items or has_prices:
+                    weekly_service = service('weekly')
+                    weekly_service.cache.set(weekly_service.key, payload, weekly_service.ttl)
+                    return response
+            elif has_items:
                 return response
     result = current_app.extensions['background_reads'].snapshot(name)
     response = jsonify(result)
@@ -406,6 +441,7 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     logging.getLogger('yfinance').setLevel(logging.CRITICAL)
     cache = MemoryTTLCache(app.config['CACHE_MAX_ENTRIES'])
     app.extensions['market_cache'] = cache
+    app.extensions['weekly_lookup_lock'] = Lock()
     app.extensions['news_restore'] = {'lock': Lock(), 'retry_after': 0}
     timeout = app.config['EXTERNAL_TIMEOUT_SECONDS']
     yahoo = YFinanceProvider(timeout)
@@ -534,7 +570,8 @@ def create_app(test_config: Mapping | None = None) -> Flask:
     @app.errorhandler(HTTPException)
     def http_error(error):
         response = error.get_response()
-        message = error.description if isinstance(error, BadRequest) or request.path.startswith('/admin') else error.name
+        show_detail = isinstance(error, BadRequest) or request.path.startswith('/admin') or request.endpoint == 'history_email.public_code'
+        message = error.description if show_detail else error.name
         response.data = app.json.dumps({'error': {'code': error.code, 'message': message}})
         response.content_type = 'application/json'
         return response

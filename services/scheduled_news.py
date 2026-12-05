@@ -193,7 +193,8 @@ class ScheduledMarketDataRefresh:
         return {'status': status, 'server_time': now.isoformat(),
                 'next_scheduled_at': self._next_scheduled_at(scope),
                 'timezone': 'Asia/Kolkata', 'interval_seconds': self.INTERVALS[scope],
-                'last_success_at': cached.get('cron_completed_at') or cached.get('updated_at')}
+                'last_success_at': (cached.get('cron_completed_at') or cached.get('updated_at'))
+                if cached.get('status') != 'unavailable' else None}
 
     def snapshot(self, scope):
         if scope not in self.INTERVALS:
@@ -241,12 +242,13 @@ class ScheduledMarketDataRefresh:
                 old = service.cache.get(service.key, allow_stale=True)
                 result = service.load(old)
                 result['last_attempt_at'] = now_iso()
-                result['cron_completed_at'] = now_iso()
-                if result.get('status') == 'unavailable' and old:
+                if result.get('status') == 'unavailable':
+                    if not old:
+                        service.cache.set(service.key, result, min(service.ttl, 30))
                     self._finish(scope, 'failed', error='provider_unavailable')
                     return
-                retry = min(service.ttl, 30) if result.get('status') == 'unavailable' else service.ttl
-                service.cache.set(service.key, result, retry)
+                result['cron_completed_at'] = now_iso()
+                service.cache.set(service.key, result, service.ttl)
             finally:
                 service.lock.release()
             self._finish(scope, 'completed', data_status=result.get('status', 'unknown'),

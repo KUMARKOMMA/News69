@@ -1,4 +1,4 @@
-import { readJSON } from './.generated/functions/lib/store.mjs';
+import { readJSON, versionedJSON } from './.generated/functions/lib/store.mjs';
 import { mutateJSON } from './.generated/functions/lib/atomic.mjs';
 import { hasBackgroundJob, triggerBackground } from './.generated/functions/lib/background.mjs';
 
@@ -19,21 +19,29 @@ export function validateIntervals(value) {
   }
   return result;
 }
-export async function intervals() {
-  const state = await readJSON('admin:state', {});
-  return { ...defaults, ...state.settings?.collection_intervals };
+export async function collectionSettings() {
+  // A storage failure must not turn a saved lock into an unlocked default.
+  return (await versionedJSON('admin:state'))?.data?.settings || {};
+}
+export function collectionAllowed(name, settings) {
+  const tabs = settings.tab_access;
+  const tab = { commodities: 'assets', events: 'horizon', 'telegram-import': 'telegram' }[name] || name;
+  return tabs?.global !== true && tabs?.tabs?.[tab] !== false;
+}
+export function intervals(settings) {
+  return { ...defaults, ...settings.collection_intervals };
 }
 export async function scheduleStatus(now = Date.now()) {
-  const values = await intervals();
+  const values = intervals(await collectionSettings());
   const entries = await Promise.all(Object.entries(values).map(async ([name, seconds]) => {
     const state = await readJSON('snapshot:schedule:' + name, {});
     return [name, { ...state, interval_seconds: seconds, next_at: new Date(boundary(now, seconds) + seconds * 1000).toISOString() }];
   }));
   return { timezone: 'Asia/Kolkata', server_time: new Date(now).toISOString(), datasets: Object.fromEntries(entries) };
 }
-export async function enqueueDue(request, time, skipTelegram = false) {
-  for (const [name, seconds] of Object.entries(await intervals())) {
-    if (skipTelegram && name === 'telegram') continue;
+export async function enqueueDue(request, time, skipTelegram, settings) {
+  for (const [name, seconds] of Object.entries(intervals(settings))) {
+    if (!Object.hasOwn(defaults, name) || !collectionAllowed(name, settings) || (skipTelegram && name === 'telegram')) continue;
     const due = boundary(time, seconds);
     const key = 'snapshot:schedule:' + name;
     const now = Date.now();

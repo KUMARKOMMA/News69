@@ -38,6 +38,10 @@ siteShare?.addEventListener('click', async () => {
   }
 });
 const NEWS_PAGE_SIZE = 7;
+// Keep batch boundaries on whole pages, below the API's 200-item limit.
+const NEWS_BATCH_SIZE = NEWS_PAGE_SIZE * 28;
+let extraNewsBatch = null;
+let newsNavigation = 0;
 const state = {
   region: "All", sector: "All", source: "all", query: "", news: null, quotes: null, events: null, weekly: null,
   earningsRegion: "All", kind: "all", newsPage: 1, weeklyPage: 1, eventLimit: 6, requests: {}, sequences: {},
@@ -370,6 +374,8 @@ function runArticleQueue() {
 async function readArticleSummary(id) {
   const fingerprint = articleFingerprint(articleItems.get(id));
   const deadline = Date.now() + 90000;
+  const weekly = !$('panel-weekly').hidden && state.weekly?.items?.some(item => item.id === id);
+  const endpoint = '/api/news/' + encodeURIComponent(id) + '/summary' + (weekly ? '?section=weekly' : '');
   let result = {status:'unavailable'};
   try {
     do {
@@ -378,7 +384,7 @@ async function readArticleSummary(id) {
       const timer = setTimeout(() => controller.abort(), 12000);
       let response;
       try {
-        response = await fetch('/api/news/' + encodeURIComponent(id) + '/summary', {signal:controller.signal, cache:'no-store'});
+        response = await fetch(endpoint, {signal:controller.signal, cache:'no-store'});
         result = await response.json();
       } finally { clearTimeout(timer); }
       if (response.status === 202 || response.status === 429) {
@@ -551,7 +557,12 @@ function renderNews(data) {
   showNewsSnapshot(data);
 }
 function showNewsSnapshot(data) {
-  displayedNewsScope = newsScope();
+  const scope = newsScope();
+  if (displayedNewsScope !== scope || !sameNewsSnapshot(state.news, data)) {
+    extraNewsBatch = null;
+    if ((state.newsPage - 1) * NEWS_PAGE_SIZE >= (data.items || []).length) state.newsPage = 1;
+  }
+  displayedNewsScope = scope;
   state.news = data;
   renderSourceTabs(data);
   drawNews();
@@ -658,7 +669,51 @@ function sharedStoryFromLocation() {
   catch { return ''; }
 }
 
-function goToNewsPage(page) {
+function sameNewsSnapshot(left, right) {
+  const version = data => data?.updated_at || data?.cache?.updated_at;
+  return Boolean(version(left)) && version(left) === version(right) && left.total === right.total;
+}
+
+function batchForPage(data, page) {
+  const start = (page - 1) * NEWS_PAGE_SIZE;
+  const end = Math.min(start + NEWS_PAGE_SIZE, data.total ?? data.items?.length ?? 0);
+  return [data, extraNewsBatch].find(batch => batch && start >= (batch.offset || 0) &&
+    end <= (batch.offset || 0) + (batch.items || []).length);
+}
+
+async function goToNewsPage(page) {
+  const navigation = ++newsNavigation;
+  const current = state.news;
+  if (!current || displayedNewsScope !== newsScope()) return;
+  const scope = newsScope();
+  if (!batchForPage(current, page)) {
+    const query = newsQuery();
+    const start = (page - 1) * NEWS_PAGE_SIZE;
+    const offset = Math.floor(start / NEWS_BATCH_SIZE) * NEWS_BATCH_SIZE;
+    query.set('offset', String(offset));
+    const notice = $('news-notice');
+    notice.textContent = 'Loading page ' + page + '…';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const {response, data, unchanged} = await conditionalFeed('/api/news?' + query, controller.signal);
+      if (navigation !== newsNavigation || scope !== newsScope() || historyView) return;
+      if (!(response.ok || unchanged) || !Array.isArray(data.items) || data.offset !== offset) throw Error('Page unavailable');
+      if (!sameNewsSnapshot(state.news, data)) {
+        state.newsPage = 1;
+        await refreshNews(true);
+        if (navigation === newsNavigation && scope === newsScope()) notice.textContent = 'The headlines changed. Choose a page from the updated list.';
+        return;
+      }
+      extraNewsBatch = data;
+      notice.textContent = '';
+    } catch {
+      if (navigation === newsNavigation && scope === newsScope()) notice.textContent = 'Could not load this page. Please try again.';
+      return;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   if (location.hash.startsWith('#story=')) {
     history.replaceState(history.state, '', location.pathname + location.search);
   }
@@ -696,9 +751,12 @@ function drawNews() {
       data.status === "unavailable" ? "The dashboard will retry automatically." : "Try another sector, region or a broader search.");
   }
   const items = data.items || [];
-  const pages = Math.max(1, Math.ceil(items.length / NEWS_PAGE_SIZE));
+  const total = data.total ?? items.length;
+  const pages = Math.max(1, Math.ceil(total / NEWS_PAGE_SIZE));
   state.newsPage = Math.min(state.newsPage, pages);
-  for (const item of items.slice((state.newsPage - 1) * NEWS_PAGE_SIZE, state.newsPage * NEWS_PAGE_SIZE)) {
+  const batch = batchForPage(data, state.newsPage) || data;
+  const start = (state.newsPage - 1) * NEWS_PAGE_SIZE - (batch.offset || 0);
+  for (const item of (batch.items || []).slice(start, start + NEWS_PAGE_SIZE)) {
     $("news-list").append(storyCard(item));
   }
   $('news-pagination').hidden = !items.length;
@@ -708,7 +766,7 @@ function drawNews() {
   globalThis.News69Pagination?.render('news-page-numbers', state.newsPage, pages, page => {
     goToNewsPage(page);
   });
-  $('news-count').textContent = items.length ? 'Showing ' + ((state.newsPage - 1) * NEWS_PAGE_SIZE + 1) + '–' + Math.min(state.newsPage * NEWS_PAGE_SIZE, items.length) + ' of ' + items.length + ' stories' : '0 stories';
+  $('news-count').textContent = items.length ? 'Showing ' + ((state.newsPage - 1) * NEWS_PAGE_SIZE + 1) + '–' + Math.min(state.newsPage * NEWS_PAGE_SIZE, total) + ' of ' + total + ' stories' : '0 stories';
   $("announcement").textContent = (data.total || 0) + " matching headlines.";
   if (!data.browser_cached) watchArticleSummaries();
   if (sharedStoryId) {
@@ -788,10 +846,13 @@ function updateConnection() {
   $("offline").hidden = navigator.onLine;
 }
 function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuotes); }
+function newsQuery() {
+  return new URLSearchParams({region: state.region, sector: state.sector, source: state.source, q: state.query, limit: String(NEWS_BATCH_SIZE)});
+}
 function refreshNews(replace = false, waitForSnapshot = false) {
   if (window.news69TabLocked?.('news')) return;
   const scope = newsScope();
-  const query = new URLSearchParams({ region: state.region, sector: state.sector, source: state.source, q: state.query, limit: "200" });
+  const query = newsQuery();
   if (waitForSnapshot || !state.news || state.news.browser_cached || state.news.archive_fallback) query.set("initial", "1");
   return requestData("news", "/api/news?" + query.toString(), data => {
     if (scope === newsScope()) renderNews(data);
@@ -809,6 +870,8 @@ async function refreshAll(forceNews = false) {
   if (!$("panel-news").hidden && $("summary-panel")) requestData("summary", "/api/summary", renderSummary);
 }
 function applyFilters() {
+  ++newsNavigation;
+  extraNewsBatch = null;
   receivedNewsVersion = null;
   document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   if (historyView) leaveNewsHistory();
@@ -860,7 +923,7 @@ $("search").addEventListener("input", (event) => {
 });
 for (const [id, step] of [['news-previous', -1], ['news-next', 1]]) $(id).addEventListener('click', () => {
   if (!state.news) return;
-  const pages = Math.max(1, Math.ceil((state.news.items || []).length / NEWS_PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil((state.news.total ?? state.news.items?.length ?? 0) / NEWS_PAGE_SIZE));
   goToNewsPage(Math.max(1, Math.min(pages, state.newsPage + step)));
 });
 document.querySelectorAll(".calendar-filter").forEach(button => button.addEventListener("click", () => {
@@ -1499,7 +1562,7 @@ async function loadHistory(targetPage=1, keepSnapshot=false) {
     for(const item of data.items){
       const card=element('article','news-card');const meta=element('div','news-meta');meta.append(element('span','tag',item.region),element('span','',item.source),publicationTimestamp(item.published_at));
       const heading=element('h3');heading.append(link(item.url,item.headline));card.append(meta,heading,element('p','story-summary',item.summary||'No brief was supplied when this headline was collected. Read the original article for details.'));
-      const details=element('details','history-record');details.append(element('summary','','Record details'),element('p','','Published: '+(item.published_at?formatTime(item.published_at,'Asia/Kolkata',true):'Not supplied by publisher')),element('p','','First collected: '+formatTime(item.collected_at,'Asia/Kolkata',true)));card.append(details);if(globalThis.News69Saved)card.append(globalThis.News69Saved.actions(item));$('history-list').append(card);
+      const details=element('details','history-record');details.append(element('summary','','Record details'),element('p','','Published: '+(item.published_at?formatTime(item.published_at,'Asia/Kolkata',true):'Not supplied by publisher')),element('p','','First collected: '+formatTime(item.collected_at,'Asia/Kolkata',true)));card.append(details);if(globalThis.News69Saved)card.append(globalThis.News69Saved.actions(item, {shareOriginal: true}));$('history-list').append(card);
     }
     if(!data.items.length)empty($('history-list'),'No matching archived headlines','Try another date, publisher or keyword. The archive fills as feeds are checked.');
     $('history-count').textContent=(data.items.length?'Showing '+((page-1)*NEWS_PAGE_SIZE+1)+'–'+((page-1)*NEWS_PAGE_SIZE+data.items.length)+' of '+data.total:'0')+' archived headlines · newest first · IST';

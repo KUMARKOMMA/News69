@@ -415,7 +415,7 @@ class NewsService(CachedService):
                     publish(combine(results, partial=True))
         return combine(results)
 
-    def filtered(self, region="", query="", limit=60, *, progressive=False, source="all", force=False, stored_only=False, sector="All"):
+    def filtered(self, region="", query="", limit=60, *, progressive=False, source="all", force=False, stored_only=False, sector="All", offset=0):
         result = self.cached_snapshot() if stored_only else self.fast_snapshot(force=True) if force else self.fast_snapshot() if progressive else self.snapshot()
         items = result["items"]
         # Compute before region/source/search/limit so tabs never lose publisher recency.
@@ -438,7 +438,7 @@ class NewsService(CachedService):
         combined = prepared_unique(items)
         counts['all'] = len(combined)
         items = [x for x in items if x['source_id'] == source] if source != 'all' else combined
-        return {**result, "items": [{k: v for k, v in item.items() if not k.startswith("_")} for item in items[:limit]], "total": len(items), "limit": limit,
+        return {**result, "items": [{k: v for k, v in item.items() if not k.startswith("_")} for item in items[offset:offset + limit]], "total": len(items), "limit": limit, "offset": offset,
                 "source": source, "sector": sector, "source_counts": counts, "source_latest": source_latest}
 
 
