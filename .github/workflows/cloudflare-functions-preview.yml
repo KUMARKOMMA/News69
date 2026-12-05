@@ -1,0 +1,58 @@
+name: News69 function migration preview
+on:
+  push:
+    branches: [preview/cloudflare-function-migration]
+permissions:
+  contents: read
+concurrency:
+  group: news69-functions-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python -m pip install Flask && NEWS69_PREVIEW_MODE=true NEWS69_FUNCTIONS_PREVIEW=true GOOGLE_ANALYTICS_ID="" python scripts/build_netlify.py
+      - name: Provision D1 database and schema
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          : "${CLOUDFLARE_API_TOKEN:?Add the Cloudflare API token to Actions secrets}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Add the Cloudflare account ID to Actions secrets}"
+          headers=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json")
+          database_id="$(curl -fsS "${headers[@]}" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database" | jq -r '.result[] | select(.name == "news69-functions-preview") | .uuid' | head -n 1)"
+          if [ -z "$database_id" ]; then
+            database_id="$(curl -fsS -X POST "${headers[@]}" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database" --data '{"name":"news69-functions-preview"}' | jq -r '.result.uuid // empty')"
+          fi
+          test -n "$database_id"
+          sed -i "s/replace-with-preview-d1-database-id/$database_id/" wrangler.functions-preview.toml
+          npx --yes wrangler@4.92.0 d1 execute news69-functions-preview --config wrangler.functions-preview.toml --remote --file=schema.sql
+      - name: Bundle preview
+        working-directory: cloudflare
+        run: npx --yes wrangler@4.92.0 deploy --config wrangler.functions-preview.toml --assets ../public --dry-run
+      - name: Deploy preview
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.92.0 deploy --config wrangler.functions-preview.toml --assets ../public
+
+
+      - name: Verify preview routes
+        run: |
+          set -eu
+          url="https://news69-functions-preview.kommasvjc.workers.dev"
+          curl --fail --silent --show-error --retry 5 "$url/" | grep 'News69 Cloudflare function preview' >/dev/null
+          curl --fail --silent --show-error "$url/api/health" | jq -e '.cache.backend == "Cloudflare D1" and .background.platform == "Cloudflare Cron Triggers"'
+          curl --fail --silent --show-error "$url/.netlify/functions/api/site" | jq -e '.settings != null'
+          test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '[]' "$url/api/email/webhook")" = 401
