@@ -43,5 +43,5 @@ namespace_id = "6903"
 simple = { limit = 30, period = 60 }
 
 [triggers]
-crons = ["*/1 * * * *"]
+crons = ["*/5 * * * *"]
 
