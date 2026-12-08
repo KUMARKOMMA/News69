@@ -287,7 +287,7 @@ def sender():
 
 
 def verify_allowance(svc, *, public, credits=1):
-    report = svc.provider.verify(owner_test=not public)
+    report = svc.provider.verify(owner_test=not public, retry_transport=True)
     remaining = min(svc.storage('status')['allowance']['remaining_local'], report['remaining'])
     if remaining < credits + (MINIMUM_DIGEST_RESERVE if public else 0):
         raise EmailConfigurationError('News History email is temporarily out of sending allowance.')
@@ -360,7 +360,7 @@ def public_code():
     message = ('Check your email for a six-digit verification code.' if state == 'accepted' else
                'The email service could not confirm acceptance. If a code arrives, enter it here. '
                'Otherwise, open a new preview in 10 minutes.')
-    return jsonify(state=state, message=message), 202
+    return jsonify(state=state, message=message, retry_after=CONFIRMATION_SECONDS), 202
 
 
 @history_email.post('/send')

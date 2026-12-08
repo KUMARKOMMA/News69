@@ -1605,6 +1605,8 @@ if (historyEmailButton) {
   const requestCode = $('history-email-code-request');
   let preview = null;
   let awaitingCode = false;
+  let codeRetryAt = 0;
+  let recoveryTimer;
 
   async function emailRequest(path, body) {
     const options = body ? {
@@ -1622,9 +1624,23 @@ if (historyEmailButton) {
     return data;
   }
 
-  historyEmailButton.addEventListener('click', async () => {
-    dialog.showModal();
-    if (awaitingCode) return;
+  function allowNewPreview() {
+    awaitingCode = false;
+    preview = null;
+    codeField.hidden = true;
+    send.disabled = true;
+    address.disabled = false;
+    requestCode.hidden = false;
+    requestCode.disabled = false;
+    requestCode.textContent = 'Start a new email preview';
+    message.textContent = 'The verification window has ended. Start a new preview to request another code.';
+  }
+
+  async function openPreview() {
+    clearTimeout(recoveryTimer);
+    awaitingCode = false;
+    requestCode.hidden = false;
+    requestCode.textContent = 'Send verification code';
     historyEmailButton.disabled = true;
     result.hidden = true;
     preview = null;
@@ -1662,16 +1678,26 @@ if (historyEmailButton) {
     } finally {
       historyEmailButton.disabled = false;
     }
+  }
+
+  historyEmailButton.addEventListener('click', () => {
+    dialog.showModal();
+    if (!awaitingCode || Date.now() >= codeRetryAt) openPreview();
   });
 
   requestCode.addEventListener('click', async () => {
-    if (!preview || awaitingCode || !address.reportValidity()) return;
+    if (!preview) return openPreview();
+    if (awaitingCode || !address.reportValidity()) return;
     requestCode.disabled = true;
     address.disabled = true;
+    historyEmailButton.disabled = true;
     message.textContent = 'Requesting your verification code…';
     try {
       const response = await emailRequest('code', {email: address.value.trim()});
       awaitingCode = true;
+      const retryDelay = (response.retry_after || 600) * 1000;
+      codeRetryAt = Date.now() + retryDelay;
+      recoveryTimer = setTimeout(allowNewPreview, retryDelay);
       message.textContent = response.message;
       requestCode.hidden = true;
       codeField.hidden = false;
@@ -1679,8 +1705,11 @@ if (historyEmailButton) {
       if (dialog.open) code.focus();
     } catch (error) {
       address.disabled = false;
-      requestCode.disabled = error.status === 410;
-      message.textContent = error.message;
+      requestCode.disabled = false;
+      if (error.status === 410) allowNewPreview();
+      else message.textContent = error.message;
+    } finally {
+      historyEmailButton.disabled = false;
     }
   });
 
@@ -1689,6 +1718,7 @@ if (historyEmailButton) {
     send.disabled = true;
     historyEmailButton.disabled = true;
     format.disabled = true;
+    clearTimeout(recoveryTimer);
     message.textContent = 'Preparing the archive attachment…';
     let queued = false;
     try {
@@ -1702,7 +1732,14 @@ if (historyEmailButton) {
         ? 'The email is still being prepared. Check your inbox before sending again.'
         : job.message;
     } catch (error) {
+      if (!queued && error.status === 410 && awaitingCode) {
+        allowNewPreview();
+        format.disabled = false;
+        historyEmailButton.disabled = false;
+        return;
+      }
       if (!queued && [400, 429].includes(error.status)) {
+        if (awaitingCode) recoveryTimer = setTimeout(allowNewPreview, Math.max(0, codeRetryAt - Date.now()));
         message.textContent = error.message;
         send.disabled = false;
         format.disabled = false;

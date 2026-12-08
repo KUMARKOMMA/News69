@@ -118,3 +118,49 @@ def test_concurrent_request_for_same_address_reserves_one_slot(code_flow):
         assert first.result(5) == 'accepted'
     assert flow.history.codes_requested == 1
     assert flow.svc.provider.send.call_count == 1
+
+
+def test_verification_retries_one_transport_failure():
+    from services.email_provider import BrevoProvider, ProviderFailure
+
+    provider = BrevoProvider({})
+    provider.request = Mock(side_effect=[ProviderFailure('transport_timeout', retry=True), (200, {})])
+    assert provider.verification_get('/account', True) == (200, {})
+    assert [call.args for call in provider.request.call_args_list] == [('GET', '/account')] * 2
+    provider.request = Mock(side_effect=ProviderFailure('transport_timeout', retry=True))
+    with pytest.raises(ProviderFailure):
+        provider.verification_get('/senders', True)
+    assert provider.request.call_count == 2
+
+
+@pytest.mark.parametrize('file_format', ['csv', 'pdf'])
+def test_verified_reader_receives_one_attachment(code_flow, monkeypatch, file_format):
+    from base64 import b64decode
+    from time import monotonic, sleep
+
+    flow = code_flow
+    story = {'key': 'test', 'headline': 'Test headline', 'source': 'Publisher',
+             'published_at': '2026-12-05T00:00:00Z', 'url': 'https://example.com/article'}
+    monkeypatch.setattr(flow.app.extensions['news_history'], 'query',
+                        lambda filters: {'total': 1, 'items': [story], 'as_of': story['published_at']})
+    flow.svc.provider.send.return_value = {'outcome': 'accepted'}
+    client = flow.app.test_client()
+    preview = client.get('/api/email/history/preview').get_json()
+    headers = {'X-CSRF-Token': preview['csrf'], 'Origin': flow.app.config['ADMIN_ORIGIN']}
+    body = {'confirmation': preview['confirmation']}
+    response = client.post('/api/email/history/code', headers=headers, json={**body, 'email': 'reader@example.com'})
+    assert response.status_code == 202
+    assert response.get_json()['retry_after'] == 600
+    code = re.search(r'<strong>(\d{6})</strong>', flow.svc.provider.send.call_args.args[0]['htmlContent'])[1]
+    send = client.post('/api/email/history/send', headers=headers, json={**body, 'code': code, 'format': file_format})
+    assert send.status_code == 202
+    url = '/api/email/history/status/' + send.get_json()['id']
+    deadline = monotonic() + 5
+    while client.get(url).get_json()['state'] == 'preparing' and monotonic() < deadline:
+        sleep(0.01)
+    assert client.get(url).get_json()['state'] == 'accepted'
+    assert flow.svc.provider.send.call_count == 2
+    attachment, = flow.svc.provider.send.call_args.args[0]['attachment']
+    assert attachment['name'].endswith('.' + file_format)
+    data = b64decode(attachment['content'])
+    assert data.startswith(b'%PDF-') if file_format == 'pdf' else b'Test headline' in data

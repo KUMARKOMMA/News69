@@ -56,11 +56,19 @@ class BrevoProvider:
             log.warning('Brevo HTTPS request failed (%s)', method)
             raise ProviderFailure('transport_timeout', retry=True) from None
 
-    def verify(self, *, owner_test=False, fresh=True):
+    def verification_get(self, path, retry_transport):
+        try:
+            return self.request('GET', path)
+        except ProviderFailure as error:
+            if not retry_transport or not error.retry:
+                raise
+        return self.request('GET', path)
+
+    def verify(self, *, owner_test=False, fresh=True, retry_transport=False):
         if self.missing():
             raise EmailConfigurationError('Email setup is incomplete')
         try:
-            status, account = self.request('GET', '/account')
+            status, account = self.verification_get('/account', retry_transport)
         except ProviderFailure:
             raise EmailConfigurationError('Brevo is temporarily unavailable') from None
         if status != 200:
@@ -76,7 +84,7 @@ class BrevoProvider:
             raise EmailConfigurationError('Transactional sending or its allowance is not verified')
         if not self.sender_cache or monotonic() - self.sender_cache[0] > 60:
             try:
-                status, data = self.request('GET','/senders')
+                status, data = self.verification_get('/senders', retry_transport)
             except ProviderFailure:
                 raise EmailConfigurationError('Brevo sender verification is temporarily unavailable') from None
             if status != 200:
