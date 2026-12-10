@@ -154,6 +154,7 @@ def test_verified_reader_receives_one_attachment(code_flow, monkeypatch, file_fo
     code = re.search(r'<strong>(\d{6})</strong>', flow.svc.provider.send.call_args.args[0]['htmlContent'])[1]
     send = client.post('/api/email/history/send', headers=headers, json={**body, 'code': code, 'format': file_format})
     assert send.status_code == 202
+    assert not any('news69_history_email' in cookie for cookie in send.headers.getlist('Set-Cookie'))
     url = '/api/email/history/status/' + send.get_json()['id']
     deadline = monotonic() + 5
     while client.get(url).get_json()['state'] == 'preparing' and monotonic() < deadline:
@@ -164,3 +165,80 @@ def test_verified_reader_receives_one_attachment(code_flow, monkeypatch, file_fo
     assert attachment['name'].endswith('.' + file_format)
     data = b64decode(attachment['content'])
     assert data.startswith(b'%PDF-') if file_format == 'pdf' else b'Test headline' in data
+
+
+def test_remembered_reader_skips_code_on_repeat_and_can_forget(code_flow, monkeypatch):
+    from time import time
+
+    from services.history_email import REMEMBER_COOKIE, REMEMBER_PATH, REMEMBER_SECONDS, remembered_cipher
+
+    flow = code_flow
+    story = {'key': 'test', 'headline': 'Test headline', 'source': 'Publisher',
+             'published_at': '2026-12-05T00:00:00Z', 'url': 'https://example.com/article'}
+    monkeypatch.setattr(flow.app.extensions['news_history'], 'query',
+                        lambda filters: {'total': 1, 'items': [story], 'as_of': story['published_at']})
+    flow.svc.provider.send.return_value = {'outcome': 'accepted'}
+    client = flow.app.test_client()
+
+    def preview_for(browser):
+        return browser.get('/api/email/history/preview').get_json()
+
+    def post(browser, path, preview, **body):
+        headers = {'X-CSRF-Token': preview['csrf'], 'Origin': flow.app.config['ADMIN_ORIGIN']}
+        return browser.post('/api/email/history/' + path, headers=headers,
+                            json={'confirmation': preview['confirmation'], **body})
+
+    def wait_for_delivery(browser, job):
+        from time import monotonic, sleep
+
+        url = '/api/email/history/status/' + job.get_json()['id']
+        deadline = monotonic() + 5
+        while monotonic() < deadline:
+            if browser.get(url).get_json()['state'] == 'accepted':
+                return
+            sleep(0.01)
+        pytest.fail('Attachment was not accepted by the mock provider')
+
+    first = preview_for(client)
+    assert post(client, 'code', first, email='reader@example.com').status_code == 202
+    code = re.search(r'<strong>(\d{6})</strong>', flow.svc.provider.send.call_args.args[0]['htmlContent'])[1]
+    wrong_code = f'{(int(code) + 1) % 1_000_000:06d}'
+    wrong = post(client, 'send', first, code=wrong_code, remember=True)
+    assert wrong.status_code == 400
+    assert client.get_cookie(REMEMBER_COOKIE, path=REMEMBER_PATH) is None
+
+    verified = post(client, 'send', first, code=code, remember=True)
+    assert verified.status_code == 202
+    cookie = client.get_cookie(REMEMBER_COOKIE, path=REMEMBER_PATH)
+    assert cookie.http_only and cookie.secure and cookie.same_site == 'Strict'
+    assert cookie.max_age == REMEMBER_SECONDS
+    assert 'reader@example.com' not in cookie.value
+    wait_for_delivery(client, verified)
+
+    # Persist just the opt-in cookie through a new browser session and an app worker restart.
+    flow.app.extensions['history_email'] = HistoryEmail(flow.app)
+    returning = flow.app.test_client()
+    returning.set_cookie(REMEMBER_COOKIE, cookie.value, path=REMEMBER_PATH)
+    repeat = preview_for(returning)
+    assert repeat['recipient'] == 'r•••@example.com'
+    assert repeat['remembered']
+    assert preview_for(flow.app.test_client())['recipient'] is None
+    assert post(returning, 'code', repeat, email='other@example.com').status_code == 400
+    exported = post(returning, 'send', repeat, email='other@example.com', format='pdf', remember=True)
+    assert exported.status_code == 202
+    assert not exported.headers.getlist('Set-Cookie')
+    wait_for_delivery(returning, exported)
+    assert flow.svc.provider.send.call_count == 3
+    assert flow.svc.provider.send.call_args.args[0]['to'] == [{'email': 'reader@example.com'}]
+
+    assert returning.post('/api/email/history/forget').status_code == 403
+    assert post(returning, 'forget', repeat).status_code == 200
+    assert returning.get_cookie(REMEMBER_COOKIE, path=REMEMBER_PATH) is None
+    assert post(returning, 'send', repeat).status_code == 410
+    assert preview_for(returning)['recipient'] is None
+
+    with flow.app.app_context():
+        expired = remembered_cipher().encrypt_at_time(b'reader@example.com', int(time()) - REMEMBER_SECONDS - 1)
+    for invalid in (expired.decode(), 'tampered-token'):
+        returning.set_cookie(REMEMBER_COOKIE, invalid, path=REMEMBER_PATH)
+        assert preview_for(returning)['recipient'] is None

@@ -86,7 +86,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
   <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
   <script src="{{ url_for('static', filename='js/saved_news.js', v='5') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='history-email-recovery') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='history-email-remember') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
@@ -461,7 +461,9 @@ window.addEventListener('DOMContentLoaded',()=>{
   <div id="history-email-code-field" class="history-email-field" hidden>
     <label for="history-email-code">Verification code</label>
     <input id="history-email-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+    <label class="history-email-remember"><input type="checkbox" id="history-email-remember"> Remember this email on this device for 30 days</label>
   </div>
+  <button type="button" class="refresh-button" id="history-email-forget" hidden>Forget this email</button>
   <p id="history-email-message" class="inline-notice" role="status"></p>
   <form method="dialog" class="history-email-actions">
     <button type="submit" class="refresh-button" autofocus>Close</button>
@@ -476,7 +478,9 @@ window.addEventListener('DOMContentLoaded',()=>{
 #history-email-dialog::backdrop {background:#080910b8}
 .history-email-field {display:grid;gap:.5rem;margin:.75rem 0}
 .history-email-field[hidden] {display:none}
-.history-email-field input, .history-email-field select {width:100%;padding:.65rem;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text)}
+#history-email-forget[hidden] {display:none}
+.history-email-field input:not([type="checkbox"]), .history-email-field select {width:100%;padding:.65rem;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text)}
+.history-email-remember {display:flex;align-items:center;gap:.5rem}
 .history-email-field button {justify-self:start}
 .history-email-actions {display:flex;justify-content:flex-end;gap:.5rem;flex-wrap:wrap}
 @media(max-width:600px) {.history-results-bar {flex-direction:column;align-items:flex-start}}

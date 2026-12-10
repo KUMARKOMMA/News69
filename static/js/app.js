@@ -1603,6 +1603,8 @@ if (historyEmailButton) {
   const code = $('history-email-code');
   const codeField = $('history-email-code-field');
   const requestCode = $('history-email-code-request');
+  const remember = $('history-email-remember');
+  const forget = $('history-email-forget');
   let preview = null;
   let awaitingCode = false;
   let codeRetryAt = 0;
@@ -1645,9 +1647,12 @@ if (historyEmailButton) {
     result.hidden = true;
     preview = null;
     send.disabled = true;
+    format.disabled = false;
     formatField.hidden = true;
     addressField.hidden = true;
     codeField.hidden = true;
+    remember.checked = false;
+    forget.hidden = true;
     address.disabled = false;
     requestCode.disabled = false;
     code.value = '';
@@ -1667,6 +1672,7 @@ if (historyEmailButton) {
         summary.textContent += 'Send the attachment to ' + preview.recipient + '.';
         send.textContent = 'Send email';
         send.disabled = false;
+        forget.hidden = !preview.remembered;
       } else {
         summary.textContent += 'Verify your email address to receive the attachment.';
         send.textContent = 'Verify and send';
@@ -1683,6 +1689,23 @@ if (historyEmailButton) {
   historyEmailButton.addEventListener('click', () => {
     dialog.showModal();
     if (!awaitingCode || Date.now() >= codeRetryAt) openPreview();
+  });
+
+  forget.addEventListener('click', async () => {
+    if (!preview?.remembered) return;
+    forget.disabled = true;
+    send.disabled = true;
+    historyEmailButton.disabled = true;
+    try {
+      await emailRequest('forget', {});
+      await openPreview();
+    } catch (error) {
+      message.textContent = error.message;
+      send.disabled = false;
+    } finally {
+      forget.disabled = false;
+      historyEmailButton.disabled = false;
+    }
   });
 
   requestCode.addEventListener('click', async () => {
@@ -1716,13 +1739,14 @@ if (historyEmailButton) {
   send.addEventListener('click', async () => {
     if (!preview || (!preview.recipient && (!awaitingCode || !code.reportValidity()))) return;
     send.disabled = true;
+    forget.disabled = true;
     historyEmailButton.disabled = true;
     format.disabled = true;
     clearTimeout(recoveryTimer);
     message.textContent = 'Preparing the archive attachment…';
     let queued = false;
     try {
-      let job = await emailRequest('send', {code: code.value, format: format.value});
+      let job = await emailRequest('send', {code: code.value, format: format.value, remember: remember.checked});
       queued = true;
       for (let retry = 0; job.state === 'preparing' && retry < 30; retry++) {
         await new Promise(resolve => setTimeout(resolve, 4000));
@@ -1732,6 +1756,11 @@ if (historyEmailButton) {
         ? 'The email is still being prepared. Check your inbox before sending again.'
         : job.message;
     } catch (error) {
+      if (!queued && error.status === 410 && preview?.remembered) {
+        await openPreview();
+        if (preview?.remembered) message.textContent = 'The previous preview expired. Review the details and send again.';
+        return;
+      }
       if (!queued && error.status === 410 && awaitingCode) {
         allowNewPreview();
         format.disabled = false;
@@ -1747,6 +1776,8 @@ if (historyEmailButton) {
         return;
       }
       result.textContent = error.status === 410 ? error.message : error.message + ' Check your inbox before sending again.';
+    } finally {
+      forget.disabled = false;
     }
     preview = null;
     awaitingCode = false;
@@ -1757,6 +1788,7 @@ if (historyEmailButton) {
     code.value = '';
     addressField.hidden = true;
     codeField.hidden = true;
+    forget.hidden = true;
     message.textContent = result.textContent;
     result.hidden = false;
     historyEmailButton.disabled = false;
