@@ -1,8 +1,9 @@
 """Send a filtered archive as one attachment to a verified recipient."""
-from base64 import b64encode
+from base64 import b64encode, urlsafe_b64encode
 from concurrent.futures import ThreadPoolExecutor
 import csv
 from datetime import datetime, timezone
+from hashlib import sha256
 import hmac
 from io import StringIO
 import logging
@@ -11,6 +12,7 @@ from threading import Lock, Thread
 from time import monotonic
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
+from cryptography.fernet import Fernet, InvalidToken
 from flask import Blueprint, current_app, jsonify, request, session
 from itsdangerous import BadData, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.exceptions import BadRequest, Forbidden, Gone, NotFound, ServiceUnavailable, TooManyRequests, Unauthorized
@@ -31,6 +33,10 @@ CONFIRMATION_SECONDS = 600
 PUBLIC_CODES_PER_DAY = 30
 MINIMUM_DIGEST_RESERVE = 20
 MAX_CODE_ATTEMPTS = 5
+REMEMBER_SECONDS = 30 * 24 * 60 * 60
+REMEMBER_COOKIE = '__Secure-news69_history_email'
+REMEMBER_PATH = '/api/email/history'
+COOKIE_OPTIONS = {'path': REMEMBER_PATH, 'secure': True, 'httponly': True, 'samesite': 'Strict'}
 
 
 def service():
@@ -39,6 +45,28 @@ def service():
 
 def signature():
     return URLSafeTimedSerializer(current_app.secret_key, salt='news69-history-email')
+
+
+def remembered_cipher():
+    secret = current_app.config['EMAIL_TOKEN_SECRET'].encode()
+    key = hmac.digest(secret, b'news69-history-remembered-email-v1', 'sha256')
+    return Fernet(urlsafe_b64encode(key))
+
+
+def remembered_email():
+    token = request.cookies.get(REMEMBER_COOKIE)
+    if token:
+        try:
+            address = remembered_cipher().decrypt(token.encode(), ttl=REMEMBER_SECONDS)
+        except InvalidToken:
+            return None, None
+        return address.decode(), sha256(token.encode()).hexdigest()
+    return None, None
+
+
+def masked_email(address):
+    local, domain = address.rsplit('@', 1)
+    return (local[:1] if len(local) > 1 else '') + '•••@' + domain
 
 
 class ArchiveExportError(ValueError):
@@ -199,12 +227,13 @@ class HistoryEmail:
     def queue(self, intent, code):
         browser = intent['browser']
         request_id = intent['id']
+        verified_address = None
         with self.lock:
             if self.job and self.job['id'] == request_id and self.job_browser == browser:
-                return self.job.copy()
+                return self.job.copy(), None
             if (self.job and self.job['state'] == 'preparing') or monotonic() < self.next_attempt:
                 raise TooManyRequests('An archive email is being processed or was just requested. Try again shortly.')
-            if not intent['owner']:
+            if not intent['recipient']:
                 challenge = self.challenges.get(browser)
                 if not challenge or challenge['id'] != request_id or monotonic() >= challenge['expires']:
                     raise Gone('The verification code has expired. Open a new preview.')
@@ -213,7 +242,8 @@ class HistoryEmail:
                 if not hmac.compare_digest(challenge['code'], self.code_digest(request_id, code)):
                     challenge['attempts'] += 1
                     raise BadRequest('That verification code is incorrect.')
-                intent = {**intent, 'recipient': challenge['recipient']}
+                verified_address = challenge['recipient']
+                intent = {**intent, 'recipient': verified_address}
             self.job = {'id': request_id, 'state': 'preparing', 'message': 'Preparing the archive attachment…'}
             self.job_browser = browser
             job = self.job.copy()
@@ -222,9 +252,9 @@ class HistoryEmail:
             except RuntimeError:
                 self.job = self.job_browser = None
                 raise ServiceUnavailable('Could not start the email export. Please try again.') from None
-            if not intent['owner']:
+            if verified_address:
                 self.challenges.pop(browser)
-            return job
+            return job, verified_address
 
     def status(self, request_id, browser):
         with self.lock:
@@ -293,12 +323,17 @@ def verify_allowance(svc, *, public, credits=1):
         raise EmailConfigurationError('News History email is temporarily out of sending allowance.')
 
 
-def read_intent():
+def require_browser():
     origin()
-    request.max_content_length = 8192
     browser = session.get('history_email_browser')
     if not browser or not hmac.compare_digest(browser, request.headers.get('X-CSRF-Token', '')):
         raise Forbidden('Open a new email preview.')
+    return browser
+
+
+def read_intent():
+    browser = require_browser()
+    request.max_content_length = 8192
     data = request.get_json(silent=True)
     token = data.get('confirmation') if isinstance(data, dict) else None
     if not isinstance(token, str):
@@ -342,16 +377,19 @@ def preview():
             signed_in = False
     recipient = current_app.config['EMAIL_OWNER_EMAIL'] if signed_in else None
     browser = session.setdefault('history_email_browser', secrets.token_urlsafe(32))
+    saved_address, saved_token = (None, None) if signed_in else remembered_email()
     intent = {'sid': session.get('sid'), 'browser': browser, 'owner': signed_in, 'id': str(uuid4()),
-              'recipient': recipient, 'filters': filters, 'count': count}
-    return jsonify(recipient=recipient, count=count, csrf=browser, confirmation=signature().dumps(intent))
+              'recipient': recipient, 'filters': filters, 'count': count, 'remembered': saved_token}
+    return jsonify(recipient=recipient or (masked_email(saved_address) if saved_address else None),
+                   remembered=bool(saved_address), count=count, csrf=browser,
+                   confirmation=signature().dumps(intent))
 
 
 @history_email.post('/code')
 def public_code():
     intent, data = read_intent()
-    if intent['owner']:
-        raise BadRequest('The configured owner address is already verified.')
+    if intent['owner'] or intent.get('remembered'):
+        raise BadRequest('This preview already has a verified email address.')
     try:
         address = email_address(data.get('email', '').strip() if isinstance(data.get('email'), str) else '')
     except ValueError as error:
@@ -366,13 +404,31 @@ def public_code():
 @history_email.post('/send')
 def send():
     intent, data = read_intent()
+    if intent.get('remembered'):
+        address, token = remembered_email()
+        if token != intent['remembered']:
+            raise Gone('The saved verification is no longer available. Open a new preview.')
+        intent['recipient'] = address
     code = data.get('code', '')
-    if not intent['owner'] and (not isinstance(code, str) or len(code) != 6 or not code.isascii() or not code.isdecimal()):
+    if not intent['recipient'] and (not isinstance(code, str) or len(code) != 6 or not code.isascii() or not code.isdecimal()):
         raise BadRequest('Enter the six-digit code from your email.')
     file_format = data.get('format', 'csv')
     if file_format not in ATTACHMENT_FORMATS:
         raise BadRequest('Choose CSV or PDF.')
-    return jsonify(service().queue({**intent, 'format': file_format}, code)), 202
+    job, verified_address = service().queue({**intent, 'format': file_format}, code)
+    response = jsonify(job)
+    if verified_address and data.get('remember') is True:
+        token = remembered_cipher().encrypt(verified_address.encode()).decode()
+        response.set_cookie(REMEMBER_COOKIE, token, max_age=REMEMBER_SECONDS, **COOKIE_OPTIONS)
+    return response, 202
+
+
+@history_email.post('/forget')
+def forget():
+    require_browser()
+    response = jsonify(remembered=False)
+    response.delete_cookie(REMEMBER_COOKIE, **COOKIE_OPTIONS)
+    return response
 
 
 @history_email.get('/status/<uuid:request_id>')
