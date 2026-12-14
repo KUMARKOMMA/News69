@@ -19,8 +19,9 @@ NEWS69_TIMER_DEMO = "false"
 EMAIL_DELIVERY_ENABLED = "true"
 NEWS69_PUBLISH_ENABLED = "true"
 NEWS69_DELIVERY_CUTOVER_READY = "true"
-# Leave empty until the previous queue is reconciled. Set a UTC ISO timestamp with milliseconds for new jobs only.
-NEWS69_TELEGRAM_CRON_FROM = ""
+# Keep the archived backlog out of the live delivery queue.
+NEWS69_TELEGRAM_CRON_FROM = "2026-12-14T07:22:12.866Z"
+NEWS69_PUBLISHING_PARTS = "true"
 
 [[d1_databases]]
 binding = "NEWS69_STATE"
@@ -43,5 +44,5 @@ namespace_id = "6903"
 simple = { limit = 30, period = 60 }
 
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["* * * * *"]
 

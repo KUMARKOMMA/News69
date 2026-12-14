@@ -181,6 +181,16 @@ export default {
 
   async scheduled(controller, env, context) {
     const production = isProduction(env);
+    const minute = Math.floor(controller.scheduledTime / 60_000);
+    const minuteSchedule = production && controller.cron === "* * * * *";
+    const notBefore = Date.parse(env.NEWS69_TELEGRAM_CRON_FROM);
+    const canPublish = production && Number.isFinite(notBefore) && notBefore > 0 &&
+      notBefore <= controller.scheduledTime && new Date(notBefore).toISOString() === env.NEWS69_TELEGRAM_CRON_FROM;
+    // Reserve four minutes for the Telegram batch, isolated from feed and email work.
+    if (minuteSchedule && minute % 5 !== 0) {
+      if (canPublish) await runPublishing({ notBefore, bulkMinute: minute });
+      return;
+    }
     const settings = await collectionSettings().catch(error => {
       console.error("Scheduled collection settings unavailable", error?.name || "Error");
       return null;
@@ -199,12 +209,9 @@ export default {
       } catch (error) {
         console.error("Scheduled News69 email processing failed", error?.name || "Error");
       }
-      const cutoff = env.NEWS69_TELEGRAM_CRON_FROM;
-      const notBefore = Date.parse(cutoff);
-      if (Number.isFinite(notBefore) && notBefore > 0 && notBefore <= controller.scheduledTime &&
-          new Date(notBefore).toISOString() === cutoff) {
+      if (canPublish) {
         try {
-          await runPublishing({ notBefore });
+          await runPublishing({ notBefore, skipBulk: minuteSchedule });
         } catch (error) {
           console.error("Scheduled News69 Telegram publishing failed", error?.name || "Error");
         }
