@@ -124,6 +124,7 @@ const BULK_MINUTE_LIMIT = 10;
 const BULK_WINDOW_LIMIT = 40;
 const MINUTE_MS = 60_000;
 const SEND_SPACING_MS = 1_600;
+const BULK_SEND_BUDGET_MS = 35_000;
 
 function isBulkDestination(target, config) {
   return target === BULK_DESTINATION && config.channel === BULK_CHANNEL && config.interval_minutes === 0;
@@ -218,8 +219,11 @@ async function sendPublishingJob(job) {
 export async function runPublishing({notBefore = 0, skipBulk = false, bulkMinute = null} = {}) {
   if (!publishingUnlocked()) return {status: 'paused'};
   const bulk = bulkMinute !== null;
-  const latestStart = bulk ? (bulkMinute + 1) * MINUTE_MS - 16_000 : Infinity;
-  if (Date.now() >= latestStart) return {status: 'expired'};
+  const windowEnd = bulk ? (bulkMinute - bulkMinute % 5 + 5) * MINUTE_MS : Infinity;
+  // A delayed cron event can still use its slot, but it cannot start another cycle.
+  if (bulk && Date.now() >= (bulkMinute + 1) * MINUTE_MS) {
+    return {status: 'expired'};
+  }
   const release = await lease('publishing:worker', 90);
   if (!release) return {status: 'running'};
   let processed = 0;
@@ -230,9 +234,13 @@ export async function runPublishing({notBefore = 0, skipBulk = false, bulkMinute
       if (!jobs?.length) continue;
       const outcomes = new Map();
       let retryUntil = 0;
+      let nextAttempt = Date.now();
+      const deadline = bulk ? Math.min(windowEnd, nextAttempt + BULK_SEND_BUDGET_MS) : Infinity;
       for (const job of jobs) {
-        if (outcomes.size) await sleep(SEND_SPACING_MS);
-        if (Date.now() >= latestStart) break;
+        const delay = nextAttempt - Date.now();
+        if (delay > 0) await sleep(delay);
+        if (Date.now() >= deadline) break;
+        nextAttempt = Date.now() + SEND_SPACING_MS;
         const result = await sendPublishingJob(job);
         outcomes.set(job.id, result.outcome);
         retryUntil = result.retryUntil || 0;

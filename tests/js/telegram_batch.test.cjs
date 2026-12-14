@@ -46,8 +46,8 @@ function fixture(send = () => ({ok: true, result: {message_id: 1}})) {
   const run = vm.runInContext(moduleSource + '\nrunPublishing', ctx);
   return {
     secondary, sentAt,
-    runMinute: (offset, options = {}) => {
-      now = windowStart + offset * 60_000 + 23_000;
+    runMinute: (offset, options = {}, delay = 23_000) => {
+      now = windowStart + offset * 60_000 + delay;
       return run({notBefore: 100, bulkMinute: minute + offset, ...options});
     },
   };
@@ -91,4 +91,12 @@ test('keeps an explicitly configured slower interval on the standard delivery pa
   f.secondary.config.interval_minutes = 15;
   assert.equal((await f.runMinute(0, {bulkMinute: null, skipBulk: true})).processed, 1);
   assert.equal((await f.runMinute(1)).processed, 0);
+});
+
+test('uses a late dispatch, without carrying the last batch into the next window', async () => {
+  const f = fixture();
+  assert.equal((await f.runMinute(1, {}, 48_000)).processed, 10);
+  assert.equal((await f.runMinute(4, {}, 56_000)).processed, 3);
+  assert.equal(f.secondary.jobs.filter(job => job.status === 'sending').length, 0);
+  assert.ok(f.sentAt.at(-1) < windowStart + 5 * 60_000);
 });
