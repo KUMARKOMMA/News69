@@ -132,23 +132,49 @@ async function archive(items) {
   return items;
 }
 
+// Limit recovery to the two slow feeds. Reuse the scheduled fetch budget.
+function news69FeedPlan(source, previous) {
+  const targeted = source.id === "reuters" || source.id === "moneycontrol";
+  const failures = previous?.consecutive_failures || 0;
+  const compact = targeted && (failures ? failures % 4 !== 0 : previous?.query_days === 1);
+  function urlFor(url) {
+    if (!compact || typeof url !== "string" || !url.startsWith("https://news.google.com/rss/search?")) return url;
+    return url.replace(/when%3A7d(?=&|$)/i, "when%3A1d");
+  }
+  return { primary: urlFor(source.url), fallback: urlFor(source.fallback_url), timeout: targeted ? 12000 : undefined };
+}
+function news69FeedFailure(error) {
+  const msg = String(error?.message || "");
+  const http = /^Publisher returned HTTP (\d{3})$/.exec(msg);
+  if (http) return "HTTP_" + http[1];
+  if (msg.includes("No usable recent entries")) return "NoRecentEntries";
+  if (msg.includes("outside the configured HTTPS")) return "UntrustedFeedHost";
+  if (msg.includes("Feed exceeds")) return "FeedTooLarge";
+  return error?.name || "FeedError";
+}
+
 export async function collectNews() {
   const sources = await configuredSources();
   const old = await readJSON("news:current", null);
   const enabled = sources.filter((source) => source.enabled !== false);
   const results = await mapLimit(enabled, 6, async (source) => {
     const checked = new Date().toISOString();
+    const plan = news69FeedPlan(source, old?.sources?.find(item => item.id === source.id));
+    let primaryFailure;
     try {
       let selected = source;
       let parsed;
+      let compactQuery = plan.primary !== source.url;
       try {
-        parsed = itemsFromXml(await fetchFeed(source.url), source);
+        parsed = itemsFromXml(await fetchFeed(plan.primary, plan.timeout), source);
       } catch (firstError) {
-        if (!source.fallback_url) throw firstError;
-        selected = { ...source, url: source.fallback_url, via_google: true, name: `${source.name} (via Google News)` };
-        parsed = itemsFromXml(await fetchFeed(source.fallback_url), selected);
+        if (!plan.fallback) throw firstError;
+        primaryFailure = news69FeedFailure(firstError);
+        compactQuery = plan.fallback !== source.fallback_url;
+        selected = { ...source, url: plan.fallback, via_google: true, name: `${source.name} (via Google News)` };
+        parsed = itemsFromXml(await fetchFeed(plan.fallback, plan.timeout), selected);
       }
-      return { items: parsed, status: { id: source.id, name: selected.name, status: "ok", delivery: selected.via_google ? "google_news" : "direct", count: parsed.length, checked_at: checked, last_success_at: checked, newest_story_at: parsed.map(storyTime).sort().at(-1) || null, consecutive_failures: 0, retry_after_seconds: 0 } };
+      return { items: parsed, status: { id: source.id, name: selected.name, status: "ok", delivery: selected.via_google ? "google_news" : "direct", count: parsed.length, checked_at: checked, last_success_at: checked, newest_story_at: parsed.map(storyTime).sort().at(-1) || null, consecutive_failures: 0, retry_after_seconds: 0, ...(compactQuery ? { query_days: 1 } : {}), ...(primaryFailure ? { primary_failure: primaryFailure } : {}) } };
     } catch (error) {
       const previousStatus = old?.sources?.find((item) => item.id === source.id);
       const lastSuccess = previousStatus?.last_success_at ||
@@ -157,7 +183,7 @@ export async function collectNews() {
       const stale = age >= 0 && age < 86_400_000
         ? (old?.items || []).filter(item => item.source_id === source.id).map(item => ({ ...item, stale: true }))
         : [];
-      return { items: stale, status: { id: source.id, name: source.name, status: "unavailable", note: `Source unavailable${stale.length ? " · showing cached headlines" : ""}`, checked_at: checked, last_success_at: lastSuccess || null, consecutive_failures: (previousStatus?.consecutive_failures || 0) + 1, failure_reason: error?.name || "FeedError" } };
+      return { items: stale, status: { id: source.id, name: source.name, status: "unavailable", note: `Source unavailable${stale.length ? " · showing cached headlines" : ""}`, checked_at: checked, last_success_at: lastSuccess || null, consecutive_failures: (previousStatus?.consecutive_failures || 0) + 1, failure_reason: news69FeedFailure(error), ...(primaryFailure ? { primary_failure: primaryFailure } : {}) } };
     }
   });
   const items = results.flatMap((result) => result.items).sort((a, b) => storyTime(b).localeCompare(storyTime(a))).slice(0, Math.max(60, 60 * sources.length));
