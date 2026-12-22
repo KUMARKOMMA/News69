@@ -15,7 +15,7 @@ export const DEFAULT_SOURCES = [
 
 const reutersFeed = (process.env.REUTERS_RSS_URL || "").trim();
 if (reutersFeed) {
-  DEFAULT_SOURCES[0] = { ...DEFAULT_SOURCES[0], name: "Reuters Business", url: reutersFeed, via_google: false, publisher_domain: "reuters.com" };
+  DEFAULT_SOURCES[0] = { ...DEFAULT_SOURCES[0], name: "Reuters Business", url: reutersFeed, fallback_url: DEFAULT_SOURCES[0].url, via_google: false, publisher_domain: "reuters.com" };
 }
 
 export const DEFAULT_SETTINGS = {

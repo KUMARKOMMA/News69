@@ -458,11 +458,13 @@ function rssStoryImage(item) {
 }
 
 
-function publicationTimestamp(value) {
+function publicationTimestamp(value, story = {}) {
   const wrapper = element('span', 'story-time story-timestamp');
   const date = value ? new Date(value) : null;
   if (!date || !Number.isFinite(date.getTime())) {
-    wrapper.textContent = 'Publication time unavailable';
+    const message = story.date_status === 'invalid' || value ? 'Publication date unreadable' : 'Publication date unavailable';
+    const collected = story.collected_at && Number.isFinite(Date.parse(story.collected_at));
+    wrapper.textContent = collected ? message + ' · Collected ' + formatTime(story.collected_at, 'Asia/Kolkata', true) : message;
     return wrapper;
   }
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -494,7 +496,7 @@ function storyCard(item, historical = false) {
     const tagClass = ["US", "Europe", "Asia", "India", "Macro"].includes(item.region) ? item.region.toLowerCase() : "macro";
     meta.append(element("span", "tag tag-" + tagClass, item.region), element("span", "", item.source));
     if (item.stale) meta.append(element("span", "status-label", "Cached"));
-    meta.append(publicationTimestamp(item.published_at));
+    meta.append(publicationTimestamp(item.published_at, item));
     for (const sector of (item.sectors || []).slice(0, 2)) meta.append(element('span', 'story-sector', sector));
     const title = element("h3");
     title.append(link(item.url, item.headline));
@@ -527,6 +529,12 @@ function restoreNewsPreview() {
     if (!Number.isFinite(age) || age < 0 || age > 86400000 || !Array.isArray(cached.data?.items)) return;
     const items = cached.data.items.slice(0, 200);
     if (!items.length || items.some(item => !item || typeof item.id !== 'string' || typeof item.headline !== 'string' || typeof item.url !== 'string')) return;
+    // Never renumber a partial offline batch. Wait for a fresh result if it aged out.
+    const now = Date.now();
+    if (items.some(item => {
+      const stamp = Date.parse(item.published_at || item.updated_at);
+      return Number.isFinite(stamp) && (stamp < now - 7 * 86400000 || stamp > now + 600000);
+    })) return;
     renderNews({...cached.data, items:items.map(item => ({...item, stale:true})), refreshing:false, browser_cached:true});
   } catch { /* Ignore corrupt or unavailable storage. */ }
 }
@@ -641,10 +649,30 @@ function orderSourceTabs(data) {
   const note = 'Sources · latest story update first' + (newest ? ' · Latest: ' + newest.dataset.name : '');
   if ($('source-order-note').textContent !== note) $('source-order-note').textContent = note;
 }
+function sourceDetails(source) {
+  if (!source || source.status === 'disabled') return source ? 'Disabled' : 'Not yet checked';
+  const parts = [];
+  if (source.status === 'unavailable') {
+    parts.push(source.count ? 'Cached headlines' : 'Source unavailable');
+  }
+  if (source.delivery === 'google_news') parts.push('Via Google News');
+  if (source.delivery === 'direct') parts.push('Direct RSS');
+  if (source.primary_failure) {
+    parts.push(source.primary_failure === 'NoRecentEntries' ? 'Direct feed had no recent entries' : 'Direct feed failed');
+  }
+  if (/^HTTP_\d{3}$/.test(source.failure_reason || '')) parts.push(source.failure_reason.replace('_', ' '));
+  const last = source.last_success_at || (source.status === 'ok' ? source.checked_at : null);
+  parts.push(last ? 'Last success ' + formatTime(last, 'Asia/Kolkata', true) : 'No successful check recorded');
+  if (Date.parse(source.retry_at) > Date.now()) parts.push('Retry after ' + formatTime(source.retry_at));
+  return parts.join(' · ');
+}
+
 function renderSourceTabs(data) {
   orderSourceTabs(data);
   updateSourceSelection();
   $('source-directory').replaceChildren();
+  const chosen = (data.sources || []).find(source => source.id === state.source);
+  $('selected-feed-status').textContent = chosen ? sourceDetails(chosen) : '';
   for (const button of document.querySelectorAll('#news-source-tabs [data-source]')) {
     const id = button.dataset.source;
     const count = data.source_counts?.[id] ?? 0;
@@ -653,7 +681,7 @@ function renderSourceTabs(data) {
     const status = (data.sources || []).find(s => s.id === id);
     const row = element('button', 'source-directory-row'); row.type = 'button';
     const label = element('span', '', button.dataset.name);
-    label.append(element('small', '', status?.status === 'unavailable' ? 'Source unavailable' : !status ? (data.refreshing ? 'Loading…' : 'Not yet checked') : status.delivery === 'google_news' ? 'Via Google News' : 'RSS feed'));
+    label.append(element('small', '', status ? sourceDetails(status) : data.refreshing ? 'Loading…' : 'Not yet checked'));
     row.append(label, element('span', 'source-tab-count', count));
     row.addEventListener('click', () => selectNewsSource(id));
     $('source-directory').append(row);
@@ -726,7 +754,7 @@ function readStoryLink() {
 }
 
 function sameNewsSnapshot(left, right) {
-  const version = data => data?.updated_at || data?.cache?.updated_at;
+  const version = data => data?.last_attempt_at || data?.updated_at || data?.cache?.updated_at;
   return Boolean(version(left)) && version(left) === version(right) && left.total === right.total;
 }
 
@@ -890,9 +918,15 @@ function renderSources() {
   $("source-count").textContent = newsSources.length ? " · " + newsSources.filter(s => s.status === "ok").length + "/" + newsSources.length + " news feeds" : "";
   const sources = [...newsSources, ...(state.events?.sources || [])];
   for (const source of sources) {
-    const li = element("li", "", source.name);
-    li.append(element("span", source.status === "ok" ? "positive" : "neutral", source.status === "ok" ? "Available" : "Unavailable"));
-    if (source.note) li.append(element("small", "", source.note));
+    const feed = newsSources.includes(source);
+    const count = state.news?.source_counts?.[source.id] ?? source.count ?? 0;
+    const name = feed ? (source.name || source.id).replace(/ \(via Google News\)$/, '') + ' · ' + count : source.name;
+    const li = element("li", "", name);
+    const up = source.status === 'ok';
+    const label = up ? (source.primary_failure ? 'Backup' : 'Available') :
+      source.status === 'disabled' ? 'Disabled' : feed && source.count ? 'Cached' : 'Unavailable';
+    li.append(element("span", up ? "positive" : "neutral", label));
+    if (feed || source.note) li.append(element("small", "", feed ? sourceDetails(source) : source.note));
     $("source-list").append(li);
   }
 }
@@ -1739,7 +1773,7 @@ async function loadHistory(targetPage=1, keepSnapshot=false) {
     for(const source of data.publishers){const option=element('option','',source.name);option.value=source.id;options.push(option);}
     $('history-source').replaceChildren(...options);if(options.some(option=>option.value===selected))$('history-source').value=selected;
     for(const item of data.items){
-      const card=element('article','news-card');const meta=element('div','news-meta');meta.append(element('span','tag',item.region),element('span','',item.source),publicationTimestamp(item.published_at));
+      const card=element('article','news-card');const meta=element('div','news-meta');meta.append(element('span','tag',item.region),element('span','',item.source),publicationTimestamp(item.published_at, item));
       const heading=element('h3');heading.append(link(item.url,item.headline));card.append(meta,heading,element('p','story-summary',item.summary||'No brief was supplied when this headline was collected. Read the original article for details.'));
       const details=element('details','history-record');details.append(element('summary','','Record details'),element('p','','Published: '+(item.published_at?formatTime(item.published_at,'Asia/Kolkata',true):'Not supplied by publisher')),element('p','','First collected: '+formatTime(item.collected_at,'Asia/Kolkata',true)));card.append(details);if(globalThis.News69Saved)card.append(globalThis.News69Saved.actions(item, {shareOriginal: true}));$('history-list').append(card);
     }

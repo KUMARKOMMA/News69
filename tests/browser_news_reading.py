@@ -13,6 +13,7 @@ from app import create_app
 
 
 ORIGIN = 'http://127.0.0.1:8080/'
+BASE_TIME = datetime.now(timezone.utc) - timedelta(hours=2)
 APP = create_app({'TESTING': True, 'NEWS69_SHARED_NEWS': False, 'NEWS69_CLOUDFLARE_ADMIN': False,
                   'NEWS69_D1_SETTINGS_TOKEN': '', 'NEWS69_ADMIN_BRIDGE_SECRET': '',
                   'GEMINI_ENABLED': False, 'ARTICLE_AI_ENABLED': False})
@@ -22,7 +23,7 @@ CLIENT = APP.test_client()
 def story(n):
     return {'id': str(n), 'region': 'India', 'source_id': 'cnbc', 'source': 'CNBC Markets',
             'headline': f'Bank earnings {n}', 'url': f'https://example.test/{n}',
-            'published_at': '2026-12-22T09:00:00Z', 'summary_kind': 'publisher_excerpt',
+            'published_at': BASE_TIME.isoformat(), 'summary_kind': 'publisher_excerpt',
             'summary': 'A saved market report with the latest results and details from the publisher.',
             '_duplicate_group': str(n)}
 
@@ -30,8 +31,16 @@ def story(n):
 def seed(first=1, last=458, version=0):
     rows = [story(i) for i in range(first, last + 1)]
     rows.append(dict(rows[1], id='duplicate', source_id='reuters', source='Reuters', url='https://example.test/copy'))
-    stamp = datetime(2026, 12, 22, 9, tzinfo=timezone.utc) + timedelta(minutes=version)
-    APP.extensions['market_cache'].set('news', {'items': rows, 'sources': [], 'updated_at': stamp.isoformat(),
+    stamp = BASE_TIME + timedelta(minutes=version)
+    sources = [
+        {'id': 'cnbc', 'name': 'CNBC', 'status': 'ok', 'delivery': 'direct', 'last_success_at': stamp.isoformat()},
+        {'id': 'reuters', 'name': 'Reuters', 'status': 'unavailable', 'count': 1, 'failure_reason': 'HTTP_503',
+         'delivery': 'google_news', 'last_success_at': BASE_TIME.isoformat()},
+        {'id': 'moneycontrol', 'name': 'Moneycontrol', 'status': 'ok', 'primary_failure': 'NoRecentEntries',
+         'delivery': 'google_news', 'last_success_at': stamp.isoformat()},
+    ]
+    rows[-1].update(stale=True, date_status='missing', published_at=None, collected_at=BASE_TIME.isoformat())
+    APP.extensions['market_cache'].set('news', {'items': rows, 'sources': sources, 'updated_at': stamp.isoformat(),
                                                'status': 'ok'}, 300)
 
 
@@ -91,6 +100,11 @@ def check(browser, width):
         page.goto(ORIGIN)
         expect(1, 1)
         assert not page.locator('#news-notice').text_content()
+        click('.source-panel:has(#source-list) summary')
+        verify(page.locator('#source-list')).to_be_visible()
+        for text in ('Direct RSS', 'Last success', 'Via Google News', 'Direct feed had no recent entries', 'Cached headlines', 'HTTP 503'):
+            verify(page.locator('#source-list')).to_contain_text(text)
+        assert page.locator('#source-list').evaluate('list => list.scrollWidth <= list.clientWidth + 1')
         for item, number in [(1, 1), (196, 28), (197, 29), (422, 61), (458, 66)]:
             page.goto('about:blank')
             open_story(item, number)
@@ -110,6 +124,10 @@ def check(browser, width):
         verify(page.locator('#news-story-status')).to_contain_text('expired')
         open_story('duplicate', 1)
         assert page.locator('#clean-source').input_value() == 'reuters'
+        verify(page.locator('#story-duplicate')).to_contain_text('Publication date unavailable')
+        verify(page.locator('#story-duplicate')).to_contain_text('Collected')
+        verify(page.locator('#story-duplicate')).to_contain_text('Cached')
+        verify(page.locator('#selected-feed-status')).to_contain_text('Last success')
         page.goto(ORIGIN)
         open_story(422, 61, '&source=cnbc&sector=Banking&region=India')
         click('#story-422 .news-share-button')

@@ -61,3 +61,113 @@ test('slow feeds recover without additional requests or stale status resets', as
   assert.equal(calls[0][0], google);
   assert.equal(expired.items.some(x => x.source_id === 'reuters'), false);
 });
+
+function feedFixture(config, fetchFeed) {
+  let now = Date.parse('2026-12-22T10:00:00Z'), saved;
+  class Clock extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+  }
+  const ctx = vm.createContext({
+    XMLParser: require('fast-xml-parser').XMLParser, createHash: require('node:crypto').createHash,
+    DEFAULT_SOURCES:config, URL, Date:Clock, fetchFeed, sectorsFor:()=>[],
+    readJSON: async key => key === 'news:current' ? saved : null,
+    writeJSON: async (key, data) => { assert.equal(key, 'news:current'); saved = data; },
+    enqueuePublishing: async () => {}
+  });
+  vm.runInContext(source + '\narchive = async () => {};', ctx);
+  return {ctx, advance: minutes => { now += minutes * 60000; }};
+}
+const xml = (...items) => '<rss version="2.0"><channel>' + items.join('') + '</channel></rss>';
+const entry = (id, title, date, source = '') => '<item><title>' + title + '</title><link>https://example.test/' + id +
+  '</link>' + (date ? '<pubDate>' + date + '</pubDate>' : '') + source + '</item>';
+
+test('known old and future dates stay out of Latest, missing and unreadable dates remain honest', () => {
+  const {ctx} = feedFixture([]);
+  const raw = xml(entry('old','Old','2026-12-12T11:00:00Z'), entry('invalid','Unknown','not a date'),
+    entry('none','None'), entry('future','Future','2026-12-23T10:00:00Z'),
+    entry('boundary','Exactly seven days','2026-12-15T10:00:00Z'),
+    entry('edit','Updated only',null,'<updated>2026-12-22T09:00:00Z</updated>'));
+  const parsed = ctx.itemsFromXml(raw, {id:'a'});
+  assert.deepEqual(Array.from(parsed, x => x.date_status), ['invalid','missing','published','missing']);
+  assert.equal(parsed[0].published_at, null);
+  assert.equal(parsed[1].collected_at, '2026-12-22T10:00:00.000Z');
+  assert.equal(parsed[3].published_at, null);
+  assert.equal(parsed[3].updated_at, '2026-12-22T09:00:00.000Z');
+  const weekly = ctx.itemsFromXml(raw, {id:'a'}, {publishedAfter:Date.parse('2026-12-10'),publishedBefore:Date.parse('2026-12-14')});
+  assert.deepEqual(Array.from(weekly, x => x.headline), ['Old']);
+});
+
+test('canonical links, equivalent headlines and Google suffixes collapse without merging price changes', () => {
+  const {ctx} = feedFixture([]);
+  const items = ctx.uniqueStories([
+    {headline:'Markets move +10%',url:'https://example.test/a/?utm_medium=social#one'},
+    {headline:'Rewritten headline',url:'https://example.test/a?fbclid=foo'},
+    {headline:'Markets move +10% - Reuters',url:'https://example.test/b',delivery:'google_news'},
+    {headline:'Markets move -10%',url:'https://example.test/c'},
+    {headline:'Markets move +20%',url:'https://example.test/d'}
+  ]);
+  assert.equal(items.length, 3);
+});
+
+test('two failed checks pause the provider, keep the last successful time and recover without bursts', async () => {
+  let failed = false;
+  const calls = [];
+  const {ctx,advance} = feedFixture([{...sources[0],name:'Reuters',publisher_domain:'reuters.com'}], async url => {
+    calls.push(url);
+    if (failed) throw Error('Publisher returned HTTP 503');
+    return xml(entry('a','Test','2026-12-22T09:30:00Z','<source url="https://reuters.com">Reuters</source>'));
+  });
+  const good = await ctx.collectNews();
+  failed = true;
+  advance(5);
+  const first = await ctx.collectNews();
+  assert.equal(first.items[0].stale, true);
+  advance(5);
+  const second = await ctx.collectNews();
+  assert.equal(second.sources[0].retry_after_seconds, 600);
+  assert.match(calls[2], /1d/);
+  advance(5);
+  const paused = await ctx.collectNews();
+  assert.equal(calls.length, 3);
+  assert.equal(paused.sources[0].consecutive_failures, 2);
+  assert.equal(paused.sources[0].last_success_at, good.sources[0].last_success_at);
+  assert.equal(paused.sources[0].retry_after_seconds, 300);
+  failed = false;
+  advance(5);
+  const next = await ctx.collectNews();
+  assert.equal(next.sources[0].consecutive_failures, 0);
+  assert.equal(next.items[0].stale, false);
+  assert.equal(calls.length, 4);
+  for (let i=0; i<3; i++) { advance(5); await ctx.collectNews(); }
+  assert.match(calls.at(-1), /7d/);
+  failed = true;
+  advance(1441);
+  assert.equal((await ctx.collectNews()).items.length, 0);
+});
+
+test('a working Moneycontrol backup keeps its own status while direct failures back off and recover', async () => {
+  const calls = [];
+  let working = false;
+  const {ctx,advance} = feedFixture([{...sources[1], name:'Moneycontrol', publisher_domain:'moneycontrol.com'}], async url => {
+    calls.push(url);
+    if (url === direct && !working) return xml(entry('old','Old','2026-11-22T09:30:00Z'));
+    return xml(entry('mc','Moneycontrol story','2026-12-22T09:30:00Z','<source url="https://www.moneycontrol.com">Moneycontrol</source>'));
+  });
+  await ctx.collectNews();
+  advance(5);
+  const second = await ctx.collectNews();
+  assert.equal(second.sources[0].primary_failure, 'NoRecentEntries');
+  assert.equal(second.sources[0].primary_failures, 2);
+  advance(5);
+  const fallback = await ctx.collectNews();
+  assert.equal(fallback.sources[0].delivery, 'google_news');
+  assert.equal(fallback.sources[0].primary_failures, 2);
+  assert.equal(calls.length, 5);
+  working = true;
+  advance(5);
+  const recovered = await ctx.collectNews();
+  assert.equal(recovered.sources[0].delivery, 'direct');
+  assert.equal(recovered.sources[0].primary_failure, undefined);
+  assert.equal(calls.length, 6);
+});

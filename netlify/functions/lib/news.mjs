@@ -10,6 +10,7 @@ import { findHistoryArticleKeys, readJSON, removeKey, writeHistoryDay, writeJSON
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_", textNodeName: "#text", trimValues: true });
 const REGIONS = ["US", "Europe", "Asia", "India", "Macro"];
 let refreshInProcess;
+const DAY = 86_400_000;
 async function mapLimit(items, limit, callback) {
   const output = Array(items.length);
   let cursor = 0;
@@ -44,14 +45,61 @@ function urlSafe(value) {
 function storyRegion(headline, fallback) {
   return REGION_RULES.find(([, rule]) => rule.test(headline))?.[0] || (REGIONS.includes(fallback) ? fallback : "Macro");
 }
-function parseStamp(value) {
-  const parsed = Date.parse(text(value));
-  if (!Number.isFinite(parsed)) return null;
-  const date = new Date(parsed);
-  if (date.getTime() > Date.now() + 600_000 || date.getTime() < Date.now() - 7 * 86_400_000) return null;
-  return date.toISOString();
+function storyDates(entry, now, after, before) {
+  const raw = text(entry.pubDate || entry.published || entry["dc:date"]);
+  const published = Date.parse(raw);
+  const updated = Date.parse(text(entry.updated));
+  // An edit cannot make a confirmed old publication eligible again.
+  const stamp = Number.isFinite(published) ? published : updated;
+  if (after != null || before != null) {
+    if (!Number.isFinite(stamp) || (after != null && stamp < after) || (before != null && stamp >= before)) return null;
+  } else if (Number.isFinite(stamp) && (stamp < now - 7 * DAY || stamp > now + 600_000)) return null;
+  return {
+    published_at:Number.isFinite(published) ? new Date(published).toISOString() : null,
+    updated_at:updated >= now - 7 * DAY && updated <= now + 600_000 ? new Date(updated).toISOString() : null,
+    date_status:Number.isFinite(published) ? "published" : raw ? "invalid" : "missing",
+    collected_at:new Date(now).toISOString()
+  };
+}
+
+function currentStory(item, now) {
+  const stamp = Date.parse(item.published_at || item.updated_at);
+  return !Number.isFinite(stamp) || (stamp >= now - 7 * DAY && stamp <= now + 600_000);
+}
+
+function canonicalStoryUrl(raw) {
+  if (!raw) return "";
+  try {
+    const url = new URL(raw);
+    url.hash = "";
+    url.pathname = url.pathname.replace(/\/+$/, "");
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^(utm_|gclid$|fbclid$|mc_cid$|mc_eid$)/i.test(key)) url.searchParams.delete(key);
+    }
+    url.searchParams.sort();
+    return url.href;
+  } catch { return raw; }
+}
+function normalizedHeadline(item) {
+  let title = (item.headline || "").normalize("NFKC").toLowerCase();
+  if (item.delivery === "google_news") {
+    title = title.replace(/\s+[-–—|]\s+(?:reuters|moneycontrol(?:\.com)?|axios)$/u, "");
+  }
+  return title.replace(/([+−-])(?=\d)/gu, sign => sign === "+" ? " plus " : " minus ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+function uniqueStories(items) {
+  const titles = new Set(), urls = new Set();
+  return items.filter(item => {
+    const title = normalizedHeadline(item), url = canonicalStoryUrl(item.url);
+    if ((url && urls.has(url)) || (title && titles.has(title))) return false;
+    if (url) urls.add(url);
+    if (title) titles.add(title);
+    return true;
+  });
 }
 export function itemsFromXml(raw, source, { publishedAfter = null, publishedBefore = null } = {}) {
+  const now = Date.now();
   const document = parser.parse(raw);
   const root = document.rss?.channel || document.feed || document["rdf:RDF"] || document;
   const entries = array(root.item ?? root.entry);
@@ -63,15 +111,8 @@ export function itemsFromXml(raw, source, { publishedAfter = null, publishedBefo
     const headline = text(entry.title).slice(0, 240);
     const articleUrl = urlSafe(entry.link?.["@_href"] || entry.link?.["#text"] || entry.link);
     if (!headline || !articleUrl) continue;
-    const rawPublished = entry.pubDate || entry.published || entry["dc:date"] || entry.updated;
-    let published = parseStamp(rawPublished);
-    if (!published && publishedAfter && publishedBefore) {
-      const historical = Date.parse(text(rawPublished));
-      if (Number.isFinite(historical) && historical >= publishedAfter && historical < publishedBefore) published = new Date(historical).toISOString();
-    }
-    if (published && publishedAfter && Date.parse(published) < publishedAfter) continue;
-    if (published && publishedBefore && Date.parse(published) >= publishedBefore) continue;
-    const updated = parseStamp(entry.updated);
+    const dates = storyDates(entry, now, publishedAfter, publishedBefore);
+    if (!dates) continue;
     const excerpt = source.via_google ? "" : text(entry.description || entry.summary || entry["content:encoded"]).slice(0, 220);
     const summary = excerpt && excerpt.split(/\s+/).length >= 7 && excerpt.toLowerCase() !== headline.toLowerCase() ? excerpt : "";
     const domain = source.publisher_domain || new URL(articleUrl).hostname.toLowerCase().replace(/^www\./, "");
@@ -82,8 +123,8 @@ export function itemsFromXml(raw, source, { publishedAfter = null, publishedBefo
       id, headline, image_url: imageUrl, summary, summary_kind: summary ? "publisher_excerpt" : "unavailable",
       publisher_domain: domain, url: articleUrl, source: source.name, source_id: source.id,
       region: storyRegion(headline, headline.includes("/us-stocks/") ? "US" : source.region),
-      published_at: published, updated_at: updated, stale: false,
-      delivery: source.via_google ? "google_news" : "direct", collected_at: new Date().toISOString(),
+      ...dates, stale: false,
+      delivery: source.via_google ? "google_news" : "direct",
     });
   }
   if (!items.length) throw new Error("No usable recent entries in feed");
@@ -100,7 +141,14 @@ function storyTime(item) { return item.updated_at || item.published_at || ""; }
 async function configuredSources() {
   const state = await readJSON("admin:state", null);
   const configured = state?.sources;
-  return Array.isArray(configured) ? configured : DEFAULT_SOURCES;
+  if (!Array.isArray(configured)) return DEFAULT_SOURCES;
+  // Allow a licensed direct feed to replace only the stock Google route.
+  // A custom source URL and the owner's enabled/tab settings still win.
+  const direct = DEFAULT_SOURCES.find(source => source.id === "reuters" && !source.via_google && source.fallback_url);
+  if (!direct) return configured;
+  return configured.map(source => source.id === "reuters" && source.url === direct.fallback_url && source.via_google
+    ? {...source, name:direct.name, url:direct.url, publisher_domain:direct.publisher_domain,
+       via_google:false, fallback_url:direct.fallback_url} : source);
 }
 
 async function archive(items) {
@@ -132,59 +180,111 @@ async function archive(items) {
   return items;
 }
 
-// Limit recovery to the two slow feeds. Reuse the scheduled fetch budget.
+// A failed Google query gets a compact retry on the next scheduled cycle.
+// Keep at most one request per configured route per cycle, including recovery.
+function recoveryDelay(failures) {
+  return failures < 2 ? 0 : Math.min(1800, 600 * 2 ** Math.min(2, failures - 2));
+}
 function news69FeedPlan(source, previous) {
   const targeted = source.id === "reuters" || source.id === "moneycontrol";
   const failures = previous?.consecutive_failures || 0;
-  const compact = targeted && (failures ? failures % 4 !== 0 : previous?.query_days === 1);
+  const compact = targeted && (failures ? failures % 4 !== 0 :
+    previous?.query_days === 1 && (previous.compact_successes || 0) < 3);
   function urlFor(url) {
     if (!compact || typeof url !== "string" || !url.startsWith("https://news.google.com/rss/search?")) return url;
-    return url.replace(/when%3A7d(?=&|$)/i, "when%3A1d");
+    return url.replace(/when(?:%3A|:)7d(?=&|$)/i, "when%3A1d");
   }
-  return { primary: urlFor(source.url), fallback: urlFor(source.fallback_url), timeout: targeted ? 12000 : undefined };
+  const primary = urlFor(source.url);
+  const fallback = urlFor(source.fallback_url);
+  return { primary, fallback: fallback !== primary ? fallback : null, timeout: targeted ? 12000 : undefined };
 }
 function news69FeedFailure(error) {
   const msg = String(error?.message || "");
-  const http = /^Publisher returned HTTP (\d{3})$/.exec(msg);
+  const http = /^(?:Publisher|Feed|Public page) returned HTTP (\d{3})$/.exec(msg);
   if (http) return "HTTP_" + http[1];
   if (msg.includes("No usable recent entries")) return "NoRecentEntries";
   if (msg.includes("outside the configured HTTPS")) return "UntrustedFeedHost";
   if (msg.includes("Feed exceeds")) return "FeedTooLarge";
   return error?.name || "FeedError";
 }
+function cachedSource(source, prior, previousItems, failure, now) {
+  const last = prior.last_success_at || (prior.status === "ok" ? prior.checked_at : null);
+  const age = now - Date.parse(last);
+  const items = age >= 0 && age < DAY ? uniqueStories(previousItems.filter(item =>
+    item.source_id === source.id && currentStory(item, now))).map(item => ({...item, stale:true})) : [];
+  const retry = Date.parse(failure.retry_at);
+  return {items, status: {
+    id:source.id, name:source.name, status:"unavailable", count:items.length,
+    note:items.length ? "Showing cached headlines" : "No recent headlines available",
+    last_success_at:last || null, delivery:prior.delivery || items[0]?.delivery || null,
+    newest_story_at:items.map(storyTime).sort().at(-1) || null, ...failure,
+    retry_after_seconds:Number.isFinite(retry) ? Math.max(0, Math.ceil((retry - now) / 1000)) : 0
+  }};
+}
+
+async function collectSource(source, previous, previousItems) {
+  const now = Date.now();
+  const plan = news69FeedPlan(source, previous);
+  const primary = {};
+  if (previous.primary_failure && plan.fallback) {
+    primary.primary_failure = previous.primary_failure;
+    primary.primary_failures = previous.primary_failures || 1;
+    primary.primary_retry_at = previous.primary_retry_at;
+  }
+  if (Date.parse(previous.retry_at) > now) {
+    return cachedSource(source, previous, previousItems, {
+      ...primary, checked_at:previous.checked_at, failure_reason:previous.failure_reason,
+      consecutive_failures:previous.consecutive_failures, retry_at:previous.retry_at
+    }, now);
+  }
+  let selected = source;
+  let compact = plan.primary !== source.url;
+  try {
+    let parsed;
+    if (!(plan.fallback && previous.status === "ok" && Date.parse(primary.primary_retry_at) > now)) {
+      try {
+        parsed = itemsFromXml(await fetchFeed(plan.primary, plan.timeout), source);
+      } catch (error) {
+        if (!plan.fallback) throw error;
+        primary.primary_failure = news69FeedFailure(error);
+        primary.primary_failures = (previous.primary_failures || 0) + 1;
+        const delay = recoveryDelay(primary.primary_failures);
+        primary.primary_retry_at = delay ? new Date(Date.now() + delay * 1000).toISOString() : null;
+      }
+    }
+    if (!parsed) {
+      compact = plan.fallback !== source.fallback_url;
+      selected = {...source, url:plan.fallback, via_google:true, name:source.name + " (via Google News)"};
+      parsed = itemsFromXml(await fetchFeed(plan.fallback, plan.timeout), selected);
+    }
+    const items = uniqueStories(parsed);
+    const checked = new Date().toISOString();
+    return {items, status:{
+      id:source.id, name:selected.name, status:"ok", delivery:selected.via_google ? "google_news" : "direct",
+      count:items.length, checked_at:checked, last_success_at:checked,
+      newest_story_at:items.map(storyTime).sort().at(-1) || null,
+      consecutive_failures:0, retry_after_seconds:0,
+      ...(selected !== source ? primary : {}),
+      ...(compact ? {query_days:1, compact_successes:(previous.compact_successes || 0) + 1} : {})
+    }};
+  } catch (error) {
+    const failedAt = Date.now();
+    const failures = (previous.consecutive_failures || 0) + 1;
+    const delay = recoveryDelay(failures);
+    return cachedSource(source, previous, previousItems, {
+      ...primary, checked_at:new Date(failedAt).toISOString(), consecutive_failures:failures,
+      failure_reason:news69FeedFailure(error), retry_at:delay ? new Date(failedAt + delay * 1000).toISOString() : null
+    }, failedAt);
+  }
+}
 
 export async function collectNews() {
   const sources = await configuredSources();
   const old = await readJSON("news:current", null);
   const enabled = sources.filter((source) => source.enabled !== false);
-  const results = await mapLimit(enabled, 6, async (source) => {
-    const checked = new Date().toISOString();
-    const plan = news69FeedPlan(source, old?.sources?.find(item => item.id === source.id));
-    let primaryFailure;
-    try {
-      let selected = source;
-      let parsed;
-      let compactQuery = plan.primary !== source.url;
-      try {
-        parsed = itemsFromXml(await fetchFeed(plan.primary, plan.timeout), source);
-      } catch (firstError) {
-        if (!plan.fallback) throw firstError;
-        primaryFailure = news69FeedFailure(firstError);
-        compactQuery = plan.fallback !== source.fallback_url;
-        selected = { ...source, url: plan.fallback, via_google: true, name: `${source.name} (via Google News)` };
-        parsed = itemsFromXml(await fetchFeed(plan.fallback, plan.timeout), selected);
-      }
-      return { items: parsed, status: { id: source.id, name: selected.name, status: "ok", delivery: selected.via_google ? "google_news" : "direct", count: parsed.length, checked_at: checked, last_success_at: checked, newest_story_at: parsed.map(storyTime).sort().at(-1) || null, consecutive_failures: 0, retry_after_seconds: 0, ...(compactQuery ? { query_days: 1 } : {}), ...(primaryFailure ? { primary_failure: primaryFailure } : {}) } };
-    } catch (error) {
-      const previousStatus = old?.sources?.find((item) => item.id === source.id);
-      const lastSuccess = previousStatus?.last_success_at ||
-        (previousStatus?.status === "ok" ? previousStatus.checked_at || old.updated_at : null);
-      const age = Date.parse(checked) - Date.parse(lastSuccess);
-      const stale = age >= 0 && age < 86_400_000
-        ? (old?.items || []).filter(item => item.source_id === source.id).map(item => ({ ...item, stale: true }))
-        : [];
-      return { items: stale, status: { id: source.id, name: source.name, status: "unavailable", note: `Source unavailable${stale.length ? " · showing cached headlines" : ""}`, checked_at: checked, last_success_at: lastSuccess || null, consecutive_failures: (previousStatus?.consecutive_failures || 0) + 1, failure_reason: news69FeedFailure(error), ...(primaryFailure ? { primary_failure: primaryFailure } : {}) } };
-    }
+  const results = await mapLimit(enabled, 6, source => {
+    const previous = old?.sources?.find(item => item.id === source.id) || {};
+    return collectSource(source, previous, old?.items || []);
   });
   const items = results.flatMap((result) => result.items).sort((a, b) => storyTime(b).localeCompare(storyTime(a))).slice(0, Math.max(60, 60 * sources.length));
   const good = results.filter((result) => result.status.status === "ok").length;
@@ -232,7 +332,11 @@ export async function getNews({ region = "All", sector = "All", query = "", sour
   }
   payload ||= { items: [], sources: [], updated_at: null, status: "unavailable", refreshing: false };
   const sources = await configuredSources();
-  let items = (payload.items || []).map(item => ({...item, sectors: sectorsFor(item)}));
+  const now = Date.now();
+  const successes = new Map((payload.sources || []).map(row => [row.id, Date.parse(row.last_success_at)]));
+  const eligible = (payload.items || []).filter(item => currentStory(item, now) &&
+    !(item.stale && now - successes.get(item.source_id) >= DAY));
+  let items = eligible.map(item => ({...item, sectors: sectorsFor(item)}));
   const sourceLatest = Object.fromEntries(sources.map((item) => [item.id, null]));
   for (const item of items) {
     const stamp = storyTime(item);
@@ -243,20 +347,14 @@ export async function getNews({ region = "All", sector = "All", query = "", sour
   const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   if (terms.length) items = items.filter((item) => terms.every((term) => `${item.headline} ${item.summary || ""}`.toLocaleLowerCase().includes(term)));
   const sourceCounts = Object.fromEntries(sources.map((item) => [item.id, items.filter((story) => story.source_id === item.id).length]));
-  const unique = [];
-  const seen = new Set();
-  for (const item of items) {
-    const normalized = item.headline.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-    if (seen.has(normalized)) continue;
-    seen.add(normalized);
-    unique.push(item);
-  }
+  const unique = uniqueStories(items);
   sourceCounts.all = unique.length;
-  if (source !== "all") items = items.filter((item) => item.source_id === source);
+  if (source !== "all") items = uniqueStories(items.filter((item) => item.source_id === source));
   else items = unique;
+  if (Object.hasOwn(sourceCounts, source)) sourceCounts[source] = items.length;
   if (locate) {
     payload = { ...payload, story_index: items.findIndex(item => item.id === locate),
-      story_source: payload.items?.find(item => item.id === locate)?.source_id ?? null };
+      story_source: eligible.find(item => item.id === locate)?.source_id ?? null };
   }
   return { ...payload, items: items.slice(offset, offset + limit), total: items.length, offset, limit, source, source_counts: sourceCounts, source_latest: sourceLatest };
 }

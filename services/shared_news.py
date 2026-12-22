@@ -13,9 +13,9 @@ MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024
 SYNC_INTERVAL_SECONDS = 60
 
 
-def snapshot_timestamp(snapshot):
+def snapshot_timestamp(snapshot, field="updated_at"):
     try:
-        stamp = datetime.fromisoformat(snapshot['updated_at'])
+        stamp = datetime.fromisoformat(snapshot[field])
         return stamp.timestamp() if stamp.tzinfo else 0
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         return 0
@@ -71,7 +71,12 @@ class SharedNews:
                 raise ValueError('Shared news snapshot has no usable timestamp')
             with self.news.lock:
                 current = self.news.cache.get(self.news.key, allow_stale=True) or {}
-                if timestamp > snapshot_timestamp(current):
+                # On a total feed outage the successful update time stays fixed.
+                # Accept newer failure metadata without advancing that time.
+                current_stamp = snapshot_timestamp(current)
+                newer_attempt = (snapshot_timestamp(snapshot, 'last_attempt_at') >
+                                 snapshot_timestamp(current, 'last_attempt_at'))
+                if timestamp > current_stamp or (timestamp == current_stamp and newer_attempt):
                     self.news.cache.set(self.news.key, snapshot, self.news.ttl)
         except HTTPError as error:
             self.logger.warning('Shared news snapshot HTTP %d; retaining saved headlines', error.code)

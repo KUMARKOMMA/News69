@@ -101,14 +101,14 @@ export default async (request, context) => {
       data.refreshing = needsRefresh && queued;
       const job = await readJSON("jobs:news-refresh", null);
       data.cron_completed_at = job?.finished_at || data.updated_at;
-      data.cache = { updated_at: data.updated_at };
+      data.cache = { updated_at: data.last_attempt_at || data.updated_at };
       return snapshot(request,data, data.status === "unavailable" ? 503 : 200);
     }
     if (method === "GET" && path === "news/version") {
       const data = await readJSON("news:current", null);
       const job = await readJSON("jobs:news-refresh", null);
       const settings=await site();const next=new Date((Math.floor(Date.now()/300000)+1)*300000).toISOString();
-      return jsonResponse({ version:data?.updated_at||null, photos_enabled:settings.rss_images_enabled!==false, news_alerts_enabled:settings.news_alerts_enabled!==false, tab_themes_enabled:settings.tab_themes_enabled!==false, schedule:{status:job?.status||"waiting",last_success_at:job?.finished_at||data?.updated_at||null,server_time:new Date().toISOString(),next_scheduled_at:next,interval_seconds:300} });
+      return jsonResponse({ version:data?.last_attempt_at||data?.updated_at||null, photos_enabled:settings.rss_images_enabled!==false, news_alerts_enabled:settings.news_alerts_enabled!==false, tab_themes_enabled:settings.tab_themes_enabled!==false, schedule:{status:job?.status||"waiting",last_success_at:job?.finished_at||data?.updated_at||null,server_time:new Date().toISOString(),next_scheduled_at:next,interval_seconds:300} });
     }
     if (method === "GET" && path === "news/history") {
       if (url.searchParams.has("story") && !/^[a-zA-Z0-9_-]{1,80}$/.test(url.searchParams.get("story"))) return responseError("Invalid story ID");
