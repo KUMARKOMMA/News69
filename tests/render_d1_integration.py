@@ -49,6 +49,10 @@ with patch("services.admin_settings.fetch", side_effect=local_worker):
     state = call("GET", "/admin/api/state").get_json()
     headers["X-CSRF-Token"] = state["csrf"]
     state["sources"] = []
+    intervals = dict(news=300, markets=300, commodities=900, events=10800, weekly=43200, telegram=300)
+    state["settings"]["collection_intervals"] = {**intervals, "markets":420}
+    assert call("POST", "/admin/api/state", json=state, headers=headers).status_code == 400
+    state["settings"]["collection_intervals"] = intervals
     state["settings"]["name"] = "Dashboard test"
     assert call("POST", "/admin/api/state", json=state, headers={"Origin":origin}).status_code == 403
     response = call("POST", "/admin/api/state", json=state, headers=headers)
@@ -56,6 +60,7 @@ with patch("services.admin_settings.fetch", side_effect=local_worker):
     record = saved()
     assert record["revision"] == state["revision"] + 1 == response.get_json()["revision"]
     assert record["settings"]["name"] == "Dashboard test"
+    assert record["settings"]["collection_intervals"] == intervals
     assert call("POST", "/admin/api/state", json=state, headers=headers).status_code == 409
     assert saved() == record
 print("Passed owner login, CSRF, save, D1 readback, and stale-save rejection.")

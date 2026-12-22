@@ -61,7 +61,16 @@
   });
 })();
 </script>
-<style nonce="{{ dashboard_nonce }}">.checking-tab-access body { visibility: hidden; }</style>
+<style nonce="{{ dashboard_nonce }}">.checking-tab-access body { visibility: hidden; }#cron-news-countdown,.x-feed-timer,.shared-timer{flex-wrap:wrap;max-width:100%;white-space:normal;column-gap:9px;row-gap:3px}
+ .collection-success{display:block;font-size:11px;line-height:1.4;color:var(--muted);font-variant-numeric:tabular-nums}
+ @media(max-width:430px){
+  .dashboard-js .masthead .header-tools{flex:1 1 100%;justify-content:space-between;gap:3px}
+  .dashboard-js .masthead .header-tools .header-clock{margin-right:auto}
+  .dashboard-js .news-actions,.dashboard-js .news-heading{flex-wrap:wrap;min-width:0;max-width:100%}
+  #cron-news-countdown{justify-content:flex-start;flex-wrap:wrap}
+  .collection-success{font-size:10px}
+ }
+</style>
   <script async nonce="{{ dashboard_nonce }}" src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4342943313594740"
      crossorigin="anonymous"></script>
   <meta charset="utf-8">
@@ -118,7 +127,9 @@
  .dashboard-js .news-card:has(.story-image-link){display:flow-root;padding:14px}.dashboard-js .news-card .story-image-link{float:right;width:72px;height:72px;margin:0 0 6px 10px}.dashboard-js .news-card .story-image{width:100%;height:100%;object-fit:cover}.dashboard-js .news-card h3{font-size:18px;line-height:1.35}.dashboard-js .news-card-actions{clear:both;display:flex;justify-content:flex-end}.dashboard-js .news-card-actions button{min-height:44px;min-width:44px}
 }
 @media(max-width:600px){
- .dashboard-js .masthead,.dashboard-js .header-tools{flex-wrap:nowrap}
+ .dashboard-js .masthead,.dashboard-js .header-tools{flex-wrap:wrap;max-width:100%;box-sizing:border-box}
+ .dashboard-js .masthead .header-tools{justify-content:flex-end;min-width:0}
+ .dashboard-js .masthead .header-clock{flex-shrink:0}
  .dashboard-js .header-tools{gap:1px}
  .dashboard-js .header-clock{order:-1;min-width:0;width:auto;margin:0}
  .dashboard-js .masthead button.mobile-reader,.dashboard-js .masthead #site-share{width:32px;min-width:32px;min-height:40px;padding:0}

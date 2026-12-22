@@ -104,7 +104,7 @@ function validateState(data) {
     settings.collection_intervals = {};
     for (const name of ["news", "markets", "commodities", "events", "weekly", "telegram"]) {
       const seconds = Number(values[name]);
-      if (!Number.isInteger(seconds) || seconds < 300 || seconds > 86400 || seconds % 60) throw new Error("Use 5–1440 whole minutes for " + name);
+      if (!Number.isInteger(seconds) || seconds < 300 || seconds > 86400 || seconds % 300) throw new Error("Use 5–1440 minutes in five-minute steps for " + name);
       settings.collection_intervals[name] = seconds;
     }
   }

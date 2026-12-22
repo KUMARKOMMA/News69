@@ -8,7 +8,7 @@ function element(tag,cls='',text='') {
     setAttribute(k,v){this.attrs[k]=v;},
     querySelector(q){return this.children.find(n=>q==='h3'?n.tag==='h3':n.className===q.slice(1));}};
 }
-const context=vm.createContext({Map,Set,JSON,Date,element,
+const context=vm.createContext({siteConfig:{rss_images_enabled:false},Map,Set,JSON,Date,element,
   document:{body:{dataset:{}},querySelectorAll:()=>cards},
   link:(url,text)=>({url,textContent:text}), sourceStoryTime:()=>0,
   relativeTime:()=> 'now',formatTime:t=>t});

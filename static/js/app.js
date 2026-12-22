@@ -887,7 +887,16 @@ function renderEvents(data) {
 function drawEvents() {
   const all = (state.events?.events || []).filter(e => (state.kind === "all" || e.kind === state.kind) && (e.kind !== "earnings" || state.earningsRegion === "All" || e.region === state.earningsRegion));
   $("events").replaceChildren(); $("events").setAttribute("aria-busy", "false");
-  if (!all.length) empty($("events"), "No upcoming events available", "Try another category or check back after the next refresh.");
+  if (!all.length) {
+    const us = state.kind === 'earnings' && state.earningsRegion === 'US';
+    const sources = (state.events?.sources || []).filter(row => row.region === 'US' || /^[A-Z]+ earnings/.test(row.name || ''));
+    const missing = us && (!sources.length || sources.some(row => row.status !== 'ok'));
+    const calendar = us && sources.some(row => row.days_checked === 14);
+    empty($("events"), missing ? "US earnings data unavailable" :
+      calendar ? "No matching US earnings in the next 14 days" : "No upcoming events available",
+      missing ? "The provider check was incomplete. Some earnings dates may be missing." :
+        "Try another category or check back after the next refresh.");
+  }
   for (const event of all.slice(0, state.eventLimit)) {
     const row = element("div", "event-row");
     const parts = event.date.split("-");
@@ -1619,7 +1628,7 @@ function updateNewsCountdown(now) {
       : (seconds / (NEWS_INTERVAL / 1000) * 100) + '%');
   }
 
-  if (now >= newsReloadAt && !newsReloadTriggered &&
+  if (!window.news69ScheduledSnapshots && now >= newsReloadAt && !newsReloadTriggered &&
       !document.hidden && navigator.onLine && !historyView) {
     newsReloadTriggered = true;
     $('refresh-news').disabled = true;
@@ -1632,6 +1641,7 @@ function updateNewsCountdown(now) {
 function updateRefreshCountdown() {
   const label = $('refresh-countdown');
   const selected = document.querySelector('.dashboard-tabs [aria-selected="true"]');
+  if (window.news69ScheduledSnapshots && !historyView) return;
   if (selected?.id === 'tab-news' && !historyView) {
     if (!newsSchedule) { label.textContent = 'Checking scheduled news update times…'; return; }
     const now = Date.now() + newsServerOffset;
@@ -2066,8 +2076,8 @@ refreshAll();
   const timers = {};
   const loaded = {};
   const inFlight = new Set();
-  let status = null, offset = 0, checking = false;
-  let nextNewsReload = 0, nextEarlyScheduleCheck = 0, nextXScheduleCheck = 0;
+  let status = null, offset = 0, checking = false, unavailable = false;
+  let nextNewsReload = 0, nextEarlyScheduleCheck = 0;
   const defaultIntervals = { news: 300, markets: 300, commodities: 300, events: 3600, weekly: 21600, telegram: 300 };
   const istOffset = 19800000;
   const style = document.createElement('style');
@@ -2080,12 +2090,15 @@ refreshAll();
     if (panel !== 'news' && panel !== 'telegram') {
       const box = document.createElement('div');
       box.className = 'shared-timer';
-      box.setAttribute('aria-label', 'Time until next update');
+      box.setAttribute('aria-label', 'Collection status in India Standard Time');
       countdown = document.createElement('strong');
       box.append(countdown);
       host.prepend(box);
     }
-    timers[panel] = { scope, countdown };
+    const saved = element('small', 'collection-success');
+    const box = countdown?.parentElement || $('cron-news-countdown');
+    box.append(saved);
+    timers[panel] = { scope, countdown, saved };
   }
   async function reload(panel, data) {
     if (inFlight.has(panel)) return;
@@ -2124,13 +2137,24 @@ refreshAll();
       const hours = Math.floor(seconds / 3600), mins = Math.floor(seconds % 3600 / 60), secs = seconds % 60;
       const countdown = (hours ? String(hours).padStart(2,'0') + ':' : '') + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0');
       const pending = data && ['queued', 'running'].includes(data.status);
+      const overdue = data && (now >= nextAt || data.boundary < nextBoundary - interval);
+      const label = !navigator.onLine ? 'Offline' : unavailable ? 'Schedule unavailable' :
+        !data ? 'Checking schedule' : data.status === 'paused' ? 'Paused' :
+        data.status === 'running' ? 'Updating' : data.status === 'queued' ? 'Queued' :
+        overdue ? 'Waiting for collection' : data.status === 'failed' ? 'Refresh failed' :
+        data.status === 'degraded' ? 'Partial update' : '';
+      const next = !label || label === 'Partial update' || label === 'Refresh failed';
+      const time = data?.last_success_at;
+      view.saved.textContent = time ? 'Last success ' + formatTime(time, 'Asia/Kolkata', true) :
+        data ? 'No successful update yet' : '';
+      view.saved.title = Number.isFinite(nextAt) ? 'Scheduled for ' + formatTime(data.next_at, 'Asia/Kolkata', true) : '';
       if (view.countdown) {
-        view.countdown.textContent = 'Updates in ' + countdown;
+        view.countdown.textContent = [label, next ? 'Next check in ' + countdown : ''].filter(Boolean).join(' · ');
       } else {
-        $('cron-news-title').textContent = 'Next update in';
-        $('cron-news-clock').textContent = countdown;
-        $('cron-news-seconds').textContent = '↻';
-        $('cron-news-ring').style.setProperty('--cron-progress', (seconds * 1000 / interval * 100) + '%');
+        $('cron-news-title').textContent = label || 'Next check in';
+        $('cron-news-clock').textContent = next ? countdown : '';
+        $('cron-news-seconds').textContent = pending ? '…' : '↻';
+        $('cron-news-ring').style.setProperty('--cron-progress', (next ? Math.min(100,seconds * 1000 / interval * 100) : 0) + '%');
       }
       if (!data) continue;
       const active = !document.getElementById('panel-' + panel).hidden;
@@ -2138,20 +2162,8 @@ refreshAll();
       const newerSnapshot = panel === 'news' && Number.isFinite(Date.parse(data.snapshot_version)) &&
         (!state.news?.cache?.updated_at || Date.parse(data.snapshot_version) > Date.parse(state.news.cache.updated_at));
       if (newerSnapshot || (data.last_success_at && loaded[panel] !== data.last_success_at)) reload(panel, data).catch(() => {});
-      if (panel === 'telegram' && Date.now() >= nextXScheduleCheck) {
-        const due = nextBoundary - interval;
-        const currentRunFinished = data.boundary >= due && !pending;
-        if (!currentRunFinished && now - due <= 90000) {
-          nextXScheduleCheck = Date.now() + 15000;
-          check();
-        }
-      }
-      if (panel === 'news' && Date.now() >= nextEarlyScheduleCheck) {
-        const next = Date.parse(data.next_at);
-        const due = next - data.interval_seconds * 1000;
-        const awaitingRun = data.boundary < due || ['queued', 'running'].includes(data.status);
-        if (now >= next || (now >= due && now - due <= 75000 && awaitingRun)) check();
-      }
+      if (Date.now() >= nextEarlyScheduleCheck && navigator.onLine && !unavailable &&
+          data.status !== 'paused' && (pending || overdue) && now - (nextBoundary - interval) <= 90000) check();
     }
   }
   async function check() {
@@ -2161,11 +2173,16 @@ refreshAll();
     try {
       const response = await fetch('/api/schedule', { cache: 'no-store', signal: AbortSignal.timeout(12000) });
       if (!response.ok) throw new Error('Schedule unavailable');
-      status = await response.json(); offset = Date.parse(status.server_time) - Date.now();
-    } catch { /* Continue counting from the configured schedule until the next successful sync. */ }
+      const body = await response.json();
+      if (!body.datasets || !Number.isFinite(Date.parse(body.server_time))) throw new Error('Invalid schedule');
+      status = body;
+      offset = Date.parse(status.server_time) - Date.now();
+      unavailable = false;
+    } catch { unavailable = true; }
     finally { checking = false; draw(); }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  window.addEventListener('online', check);
   draw();
   setInterval(draw, 1000); setInterval(check, 60000); check();
 })();

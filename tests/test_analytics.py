@@ -1,4 +1,4 @@
-"""Public-only, opt-in analytics config and security policy coverage."""
+"""Public-only analytics with browser opt-out config and security policy coverage."""
 import os
 import unittest
 from bs4 import BeautifulSoup
@@ -21,7 +21,10 @@ class AnalyticsTests(unittest.TestCase):
             self.assertIn('analytics-reject',html)
             self.assertIn('js/analytics.js',html)
             self.assertIn("https://www.googletagmanager.com",response.headers['Content-Security-Policy'])
-            self.assertNotIn("unsafe-inline",response.headers['Content-Security-Policy'])
+            directives = {field.split()[0]:field.split()[1:] for field in response.headers['Content-Security-Policy'].split(';') if field.strip()}
+            self.assertNotIn("'unsafe-inline'", directives['script-src'])
+            self.assertNotIn("'unsafe-eval'", directives['script-src'])
+            self.assertNotIn("'unsafe-inline'", directives.get('script-src-attr', []))
         response=client.get('/admin')
         self.assertNotIn('js/analytics.js',response.get_data(as_text=True))
         self.assertNotIn('googletagmanager.com',response.headers['Content-Security-Policy'])

@@ -97,6 +97,11 @@ def google_site_verification():
 def legal_page(page):
     saved = current_app.extensions['site_settings'].value
     custom = saved.get('policies', {}).get(page)
+    if custom and page == 'privacy':
+        # Preserve the owner's copy apart from the superseded dashboard claim.
+        custom = custom.replace(
+            'The current public dashboard has no advertising or third-party analytics scripts and does not set a public visitor login cookie.',
+            'The public dashboard may load Google AdSense and does not set a public visitor login cookie.')
     updated = datetime.fromisoformat(saved['audit'][0]['at']).astimezone(ZoneInfo('Asia/Kolkata')).strftime('%d %B %Y') if custom and saved.get('audit') else PAGES[page].get('updated', UPDATED)
     return render_template('legal.html', page=page, document=PAGES[page], pages=PAGES,
                            updated=updated, contact=site_values()['email'], custom_text=custom)
@@ -125,10 +130,17 @@ def news_version():
     """Cheap change detection for open dashboards; never fetch publishers."""
     sync_shared_news()
     metadata = current_app.extensions['market_cache'].inspect('news')
+    schedule = current_app.extensions['scheduled_news'].public_status()
+    if 'shared_news' in current_app.extensions:
+        saved = shared_public_feed('schedule')
+        payload = saved.get_json() if saved.status_code == 200 else {}
+        row = (payload or {}).get('datasets', {}).get('news')
+        schedule = ({**row, 'server_time': payload.get('server_time'), 'timezone': 'Asia/Kolkata'}
+                    if row else {'status': 'unknown', 'timezone': 'Asia/Kolkata', 'server_time': now_iso()})
     return jsonify(version=metadata['updated_at'], photos_enabled=site_values().get('rss_images_enabled', True),
                    news_alerts_enabled=site_values().get('news_alerts_enabled', False),
                    tab_themes_enabled=site_values().get('tab_themes_enabled', True),
-                   schedule=current_app.extensions['scheduled_news'].public_status())
+                   schedule=schedule)
 
 
 @api.get('/market-data/version')
@@ -139,6 +151,8 @@ def market_data_version():
         metadata = shared.get_json()
         if isinstance(metadata, dict) and all(key in metadata for key in ('quotes', 'events', 'server_time')):
             return shared
+    if 'shared_news' in current_app.extensions:
+        return jsonify(status='unavailable', server_time=now_iso()), 503
     cache = current_app.extensions['market_cache']
     scheduler = current_app.extensions['scheduled_market_data']
     now = now_iso()
@@ -147,6 +161,8 @@ def market_data_version():
         tab_themes_enabled=site_values().get('tab_themes_enabled', True),
         quotes={'version': cache.inspect('quotes')['updated_at'],
                 'schedule': scheduler.public_status('quotes')},
+        commodities={'version': cache.inspect('quotes')['updated_at'],
+                     'schedule': scheduler.public_status('quotes')},
         events={'version': cache.inspect('events')['updated_at'],
                 'schedule': scheduler.public_status('events')},
     )
@@ -332,6 +348,14 @@ def shared_snapshot_or_local(name, item_key, params=None):
                     return response
             elif has_items:
                 return response
+    if 'shared_news' in current_app.extensions:
+        # An empty, successfully checked calendar is valid. Visitors never
+        # start a second provider lookup while the scheduled collector is down.
+        if response.status_code == 200 and isinstance(payload, dict) and isinstance(payload.get(item_key), list):
+            return response
+        missing = jsonify(status='unavailable', error={'message':'Saved data temporarily unavailable'})
+        missing.status_code = 503
+        return missing
     result = current_app.extensions['background_reads'].snapshot(name)
     response = jsonify(result)
     response.status_code = 503 if result['status'] == 'unavailable' else 200
@@ -428,8 +452,26 @@ def telegram():
 def health():
     cache = current_app.extensions['market_cache']
     states = {name: service(name).health() for name in ('quotes', 'news', 'events', 'weekly')}
-    unhealthy = any(s['status'] in ('degraded', 'unavailable') for s in states.values())
-    return jsonify(status='degraded' if unhealthy else 'ok', phase=7, timestamp=now_iso(),
+    for name, row in states.items():
+        timestamp = row.get('updated_at')
+        try:
+            age = int(datetime.now().timestamp() - datetime.fromisoformat(timestamp).timestamp())
+        except (TypeError, ValueError, OverflowError, OSError):
+            age = None
+        row['age_seconds'] = age
+        row['fresh'] = age is not None and 0 <= age <= service(name).ttl
+        if row['status'] == 'ok' and not row['fresh']:
+            row['status'] = 'stale'
+    if 'shared_news' in current_app.extensions:
+        shared = shared_public_feed('health')
+        data = shared.get_json() if shared.status_code == 200 else None
+        if isinstance(data, dict) and isinstance(data.get('providers'), dict) and 'commodities' in data['providers']:
+            return jsonify({**data, 'local_news':states['news'], 'service':'up',
+                            'status':'ok' if data.get('status') == 'ok' and states['news']['status'] == 'ok' else 'degraded'})
+        return jsonify(status='degraded', service='up', timestamp=now_iso(), shared_data='unknown',
+                       display_timezone='Asia/Kolkata', local_news=states['news'])
+    unhealthy = any(s['status'] != 'ok' for s in states.values())
+    return jsonify(status='degraded' if unhealthy else 'ok', service='up', phase=7, timestamp=now_iso(),
                    display_timezone='Asia/Kolkata', providers=states,
                    background= current_app.extensions['background_reads'].status(),
                    cache={'backend': 'memory', 'scope': 'process',

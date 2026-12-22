@@ -43,7 +43,8 @@ class AdminTests(unittest.TestCase):
         value['policies']={'terms':'Custom policy text. '+('Terms for testing. '*5)}
         self.app.extensions['site_settings'].accept(value)
         home=self.client.get('/').get_data(as_text=True)
-        self.assertIn('<title>Custom News</title>',home)
+        self.assertIn('Custom News<span class="brand-caption">',home)
+        self.assertIn('<title>Latest Financial Market News | News69</title>',home)
         self.assertNotIn('id="source-reuters"',home)
         self.assertEqual(self.app.extensions['market_services']['telegram'].ttl,5)
         self.assertIn('Custom policy text.',self.client.get('/terms').get_data(as_text=True))

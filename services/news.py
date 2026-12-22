@@ -354,12 +354,16 @@ class NewsService(CachedService):
             return parse_feed(response, feed)
         if response['status'] == 304:
             if not prior.get('body'): raise ValueError('Feed returned 304 without a cached document')
-            return parse_feed(prior['body'], feed)
+            # Recheck publication age, but a 304 did not collect a new document.
+            items = parse_feed(prior['body'], feed)
+            for item in items:
+                item['collected_at'] = prior.get('collected_at') or item['collected_at']
+            return items
         items = parse_feed(response['body'], feed)
         # Bound retained XML across all sources to 12 MB.
         if len(response['body']) <= 1024*1024:
             with self.documents_lock:
-                self.feed_documents[key] = response
+                self.feed_documents[key] = {**response, 'collected_at': items[0]['collected_at']}
                 while sum(len(v.get('body',b'')) for v in self.feed_documents.values()) > 12*1024*1024 or len(self.feed_documents)>80:
                     self.feed_documents.pop(next(iter(self.feed_documents)))
         return items

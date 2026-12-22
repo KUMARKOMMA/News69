@@ -112,3 +112,49 @@ test('failed feeds retain only their own recent data and do not advance last suc
   assert.equal((await collectNews()).sources[0].consecutive_failures, 2);
   assert.deepEqual(calls.map(call => call[0]), ['feed', 'feed', 'feed', 'feed']);
 });
+
+test('IST boundaries, five-minute input steps, pauses and freshness', async () => {
+  const { entry, backend } = await fixture();
+  const schedule = await entry('cloudflare/schedules.mjs');
+  const values = {news:300, markets:300, commodities:900, events:10800, weekly:43200, telegram:300};
+  assert.throws(() => schedule.validateIntervals({...values, markets:420}), /five-minute/);
+  assert.equal(schedule.validateIntervals(values).weekly, 43200);
+  const now = Date.parse('2026-12-22T06:28:00Z');
+  backend.setJSON('admin:state', {settings:{collection_intervals:values,tab_access:{tabs:{telegram:false}}}});
+  for (const key of Object.keys(values)) backend.setJSON('snapshot:schedule:'+key, {
+    last_success_at:'2026-12-22T06:18:00Z', status:key === 'events' ? 'queued' : 'ok'
+  });
+  const {datasets,timezone} = await schedule.scheduleStatus(now);
+  assert.equal(timezone,'Asia/Kolkata');
+  for (const section of ['markets','commodities','events','weekly','news']) {
+    assert.equal(datasets[section].next_at, '2026-12-22T06:30:00.000Z'); // 12 noon IST
+  }
+  assert.equal(datasets.telegram.status,'paused');
+  assert.equal(datasets.telegram.next_at,null);
+  assert.equal(datasets.events.status,'queued');
+  assert.equal(datasets.events.age_seconds,600);
+  assert.equal(datasets.markets.fresh,false);
+  assert.equal(datasets.commodities.fresh,true);
+});
+
+test('extra queue slots drain a simultaneous five-tab burst without duplicate jobs', async () => {
+  const { entry, backend, calls } = await fixture();
+  const { default: worker } = await entry('cloudflare/worker.mjs');
+  const start = Math.floor(Date.now()/300000)*300000;
+  backend.setJSON('admin:state', {sources:[],settings:{collection_intervals:{
+    news:300,markets:300,commodities:900,events:10800,weekly:43200,telegram:300
+  }}});
+  const options = {NEWS69_TELEGRAM_CRON_FROM:'2020-01-01T00:00:00.000Z'};
+  const run = minute => worker.scheduled({scheduledTime:start+minute*60000,cron:'* * * * *'}, options);
+  await run(0);
+  assert.equal(backend.get('jobs:background-queue').length,3);
+  await run(1);
+  await run(2);
+  await run(3);
+  await run(4);
+  assert.equal(backend.get('jobs:background-queue').length,0);
+  assert.deepEqual(calls.filter(([name])=>name==='quotes').map(([,tab])=>tab),['markets','assets']);
+  for(const name of ['events','weekly','sync','email']) assert.equal(calls.filter(call=>call[0]===name).length,1);
+  assert.equal(calls.filter(call=>call[0]==='runPublishing').length,5);
+  assert.equal(backend.get('snapshot:schedule:news').status,'failed');
+});

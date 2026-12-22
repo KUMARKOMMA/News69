@@ -112,8 +112,9 @@ async function earnings(symbol) {
     const date = new Date(stamp * 1000).toLocaleDateString("en-CA", { timeZone: timezone });
     return { id: `earnings-${symbol}-${date}`, title: `${symbol.replace(/\.(NS|BO)$/, "")} earnings`, kind: "earnings", region: india ? "India" : "US", date, starts_at: null, timezone, source: "Yahoo Finance", source_url: `https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}/calendar/`, status: "estimated", note: "Provider estimate; confirm with company investor relations.", verified_at: nowIso() };
   });
-  if (!events.length) throw new Error("No earnings dates returned");
-  return events;
+  const upcomingDates = upcoming(events);
+  if (!upcomingDates.length) throw new Error("No earnings dates returned");
+  return upcomingDates;
 }
 
 async function indiaEarnings() {
@@ -131,11 +132,21 @@ async function indiaEarnings() {
 }
 
 
+function calendarError(error) {
+  const message = String(error?.message || '');
+  const status = /HTTP (\d{3})/.exec(message);
+  if (status) return 'HTTP_' + status[1];
+  if (message === 'No earnings dates returned') return 'NoUpcomingDate';
+  if (/Invalid earnings calendar/.test(message) || error?.name === 'SyntaxError') return 'InvalidCalendar';
+  return error?.name === 'TimeoutError' ? 'Timeout' : 'ProviderUnavailable';
+}
+
 async function nasdaqEarnings() {
   const today = localDate("America/New_York");
   const days = Array.from({length:14}, (_, i) => new Date(Date.parse(today + "T12:00:00Z") + i * 86400000).toISOString().slice(0,10));
   const events = [];
   let checked = 0;
+  const failures = {}, checkedDates = new Set();
   // Bound provider concurrency; fetch each day once for all configured symbols.
   for (let i = 0; i < days.length; i += 3) {
     await Promise.all(days.slice(i, i+3).map(async date => {
@@ -146,6 +157,7 @@ async function nasdaqEarnings() {
         const emptyDay = rows === null && payload?.status?.rCode === 200 && Boolean(payload?.data?.asOf);
         if (!Array.isArray(rows) && !emptyDay) throw new Error("Invalid earnings calendar");
         checked++;
+        checkedDates.add(date);
         for (const row of rows || []) {
           const symbol = String(row.symbol || "").toUpperCase();
           if (!EARNINGS_SYMBOLS.includes(symbol)) continue;
@@ -154,10 +166,13 @@ async function nasdaqEarnings() {
             source_url:"https://www.nasdaq.com/market-activity/earnings",
             status:"estimated", verified_at:nowIso(), note:"Nasdaq calendar estimate; confirm with company investor relations. Fallback coverage: next 14 days."});
         }
-      } catch { /* Partial calendar coverage remains labelled. */ }
+      } catch (error) {
+        const reason = calendarError(error);
+        failures[reason] = (failures[reason] || 0) + 1;
+      }
     }));
   }
-  return {events, complete:checked === days.length, checked};
+  return {events, complete:checked === days.length, checked, failures, checkedDates};
 }
 
 export async function getEvents(force = false) {
@@ -167,8 +182,9 @@ export async function getEvents(force = false) {
   }
   const banks = await Promise.all(Object.keys(BANKS).map((bank) => bankLoad(bank, previous)));
   const symbols = await Promise.all(EARNINGS_SYMBOLS.map(async (symbol) => {
-    try { return { events: await earnings(symbol), source: { name: `${symbol} earnings`, status: "ok", checked_at: nowIso() } }; }
-    catch { return { events: (previous?.events || []).filter((event) => event.id.startsWith(`earnings-${symbol}-`)).map(event => ({...event, status:"stale"})), source: { name: `${symbol} earnings`, status: "unavailable", checked_at: nowIso() } }; }
+    const region = /\.(NS|BO)$/.test(symbol) ? 'India' : 'US';
+    try { return { events: await earnings(symbol), source: { region, name: `${symbol} earnings`, status: "ok", checked_at: nowIso() } }; }
+    catch (error) { return { events: (previous?.events || []).filter((event) => event.id.startsWith(`earnings-${symbol}-`)).map(event => ({...event, status:"stale"})), source: { name: `${symbol} earnings`, region, primary_failure:calendarError(error), status: "unavailable", checked_at: nowIso() } }; }
   }));
   const failedUS = symbols.filter((group, index) => group.source.status !== "ok" && !/\.(NS|BO)$/.test(EARNINGS_SYMBOLS[index]));
   if (failedUS.length) {
@@ -176,13 +192,14 @@ export async function getEvents(force = false) {
     for (const group of failedUS) {
       const symbol = group.source.name.split(" ")[0];
       const found = fallback.events.filter(event => event.id.startsWith("earnings-" + symbol + "-"));
-      if (found.length || fallback.complete) {
-        const merged = new Map(group.events.map(event => [event.id, event]));
-        for (const event of found) merged.set(event.id, event);
-        group.events = [...merged.values()];
-        group.source = {name:symbol + " earnings (Nasdaq fallback)", status:fallback.complete ? "ok" : "partial", checked_at:nowIso(),
-          note:`Yahoo unavailable. Nasdaq checked ${fallback.checked} of 14 days; dates beyond that window are not covered.`};
-      }
+      // Only supersede saved estimates for dates the fallback actually checked.
+      group.events = group.events.filter(event => !fallback.checkedDates.has(event.date));
+      group.events.push(...found);
+      group.source = {...group.source, name:symbol + ' earnings (Nasdaq fallback)',
+        status:fallback.complete ? 'ok' : fallback.checked ? 'partial' : 'unavailable',
+        region:'US', days_checked:fallback.checked, fallback_failures:fallback.failures,
+        checked_at:nowIso(), note:'Yahoo did not supply a usable date. Nasdaq checked ' +
+          fallback.checked + ' of 14 days. Dates beyond this window are unconfirmed.'};
     }
   }
   let india = { events: [], source: { name: "India earnings (NSE)", status: "unavailable", checked_at: nowIso() } };
@@ -193,7 +210,8 @@ export async function getEvents(force = false) {
   const sources = groups.map((group) => group.source);
   const good = sources.filter((item) => item.status === "ok").length;
   const result = { events, sources, updated_at: good ? nowIso() : previous?.updated_at || null, status: good === sources.length ? "ok" : events.length ? "degraded" : "unavailable" };
-  if (good || !previous) await writeJSON("market:events", result);
+  // Persist failure metadata too. An unsuccessful check never advances updated_at.
+  await writeJSON("market:events", result);
   return result;
 }
 

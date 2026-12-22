@@ -1,53 +1,44 @@
-"""Paged Telegram reads share one verification and detect removals and edits."""
-import unittest
+"""Check the current read-only Render-to-Worker feed boundary without network."""
+from io import BytesIO
+import json
+from unittest import TestCase
 from unittest.mock import patch
+from urllib.error import URLError
 from app import create_app
 
-class TelegramBandwidthTests(unittest.TestCase):
-    def setUp(self):
-        self.app = create_app({'TESTING': True})
-        self.client = self.app.test_client()
-        self.payload = {'status': 'ok', 'channel': 'news69k', 'items': [
-            {'id': str(i), 'text': 'post ' + str(i), 'published_at': None}
-            for i in range(1, 26)]}
 
-    def test_version_is_small_and_pages_share_one_upstream_read(self):
-        import json
-        with patch('services.telegram.fetch', return_value=json.dumps(self.payload).encode()) as upstream:
+class TelegramBandwidthTests(TestCase):
+    def setUp(self):
+        self.client = create_app({'TESTING':True}).test_client()
+
+    def test_page_and_version_forward_only_allowed_parameters(self):
+        rows = [{'id':str(i)} for i in range(21,26)]
+        with patch('app.urlopen', side_effect=[BytesIO(b'{"version":"v1"}'),
+                    BytesIO(json.dumps({'items':rows,'total':25,'version':'v1'}).encode())]) as read:
             meta = self.client.get('/api/telegram/version').json
             self.assertNotIn('items', meta)
-            first = self.client.get('/api/telegram?page=1').json
-            third = self.client.get('/api/telegram?page=3').json
-            self.assertEqual(len(first['items']), 10)
-            self.assertEqual(len(third['items']), 5)
-            self.assertEqual(first['total'], 25)
-            self.assertEqual(first['version'], meta['version'])
-            self.assertEqual(upstream.call_count, 1)
-            self.client.get('/api/telegram?page=1&refresh=1')
-            self.assertEqual(upstream.call_count, 1)
+            page = self.client.get('/api/telegram?page=3&refresh=1', headers={'Authorization':'private'}).json
+            self.assertEqual(page['items'], rows)
+            self.assertEqual(page['version'], meta['version'])
+            first, last = [call.args[0] for call in read.call_args_list]
+            self.assertTrue(first.full_url.endswith('/api/telegram/version'))
+            self.assertTrue(last.full_url.endswith('/api/telegram?page=3'))
+            self.assertIsNone(last.get_header('Authorization'))
 
-    def test_edits_deletions_expiry_and_invalid_page(self):
-        service = self.app.extensions['market_services']['telegram']
-        cache = self.app.extensions['market_cache']
-        value = {'status': 'ok', 'channel': 'news69k', 'items': self.payload['items']}
-        cache.set('telegram', value, 10)
-        initial = self.client.get('/api/telegram/version').json['version']
-        value['items'][0]['text'] = 'edited'
-        cache.set('telegram', value, 10)
-        self.assertNotEqual(initial, self.client.get('/api/telegram/version').json['version'])
-        value['items'] = value['items'][:1]
-        cache.set('telegram', value, 10)
-        page = self.client.get('/api/telegram?page=999').json
-        self.assertEqual(page['page'], 1)
-        self.assertEqual(page['total'], 1)
-        value['items'][0]['expires_at'] = '2000-01-01T00:00:00+00:00'
-        cache.set('telegram', value, 10)
-        self.assertEqual(self.client.get('/api/telegram?page=1').json['total'], 0)
-        self.assertEqual(self.client.get('/api/telegram?page=nope').status_code, 400)
+    def test_edits_deletions_and_invalid_page(self):
+        replies = [BytesIO(json.dumps({'items':items}).encode()) for items in (
+            [{'id':'1','text':'original'}], [{'id':'1','text':'edited'}], [])]
+        with patch('app.urlopen', side_effect=replies) as read:
+            for expected in ('original','edited',None):
+                rows = self.client.get('/api/telegram?page=1').json['items']
+                self.assertEqual(rows[0]['text'] if rows else None, expected)
+            for param in ['nope','0','-2']:
+                self.assertEqual(self.client.get('/api/telegram?page='+param).status_code,400)
+            self.assertEqual(read.call_count, 3)
 
     def test_unavailable_version_does_not_expose_old_posts(self):
-        with patch('services.telegram.fetch', side_effect=TimeoutError):
+        with patch('app.urlopen', side_effect=URLError('fixture outage')):
             response = self.client.get('/api/telegram/version')
-            self.assertEqual(response.status_code, 503)
-            self.assertNotIn('items', response.json)
-            self.assertNotIn('ETag', response.headers)
+            self.assertEqual(response.status_code,503)
+            self.assertNotIn('items',response.json)
+            self.assertNotIn('ETag',response.headers)

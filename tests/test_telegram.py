@@ -1,5 +1,6 @@
 """Public Telegram parsing, cache fallback and API checks."""
 import unittest
+from io import BytesIO
 from unittest.mock import patch
 from services.telegram import parse_posts, TelegramService
 from services.cache import MemoryTTLCache
@@ -44,7 +45,7 @@ class TelegramTests(unittest.TestCase):
     def test_api(self):
         app = create_app({'TESTING':True})
         service = app.extensions['market_services']['telegram']
-        with patch.object(service, 'snapshot', return_value={'status':'ok','items':[]}):
+        with patch('app.urlopen', return_value=BytesIO(b'{"status":"ok","items":[]}')):
             self.assertEqual(app.test_client().get('/api/telegram').status_code, 200)
         page = app.test_client().get('/').get_data(as_text=True)
         self.assertIn('id="tab-telegram"', page)
@@ -78,10 +79,16 @@ class TelegramTests(unittest.TestCase):
         self.assertEqual(result['items'], [])
         self.assertEqual(service.snapshot()['items'], [])
 
-    def test_refresh_query_uses_manual_path(self):
-        app=create_app({'TESTING':True})
-        service=app.extensions['market_services']['telegram']
-        with patch.object(service,'refresh_now',return_value={'status':'ok','items':[]}) as refresh:
-            self.assertEqual(app.test_client().get('/api/telegram?refresh=1').status_code,200)
-            refresh.assert_called_once()
-
+    def test_refresh_query_is_read_only_and_post_requires_origin(self):
+        from dashboard_pages import ORIGIN
+        app = create_app({'TESTING':True, 'NEWS69_ADMIN_BRIDGE_SECRET':'fixture-'*6})
+        client = app.test_client()
+        with patch('app.urlopen', return_value=BytesIO(b'{"status":"ok","items":[]}')) as read, patch('app.build_opener') as opener:
+            self.assertEqual(client.get('/api/telegram?refresh=1').status_code, 200)
+            self.assertEqual(read.call_args.args[0].full_url.split('/')[-1], 'telegram')
+            self.assertEqual(client.post('/api/telegram/refresh').status_code, 403)
+            opener.assert_not_called()
+            opener.return_value.open.return_value = BytesIO(b'{"status":"ok","imported":1}')
+            response = client.post('/api/telegram/refresh',headers={'Origin':ORIGIN,'X-News69-Refresh':'1'})
+            self.assertEqual(response.json['imported'], 1)
+            self.assertEqual(opener.return_value.open.call_args.args[0].method, 'POST')

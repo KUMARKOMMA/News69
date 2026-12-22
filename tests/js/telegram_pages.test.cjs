@@ -2,11 +2,11 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 function node(tag,cls='',text=''){return {tag,className:cls,textContent:text,dataset:{},children:[],get childNodes(){return this.children;},attrs:{},value:'',events:{},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},setAttribute(k,v){this.attrs[k]=v;},contains(n){return this.children.includes(n);},scrollIntoView(){},addEventListener(k,v){this.events[k]=v;}};}
 const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,node('div'));return nodes.get(id);};
-const ctx=vm.createContext({$,element:node,node,formatTime:t=>t,link:(url,label,cls)=>node('a',cls,label),document:{getElementById:$,activeElement:null,createElement:tag=>node(tag),createTextNode:text=>node('text','',text)},Date,Math,Number,telegram:{moderation:{default_expiry_minutes:30}}});
+const ctx=vm.createContext({$,window:{scrollTo:({top})=>assert.equal(top,0)},element:node,node,formatTime:t=>t,link:(url,label,cls)=>node('a',cls,label),document:{getElementById:$,activeElement:null,createElement:tag=>node(tag),createTextNode:text=>node('text','',text)},Date,Math,Number,telegram:{moderation:{default_expiry_minutes:30}}});
 const run=s=>vm.runInContext(s,ctx);
 vm.runInContext(fs.readFileSync('static/js/pagination.js','utf8'),ctx);
 let source=fs.readFileSync('static/js/app.js','utf8');
-run(source.slice(source.indexOf('let telegramItems ='),source.indexOf('async function refreshTelegram(')));
+run(source.slice(source.indexOf('let telegramItems ='),source.indexOf('let telegramLoad =')));
 run("telegramItems=Array.from({length:21},(_,i)=>({id:String(i),text:'Post '+i}));renderTelegramPosts();");
 assert.equal($('telegram-posts').children.length,10);assert.equal($('telegram-previous').disabled,true);
 $('telegram-next').events.click();assert.equal($('telegram-posts').children.length,10);

@@ -3,8 +3,6 @@ from email.message import Message
 from io import BytesIO
 from unittest import TestCase, main
 from unittest.mock import patch
-from flask import Flask
-from services.cloudflare_admin import install_cloudflare_admin
 
 
 class Upstream(BytesIO):
@@ -17,14 +15,20 @@ class Upstream(BytesIO):
 
 class GatewayTests(TestCase):
     def setUp(self):
-        app = Flask(__name__)
+        from app import create_app
         self.origin = 'https://news69-kumar2.onrender.com'
-        app.config.update(NEWS69_CLOUDFLARE_ADMIN=True, ADMIN_ORIGIN=self.origin)
-        install_cloudflare_admin(app)
+        app = create_app({'TESTING':True, 'NEWS69_CLOUDFLARE_ADMIN':True, 'ADMIN_ORIGIN':self.origin,
+                          'NEWS69_ADMIN_BRIDGE_SECRET':'fixture-'*6, 'NEWS69_D1_SETTINGS_TOKEN':'fixture-d1-'*4})
         self.client = app.test_client()
+        with patch('services.cloudflare_admin.build_opener') as opener:
+            self.assertEqual(self.client.get('/admin/api/state').status_code,401)
+            opener.assert_not_called()
+        app.extensions['admin_sessions']['example'] = 4102444800
+        with self.client.session_transaction() as session:
+            session.update(owner_until=4102444800, sid='example', csrf='test')
 
     def test_reader_uses_only_cloudflare_session(self):
-        self.client.set_cookie('__Host-news69_admin', 'local-only')
+        self.assertIsNotNone(self.client.get_cookie('__Host-news69_admin'))
         self.client.set_cookie('__Host-news69_cf_admin', 'worker-session')
         with patch('services.cloudflare_admin.build_opener') as opener:
             opener.return_value.open.return_value = Upstream(401)
@@ -50,7 +54,7 @@ class GatewayTests(TestCase):
         reply.headers['Set-Cookie']='__Host-news69_login=opaque; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=600'
         with patch('services.cloudflare_admin.build_opener') as opener:
             opener.return_value.open.return_value = reply
-            cookie = self.client.get('/admin/api/login-config').headers['Set-Cookie']
+            cookie = self.client.get('/admin/api/status').headers['Set-Cookie']
             for part in ['__Host-news69_cf_login=opaque','Secure','HttpOnly','SameSite=Strict','Path=/']:
                 self.assertIn(part,cookie)
 

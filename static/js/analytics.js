@@ -51,13 +51,15 @@
   }
   function choose(value) {
     choice = value;
-    try { localStorage.setItem(key, value); } catch { /* Permission lasts for this page only. */ }
+    let saved = true;
+    try { localStorage.setItem(key, value); } catch { saved = false; }
     banner.hidden = true;
     if (value === 'granted') { status.textContent = 'Analytics allowed.'; start(); }
     else {
       window['ga-disable-' + id] = true;
       removeCookies(); status.textContent = 'Analytics off.';
     }
+    if (!saved) status.textContent += ' Storage is blocked. Your choice applies to this page only.';
   }
   document.getElementById('analytics-allow').addEventListener('click', () => choose('granted'));
   document.getElementById('analytics-reject').addEventListener('click', () => choose('denied'));

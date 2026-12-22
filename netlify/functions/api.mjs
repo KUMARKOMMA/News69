@@ -107,8 +107,17 @@ export default async (request, context) => {
     if (method === "GET" && path === "news/version") {
       const data = await readJSON("news:current", null);
       const job = await readJSON("jobs:news-refresh", null);
-      const settings=await site();const next=new Date((Math.floor(Date.now()/300000)+1)*300000).toISOString();
-      return jsonResponse({ version:data?.last_attempt_at||data?.updated_at||null, photos_enabled:settings.rss_images_enabled!==false, news_alerts_enabled:settings.news_alerts_enabled!==false, tab_themes_enabled:settings.tab_themes_enabled!==false, schedule:{status:job?.status||"waiting",last_success_at:job?.finished_at||data?.updated_at||null,server_time:new Date().toISOString(),next_scheduled_at:next,interval_seconds:300} });
+      const settings = await site();
+      const timing = await context?.scheduleStatus?.(Date.now(), ['news']);
+      const schedule = timing?.datasets.news || {
+        status: job?.status || 'waiting', last_success_at: job?.finished_at || data?.updated_at || null,
+        next_scheduled_at: new Date((Math.floor(Date.now() / 300000) + 1) * 300000).toISOString(),
+        interval_seconds: 300
+      };
+      return jsonResponse({ version:data?.last_attempt_at || data?.updated_at || null,
+        photos_enabled:settings.rss_images_enabled !== false, news_alerts_enabled:settings.news_alerts_enabled !== false,
+        tab_themes_enabled:settings.tab_themes_enabled !== false,
+        schedule:{...schedule, timezone:'Asia/Kolkata', server_time:timing?.server_time || new Date().toISOString()} });
     }
     if (method === "GET" && path === "news/history") {
       if (url.searchParams.has("story") && !/^[a-zA-Z0-9_-]{1,80}$/.test(url.searchParams.get("story"))) return responseError("Invalid story ID");
@@ -195,9 +204,21 @@ export default async (request, context) => {
     }
     if (method === "GET" && path === "telegram/version") {const data=await (context?.scheduledSnapshotsOnly ? managedTelegramSnapshot() : publicTelegram());return jsonResponse({version:createHash("sha256").update(JSON.stringify(data)).digest("hex"),updated_at:data.updated_at,status:data.status,note:data.note},data.status==="unavailable"?503:200);}
     if (method === "GET" && path === "market-data/version") {
-      const settings=await site(),quotes=context?.scheduledSnapshotsOnly ? await readJSON("market:quotes:markets",null) : await readJSON("market:quotes",null),events=await readJSON("market:events",null);
-      const scope=(value,seconds)=>({version:value?.updated_at||null,schedule:{interval_seconds:seconds,next_scheduled_at:new Date((Math.floor(Date.now()/(seconds*1000))+1)*seconds*1000).toISOString()}});
-      return jsonResponse({server_time:new Date().toISOString(),tab_themes_enabled:settings.tab_themes_enabled!==false,quotes:scope(quotes,Number(settings.quotes_seconds)||60),events:scope(events,21600)});
+      const [settings, timing, markets, assets, events] = await Promise.all([
+        site(), context?.scheduleStatus?.(Date.now(), ['markets','commodities','events']),
+        readJSON(context?.scheduledSnapshotsOnly ? 'market:quotes:markets' : 'market:quotes', null),
+        context?.scheduledSnapshotsOnly ? readJSON('market:quotes:assets', null) : null,
+        readJSON('market:events', null)
+      ]);
+      const scope = (name, snapshot) => ({
+        version: snapshot?.updated_at || null,
+        schedule: timing?.datasets[name] || {status:'unknown', next_scheduled_at:null,
+          last_success_at:snapshot?.updated_at || null}
+      });
+      const quotes = scope('markets', markets);
+      return jsonResponse({server_time:timing?.server_time || new Date().toISOString(), timezone:'Asia/Kolkata',
+        tab_themes_enabled:settings.tab_themes_enabled !== false, quotes, markets:quotes,
+        commodities:scope('commodities', context?.scheduledSnapshotsOnly ? assets : markets), events:scope('events', events)});
     }
     if (method === "GET" && path === "telegram") {
       const all=await (context?.scheduledSnapshotsOnly ? managedTelegramSnapshot() : publicTelegram()),version=createHash("sha256").update(JSON.stringify(all)).digest("hex");
@@ -255,10 +276,30 @@ export default async (request, context) => {
       return jsonResponse({ status: state?.status || "unavailable", updated_at: state?.updated_at || null, last_attempt_at: state?.last_attempt_at || null });
     }
     if (method === "GET" && path === "health") {
-      const [news, quotes, events] = await Promise.all([readJSON("news:current", null), readJSON(context?.scheduledSnapshotsOnly ? "market:quotes:markets" : "market:quotes", null), readJSON("market:events", null)]);
-      const providers = { news: { status: news?.status || "unavailable", updated_at: news?.updated_at || null }, quotes: { status: quotes?.status || "unavailable", updated_at: quotes?.updated_at || null }, events: { status: events?.status || "unavailable", updated_at: events?.updated_at || null }, weekly: { status: context?.scheduledSnapshotsOnly ? "scheduled" : "on-demand" } };
-      const unhealthy = Object.values(providers).some((value) => ["degraded", "unavailable"].includes(value.status));
-      return jsonResponse({ status: unhealthy ? "degraded" : "ok", phase: 8, timestamp: new Date().toISOString(), display_timezone: "Asia/Kolkata", providers, background: { platform: context?.scheduler || "Netlify Scheduled Functions", schedule: "*/5 * * * *" }, cache: { backend: context?.storage || "Netlify Blobs", scope: "shared durable store" } });
+      const now = Date.now();
+      const timing = await context?.scheduleStatus?.(now);
+      const keys = {news:'news:current', markets:timing ? 'market:quotes:markets' : 'market:quotes',
+        commodities:timing ? 'market:quotes:assets' : 'market:quotes', events:'market:events',
+        weekly:weeklySnapshotKey(), telegram:'telegram:public-snapshot'};
+      const providers = Object.fromEntries(await Promise.all(Object.entries(keys).map(async ([name, key]) => {
+        const snapshot = await readJSON(key, null);
+        const schedule = timing?.datasets[name];
+        const saved = name === 'telegram' && snapshot ? schedule?.last_success_at || snapshot.updated_at : snapshot?.updated_at;
+        const age = Number.isFinite(Date.parse(saved)) ? Math.floor((now - Date.parse(saved)) / 1000) : null;
+        const fresh = Boolean(schedule?.fresh && age !== null && age >= 0 && age <= schedule.interval_seconds);
+        const status = schedule?.status === 'paused' ? 'paused' : !snapshot || age === null ? 'unavailable' :
+          !schedule ? 'unknown' : !fresh ? 'stale' : schedule.status === 'failed' || schedule.status === 'degraded' ?
+          'degraded' : snapshot.status || 'unknown';
+        return [name, {status, updated_at:saved || null, age_seconds:age, fresh,
+          last_success_at:schedule?.last_success_at || null, collection_status:schedule?.status || 'unknown',
+          interval_seconds:schedule?.interval_seconds || null, next_at:schedule?.next_at || null}];
+      })));
+      const unhealthy = Object.values(providers).some(row => !['ok','paused'].includes(row.status));
+      return jsonResponse({ status:unhealthy ? 'degraded' : 'ok', service:'up', phase:8,
+        timestamp:new Date(now).toISOString(), display_timezone:'Asia/Kolkata', providers:{...providers, quotes:providers.markets},
+        background:{platform:context?.scheduler || 'Netlify Scheduled Functions', schedule:timing ? '* * * * *' : null,
+          collection_step_seconds:timing ? 300 : null},
+        cache:{backend:context?.storage || 'Netlify Blobs', scope:'shared durable store'} });
     }
     return responseError("Not found", 404);
   } catch (error) {
