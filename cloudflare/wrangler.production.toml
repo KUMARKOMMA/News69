@@ -1,3 +1,4 @@
+# Production reference for news69-worker. Use wrangler.toml for isolated preview work.
 name = "news69-worker"
 main = "production.mjs"
 compatibility_date = "2025-10-01"
@@ -14,8 +15,6 @@ cwd = "."
 
 [vars]
 NEWS69_RUNTIME_CONTEXT = "production"
-NEWS69_PUBLIC_URL = "https://news69-worker.kommasvjc.workers.dev"
-NEWS69_TIMER_DEMO = "false"
 EMAIL_DELIVERY_ENABLED = "true"
 NEWS69_PUBLISH_ENABLED = "true"
 NEWS69_DELIVERY_CUTOVER_READY = "true"
