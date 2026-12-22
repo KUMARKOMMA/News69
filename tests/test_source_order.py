@@ -8,7 +8,9 @@ from services.news import NewsService,parse_feed,story_timestamp
 from services.cache import MemoryTTLCache
 
 class SourceOrderTests(unittest.TestCase):
-    def test_recency_is_global_before_filters_and_limit(self):
+    @patch('services.news.datetime', wraps=datetime)
+    def test_recency_is_global_before_filters_and_limit(self, clock):
+        clock.now.return_value = datetime(2026, 11, 1, 12, tzinfo=timezone.utc)
         service=NewsService(MemoryTTLCache(),feeds=[Feed('one','One','https://one.test/rss','US'),Feed('two','Two','https://two.test/rss','India'),Feed('none','None','https://none.test/rss','Asia')])
         items=[dict(id='1',source_id='one',region='US',headline='Technology earnings',summary='',url='https://one.test/a',published_at='2026-10-31T09:00:00+00:00',updated_at='2026-11-01T06:00:00+00:00'),dict(id='2',source_id='two',region='India',headline='Nifty outlook',summary='',url='https://two.test/a',published_at='2026-11-01T05:00:00+00:00')]
         service.cache.set('news',dict(status='ok',items=items,sources=[]),300)

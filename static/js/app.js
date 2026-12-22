@@ -186,7 +186,10 @@ async function requestData(name, path, render, timeout = 90000, replace = false,
       if (sequence !== state.sequences[name]) return;
       state.lastPoll[name] = Date.now();
       state.failures[name] = false;
-      render(data);
+      if (name === 'news') {
+        await render(data, controller.signal);
+        if (sequence !== state.sequences[name]) return;
+      } else render(data);
       if (unchanged && name === 'news') {
         const notice = $('news-notice');
         notice.textContent += (notice.textContent ? ' ' : '') + 'You’re up to date with saved headlines.';
@@ -225,6 +228,9 @@ function showFailure(name) {
     }
   }
   if (name === "news") {
+    if (sharedStoryFromLocation() && !revealedStoryId) {
+      $('news-story-status').textContent = 'Could not load the shared story. Please retry.';
+    }
     $("refresh-news").disabled = false;
     $("refresh-news").textContent = "↻ Reload saved news";
     $("news-list").setAttribute("aria-busy", "false");
@@ -452,11 +458,13 @@ function rssStoryImage(item) {
 }
 
 
-function publicationTimestamp(value) {
+function publicationTimestamp(value, story = {}) {
   const wrapper = element('span', 'story-time story-timestamp');
   const date = value ? new Date(value) : null;
   if (!date || !Number.isFinite(date.getTime())) {
-    wrapper.textContent = 'Publication time unavailable';
+    const message = story.date_status === 'invalid' || value ? 'Publication date unreadable' : 'Publication date unavailable';
+    const collected = story.collected_at && Number.isFinite(Date.parse(story.collected_at));
+    wrapper.textContent = collected ? message + ' · Collected ' + formatTime(story.collected_at, 'Asia/Kolkata', true) : message;
     return wrapper;
   }
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -488,7 +496,7 @@ function storyCard(item, historical = false) {
     const tagClass = ["US", "Europe", "Asia", "India", "Macro"].includes(item.region) ? item.region.toLowerCase() : "macro";
     meta.append(element("span", "tag tag-" + tagClass, item.region), element("span", "", item.source));
     if (item.stale) meta.append(element("span", "status-label", "Cached"));
-    meta.append(publicationTimestamp(item.published_at));
+    meta.append(publicationTimestamp(item.published_at, item));
     for (const sector of (item.sectors || []).slice(0, 2)) meta.append(element('span', 'story-sector', sector));
     const title = element("h3");
     title.append(link(item.url, item.headline));
@@ -500,7 +508,9 @@ function storyCard(item, historical = false) {
     if (!genuineSummary(item) || document.body.dataset.articleAi === "true") card.dataset.needsSummary = "true";
     const arrow = element("span", "story-arrow", "↗"); arrow.setAttribute("aria-hidden", "true");
     card.append(arrow);
-    if (globalThis.News69Saved) card.append(globalThis.News69Saved.actions(item));
+    if (globalThis.News69Saved) card.append(globalThis.News69Saved.actions(item, {
+      filters: {source: state.source, sector: state.sector, region: state.region}
+    }));
     return card;
 }
 
@@ -519,6 +529,12 @@ function restoreNewsPreview() {
     if (!Number.isFinite(age) || age < 0 || age > 86400000 || !Array.isArray(cached.data?.items)) return;
     const items = cached.data.items.slice(0, 200);
     if (!items.length || items.some(item => !item || typeof item.id !== 'string' || typeof item.headline !== 'string' || typeof item.url !== 'string')) return;
+    // Never renumber a partial offline batch. Wait for a fresh result if it aged out.
+    const now = Date.now();
+    if (items.some(item => {
+      const stamp = Date.parse(item.published_at || item.updated_at);
+      return Number.isFinite(stamp) && (stamp < now - 7 * 86400000 || stamp > now + 600000);
+    })) return;
     renderNews({...cached.data, items:items.map(item => ({...item, stale:true})), refreshing:false, browser_cached:true});
   } catch { /* Ignore corrupt or unavailable storage. */ }
 }
@@ -539,7 +555,7 @@ function readingNews() {
 function hasHomepageHeadlines() {
   return Boolean($('news-list').querySelector('.homepage-headline'));
 }
-function renderNews(data) {
+function renderNews(data, view = {}) {
   const scope = newsScope();
   if (!data.browser_cached && data.cache?.updated_at) receivedNewsVersion = data.cache.updated_at;
   document.dispatchEvent(new CustomEvent('news69:snapshot', {detail: {
@@ -554,14 +570,24 @@ function renderNews(data) {
   saveNewsPreview(data);
   if (((state.news?.items?.length && displayedNewsScope === scope) || hasHomepageHeadlines()) &&
       (data.status === 'unavailable' || (data.refreshing && !data.items?.length))) return;
-  showNewsSnapshot(data);
+  showNewsSnapshot(data, view);
 }
-function showNewsSnapshot(data) {
+function showNewsSnapshot(data, {page = 1, extra = null} = {}) {
   const scope = newsScope();
-  if (displayedNewsScope !== scope || !sameNewsSnapshot(state.news, data)) {
-    extraNewsBatch = null;
-    if ((state.newsPage - 1) * NEWS_PAGE_SIZE >= (data.items || []).length) state.newsPage = 1;
+  const previous = state.news;
+  const latest = $('news-latest');
+  if (displayedNewsScope !== scope || previous?.browser_cached || previous?.archive_fallback) {
+    latest.hidden = true;
+  } else if (previous?.items?.length && data.items?.length && !data.browser_cached && !data.archive_fallback) {
+    const known = new Set(previous.items.map(item => item.id));
+    // An insertion can follow a pinned headline. Avoid counting old items
+    // pulled into the tail of this batch by deletions.
+    const firstNew = data.items.findIndex(item => !known.has(item.id));
+    const added = firstNew === 0 || (firstNew > 0 && data.items.slice(firstNew + 1).some(item => known.has(item.id)));
+    if (added && $('news-alert-toast').hidden) latest.hidden = false;
   }
+  state.newsPage = page;
+  extraNewsBatch = extra;
   displayedNewsScope = scope;
   state.news = data;
   renderSourceTabs(data);
@@ -623,10 +649,30 @@ function orderSourceTabs(data) {
   const note = 'Sources · latest story update first' + (newest ? ' · Latest: ' + newest.dataset.name : '');
   if ($('source-order-note').textContent !== note) $('source-order-note').textContent = note;
 }
+function sourceDetails(source) {
+  if (!source || source.status === 'disabled') return source ? 'Disabled' : 'Not yet checked';
+  const parts = [];
+  if (source.status === 'unavailable') {
+    parts.push(source.count ? 'Cached headlines' : 'Source unavailable');
+  }
+  if (source.delivery === 'google_news') parts.push('Via Google News');
+  if (source.delivery === 'direct') parts.push('Direct RSS');
+  if (source.primary_failure) {
+    parts.push(source.primary_failure === 'NoRecentEntries' ? 'Direct feed had no recent entries' : 'Direct feed failed');
+  }
+  if (/^HTTP_\d{3}$/.test(source.failure_reason || '')) parts.push(source.failure_reason.replace('_', ' '));
+  const last = source.last_success_at || (source.status === 'ok' ? source.checked_at : null);
+  parts.push(last ? 'Last success ' + formatTime(last, 'Asia/Kolkata', true) : 'No successful check recorded');
+  if (Date.parse(source.retry_at) > Date.now()) parts.push('Retry after ' + formatTime(source.retry_at));
+  return parts.join(' · ');
+}
+
 function renderSourceTabs(data) {
   orderSourceTabs(data);
   updateSourceSelection();
   $('source-directory').replaceChildren();
+  const chosen = (data.sources || []).find(source => source.id === state.source);
+  $('selected-feed-status').textContent = chosen ? sourceDetails(chosen) : '';
   for (const button of document.querySelectorAll('#news-source-tabs [data-source]')) {
     const id = button.dataset.source;
     const count = data.source_counts?.[id] ?? 0;
@@ -635,7 +681,7 @@ function renderSourceTabs(data) {
     const status = (data.sources || []).find(s => s.id === id);
     const row = element('button', 'source-directory-row'); row.type = 'button';
     const label = element('span', '', button.dataset.name);
-    label.append(element('small', '', status?.status === 'unavailable' ? 'Source unavailable' : !status ? (data.refreshing ? 'Loading…' : 'Not yet checked') : status.delivery === 'google_news' ? 'Via Google News' : 'RSS feed'));
+    label.append(element('small', '', status ? sourceDetails(status) : data.refreshing ? 'Loading…' : 'Not yet checked'));
     row.append(label, element('span', 'source-tab-count', count));
     row.addEventListener('click', () => selectNewsSource(id));
     $('source-directory').append(row);
@@ -665,70 +711,116 @@ $('clear-news-filters').addEventListener('click', () => {
 let revealedStoryId = null;
 function sharedStoryFromLocation() {
   if (!location.hash.startsWith('#story=')) return '';
-  try { return decodeURIComponent(location.hash.slice(7)); }
-  catch { return ''; }
+  const id = new URLSearchParams(location.hash.slice(1)).get('story');
+  return /^[a-zA-Z0-9_-]{1,80}$/.test(id) ? id : '';
+}
+
+function clearSharedStory() {
+  if (location.hash.startsWith('#story=')) {
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
+  revealedStoryId = null;
+  $('news-story-status').replaceChildren();
+}
+
+function useStoryFilters(params) {
+  clearTimeout(state.searchTimer);
+  state.query = $('search').value = '';
+  const source = params.get('source');
+  state.source = source && $('source-' + source)?.dataset.source === source ? source : 'all';
+  for (const key of ['sector', 'region']) {
+    const buttons = [...$(key + '-filters').querySelectorAll('[data-' + key + ']')];
+    const selected = params.get(key);
+    state[key] = buttons.some(button => button.dataset[key] === selected) ? selected : 'All';
+    for (const button of buttons) {
+      const active = button.dataset[key] === state[key];
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+  }
+  updateSourceSelection();
+}
+
+function readStoryLink() {
+  if (!location.hash.startsWith('#story=')) return;
+  revealedStoryId = null;
+  const status = $('news-story-status');
+  if (!sharedStoryFromLocation()) {
+    status.textContent = 'This shared story link is invalid.';
+    return;
+  }
+  status.textContent = 'Finding the shared story…';
+  useStoryFilters(new URLSearchParams(location.hash.slice(1)));
 }
 
 function sameNewsSnapshot(left, right) {
-  const version = data => data?.updated_at || data?.cache?.updated_at;
+  const version = data => data?.last_attempt_at || data?.updated_at || data?.cache?.updated_at;
   return Boolean(version(left)) && version(left) === version(right) && left.total === right.total;
 }
 
-function batchForPage(data, page) {
+function batchForPage(data, page, extra = extraNewsBatch) {
   const start = (page - 1) * NEWS_PAGE_SIZE;
   const end = Math.min(start + NEWS_PAGE_SIZE, data.total ?? data.items?.length ?? 0);
-  return [data, extraNewsBatch].find(batch => batch && start >= (batch.offset || 0) &&
+  return [data, extra].find(batch => batch && start >= (batch.offset || 0) &&
     end <= (batch.offset || 0) + (batch.items || []).length);
+}
+
+async function loadNewsBatch(page, signal) {
+  const query = newsQuery();
+  const offset = Math.floor((page - 1) * NEWS_PAGE_SIZE / NEWS_BATCH_SIZE) * NEWS_BATCH_SIZE;
+  query.set('offset', String(offset));
+  const {response, data, unchanged} = await conditionalFeed('/api/news?' + query, signal);
+  if (!(response.ok || unchanged) || !Array.isArray(data.items) || data.offset !== offset ||
+      data.status === 'pending' || data.status === 'unavailable') throw Error('Page unavailable');
+  return data;
 }
 
 async function goToNewsPage(page) {
   const navigation = ++newsNavigation;
   const current = state.news;
-  if (!current || displayedNewsScope !== newsScope()) return;
+  if (!current || displayedNewsScope !== newsScope() || historyView) return;
   const scope = newsScope();
+  const valid = () => navigation === newsNavigation && scope === newsScope() && !historyView;
+  const notice = $('news-notice');
   if (!batchForPage(current, page)) {
-    const query = newsQuery();
-    const start = (page - 1) * NEWS_PAGE_SIZE;
-    const offset = Math.floor(start / NEWS_BATCH_SIZE) * NEWS_BATCH_SIZE;
-    query.set('offset', String(offset));
-    const notice = $('news-notice');
     notice.textContent = 'Loading page ' + page + '…';
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 30000);
     try {
-      const {response, data, unchanged} = await conditionalFeed('/api/news?' + query, controller.signal);
-      if (navigation !== newsNavigation || scope !== newsScope() || historyView) return;
-      if (!(response.ok || unchanged) || !Array.isArray(data.items) || data.offset !== offset) throw Error('Page unavailable');
+      const data = await loadNewsBatch(page, controller.signal);
+      if (!valid()) return;
       if (!sameNewsSnapshot(state.news, data)) {
-        state.newsPage = 1;
-        await refreshNews(true);
-        if (navigation === newsNavigation && scope === newsScope()) notice.textContent = 'The headlines changed. Choose a page from the updated list.';
+        // The feed changed while crossing a batch boundary. Keep the requested
+        // page and replace both batches together, or retain the previous view.
+        await refreshNews(true, false, page);
         return;
       }
+      if (!batchForPage(current, page, data)) throw Error('Incomplete page');
       extraNewsBatch = data;
-      notice.textContent = '';
     } catch {
-      if (navigation === newsNavigation && scope === newsScope()) notice.textContent = 'Could not load this page. Please try again.';
+      if (valid()) notice.textContent = 'Could not load this page. Please try again.';
       return;
     } finally {
       clearTimeout(timer);
     }
   }
-  if (location.hash.startsWith('#story=')) {
-    history.replaceState(history.state, '', location.pathname + location.search);
-  }
-  revealedStoryId = null;
+  ++newsNavigation;
+  notice.textContent = '';
+  clearSharedStory();
+  if (page === 1) $('news-latest').hidden = true;
   state.newsPage = page;
   drawNews();
   scrollToNewsStart();
 }
+
 function scrollToNewsStart() {
   const firstCard = $('news-list').firstElementChild;
   if (firstCard) {
     const header = document.querySelector('.masthead');
-    if (header && ['fixed', 'sticky'].includes(getComputedStyle(header).position)) {
-      firstCard.style.scrollMarginTop = (header.offsetHeight + 8) + 'px';
-    }
+    const headerHeight = header && ['fixed', 'sticky'].includes(getComputedStyle(header).position)
+      ? header.offsetHeight + 8 : 0;
+    const banner = $('news-latest');
+    firstCard.style.scrollMarginTop = Math.max(headerHeight, banner.hidden ? 0 : banner.offsetHeight + 20) + 'px';
     firstCard.scrollIntoView({block: 'start'});
   } else {
     $('news-count').scrollIntoView({block: 'start'});
@@ -737,8 +829,6 @@ function scrollToNewsStart() {
 function drawNews() {
   const data = state.news;
   const sharedStoryId = sharedStoryFromLocation();
-  const sharedStoryIndex = sharedStoryId && revealedStoryId !== sharedStoryId ? (data?.items || []).findIndex(item => item.id === sharedStoryId) : -1;
-  if (sharedStoryIndex >= 0) state.newsPage = Math.floor(sharedStoryIndex / NEWS_PAGE_SIZE) + 1;
   $("news-list").replaceChildren();
   $("news-list").setAttribute("aria-busy", "false");
   $("news-count").textContent = (data.total || 0) + " stories";
@@ -754,7 +844,7 @@ function drawNews() {
   const total = data.total ?? items.length;
   const pages = Math.max(1, Math.ceil(total / NEWS_PAGE_SIZE));
   state.newsPage = Math.min(state.newsPage, pages);
-  const batch = batchForPage(data, state.newsPage) || data;
+  const batch = batchForPage(data, state.newsPage);
   const start = (state.newsPage - 1) * NEWS_PAGE_SIZE - (batch.offset || 0);
   for (const item of (batch.items || []).slice(start, start + NEWS_PAGE_SIZE)) {
     $("news-list").append(storyCard(item));
@@ -797,7 +887,16 @@ function renderEvents(data) {
 function drawEvents() {
   const all = (state.events?.events || []).filter(e => (state.kind === "all" || e.kind === state.kind) && (e.kind !== "earnings" || state.earningsRegion === "All" || e.region === state.earningsRegion));
   $("events").replaceChildren(); $("events").setAttribute("aria-busy", "false");
-  if (!all.length) empty($("events"), "No upcoming events available", "Try another category or check back after the next refresh.");
+  if (!all.length) {
+    const us = state.kind === 'earnings' && state.earningsRegion === 'US';
+    const sources = (state.events?.sources || []).filter(row => row.region === 'US' || /^[A-Z]+ earnings/.test(row.name || ''));
+    const missing = us && (!sources.length || sources.some(row => row.status !== 'ok'));
+    const calendar = us && sources.some(row => row.days_checked === 14);
+    empty($("events"), missing ? "US earnings data unavailable" :
+      calendar ? "No matching US earnings in the next 14 days" : "No upcoming events available",
+      missing ? "The provider check was incomplete. Some earnings dates may be missing." :
+        "Try another category or check back after the next refresh.");
+  }
   for (const event of all.slice(0, state.eventLimit)) {
     const row = element("div", "event-row");
     const parts = event.date.split("-");
@@ -828,9 +927,15 @@ function renderSources() {
   $("source-count").textContent = newsSources.length ? " · " + newsSources.filter(s => s.status === "ok").length + "/" + newsSources.length + " news feeds" : "";
   const sources = [...newsSources, ...(state.events?.sources || [])];
   for (const source of sources) {
-    const li = element("li", "", source.name);
-    li.append(element("span", source.status === "ok" ? "positive" : "neutral", source.status === "ok" ? "Available" : "Unavailable"));
-    if (source.note) li.append(element("small", "", source.note));
+    const feed = newsSources.includes(source);
+    const count = state.news?.source_counts?.[source.id] ?? source.count ?? 0;
+    const name = feed ? (source.name || source.id).replace(/ \(via Google News\)$/, '') + ' · ' + count : source.name;
+    const li = element("li", "", name);
+    const up = source.status === 'ok';
+    const label = up ? (source.primary_failure ? 'Backup' : 'Available') :
+      source.status === 'disabled' ? 'Disabled' : feed && source.count ? 'Cached' : 'Unavailable';
+    li.append(element("span", up ? "positive" : "neutral", label));
+    if (feed || source.note) li.append(element("small", "", feed ? sourceDetails(source) : source.note));
     $("source-list").append(li);
   }
 }
@@ -849,15 +954,129 @@ function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuo
 function newsQuery() {
   return new URLSearchParams({region: state.region, sector: state.sector, source: state.source, q: state.query, limit: String(NEWS_BATCH_SIZE)});
 }
-function refreshNews(replace = false, waitForSnapshot = false) {
-  if (window.news69TabLocked?.('news')) return;
+function readingCard() {
+  if (!state.news || state.news.browser_cached || displayedNewsScope !== newsScope() ||
+      historyView || $('panel-news').hidden) return null;
+  const cards = [...$('news-list').querySelectorAll('.news-card[data-article-id]')];
+  const visible = cards.filter(card => {
+    const box = card.getBoundingClientRect();
+    return box.bottom > 0 && box.top < window.innerHeight;
+  });
+  return cards.find(card => card.contains(document.activeElement)) ||
+    visible.find(card => card.dataset.articleId === revealedStoryId) || visible[0] ||
+    (state.newsPage > 1 ? cards[0] : null);
+}
+
+async function archivedStory(id, signal) {
+  try {
+    const response = await fetch('/api/news/history?' + new URLSearchParams({story:id, limit:'1'}), {signal});
+    if (!response.ok) throw Error('Archive unavailable');
+    const data = await response.json();
+    if (!Array.isArray(data.items) || (data.items.length && data.items[0].id !== id)) throw Error('Incomplete lookup');
+    return data.items[0] || null;
+  } catch {
+    return undefined;
+  }
+}
+
+function explainMissingStory(record) {
+  const status = $('news-story-status');
+  if (record) {
+    status.textContent = 'This shared story has moved to News History. ';
+    status.append(link(record.url, record.headline + ' · Read at source'));
+  } else {
+    status.textContent = record === null
+      ? 'This shared story has expired or is no longer available. You can still browse Latest News.'
+      : 'This story is outside Latest News. News History could not be checked. Please retry.';
+  }
+  status.scrollIntoView({block:'center'});
+}
+
+// Prepare the replacement off screen. Do not combine different versions of
+// the list, or overwrite a filter or page the reader chose during a request.
+async function prepareNewsView(data, target, signal) {
+  const {anchor, shared, page, valid} = target;
+  const index = anchor ? (data.story_index ?? data.items.findIndex(item => item.id === anchor)) : -1;
+  const canWiden = data.story_source !== state.source || state.region !== 'All' || state.sector !== 'All';
+  if (shared && index < 0 && data.story_source && canWiden &&
+      $('source-' + data.story_source)?.dataset.source === data.story_source) {
+    // Older links omitted the publisher. All sources may have folded this
+    // exact article into another publisher's headline.
+    useStoryFilters(new URLSearchParams({source:data.story_source}));
+    return refreshNews(true);
+  }
+  const last = Math.max(1, Math.ceil(data.total / NEWS_PAGE_SIZE));
+  const next = index >= 0 ? Math.floor(index / NEWS_PAGE_SIZE) + 1 : Math.min(page, last);
+  let extra = sameNewsSnapshot(state.news, data) && displayedNewsScope === newsScope() ? extraNewsBatch : null;
+  if (!batchForPage(data, next, extra)) {
+    extra = await loadNewsBatch(next, signal);
+    if (!valid()) return;
+    if (!sameNewsSnapshot(data, extra)) {
+      if (!target.retried) return refreshNews(true, false, target.requested, true);
+      throw Error('Headlines changed again');
+    }
+  }
+  const batch = batchForPage(data, next, extra);
+  if (!batch || (index >= 0 && batch.items[index - (batch.offset || 0)]?.id !== anchor)) {
+    throw Error('Incomplete news page');
+  }
+  const missing = shared && index < 0;
+  const archived = missing ? await archivedStory(shared, signal) : null;
+  if (!valid()) return;
+  const oldCard = anchor ? document.getElementById('story-' + anchor) : null;
+  const before = oldCard?.getBoundingClientRect();
+  const focused = oldCard?.contains(document.activeElement) ? document.activeElement : null;
+  if (target.requested) {
+    clearSharedStory();
+    if (next === 1) $('news-latest').hidden = true;
+  }
+  if (shared) $('news-story-status').replaceChildren();
+  renderNews(data, {page:next, extra});
+  if (missing) {
+    if (archived !== undefined) revealedStoryId = shared;
+    explainMissingStory(archived);
+  } else if (target.requested) {
+    ++newsNavigation;
+    scrollToNewsStart();
+  } else if (anchor && index < 0) {
+    $('news-story-status').textContent = data.total
+      ? 'The story you were reading left this list. Showing the closest available page.'
+      : 'The story you were reading left this list. There are no matching headlines right now.';
+  } else if (before && index >= 0 && !shared) {
+    const card = document.getElementById('story-' + anchor);
+    if (card && before.bottom > 0 && before.top < window.innerHeight) {
+      window.scrollBy({top: card.getBoundingClientRect().top - before.top, behavior:'instant'});
+    }
+    if (card && focused) {
+      const controls = 'a,button';
+      const position = [...oldCard.querySelectorAll(controls)].indexOf(focused);
+      card.querySelectorAll(controls)[position]?.focus({preventScroll:true});
+    }
+  }
+}
+
+function refreshNews(replace = false, waitForSnapshot = false, requested = 0, retried = false) {
+  if (window.news69TabLocked?.('news') || historyView) return;
   const scope = newsScope();
+  const navigation = newsNavigation;
+  const story = sharedStoryFromLocation();
+  const shared = !requested && story && story !== revealedStoryId ? story : '';
+  const anchor = requested ? '' : shared || readingCard()?.dataset.articleId || '';
   const query = newsQuery();
+  if (anchor) query.set('locate', anchor);
   if (waitForSnapshot || !state.news || state.news.browser_cached || state.news.archive_fallback) query.set("initial", "1");
-  return requestData("news", "/api/news?" + query.toString(), data => {
-    if (scope === newsScope()) renderNews(data);
+  const page = requested || (shared ? 1 : state.newsPage);
+  return requestData("news", "/api/news?" + query.toString(), (data, signal) => {
+    const valid = () => !signal.aborted && navigation === newsNavigation && scope === newsScope() && !historyView;
+    if (!valid()) return;
+    if (data.status === 'unavailable' || (data.refreshing && !data.items?.length)) {
+      if (shared) $('news-story-status').textContent = 'The shared story could not be checked. Please retry.';
+      return renderNews(data);
+    }
+    return prepareNewsView(data, {anchor, shared, page, requested, retried, valid}, signal);
   }, 90000, replace);
 }
+
 function refreshEvents(force = false) {
   const endpoint = "/api/events";
   return requestData("events", force ? endpoint + "?refresh=1" : endpoint, renderEvents, 90000, force, endpoint);
@@ -873,6 +1092,8 @@ function applyFilters() {
   ++newsNavigation;
   extraNewsBatch = null;
   receivedNewsVersion = null;
+  clearSharedStory();
+  $('news-latest').hidden = true;
   document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   if (historyView) leaveNewsHistory();
   clearTimeout(newsProgressTimer);
@@ -1075,7 +1296,7 @@ setInterval(setClock, 1000);
 loading($("indices"), 10, "quote"); loading($("assets"), 3, "news");
 if (!window.news69TabLocked?.("news") && !hasHomepageHeadlines()) {
   loading($("news-list"), 5, "news");
-  restoreNewsPreview();
+  if (!location.hash.startsWith('#story=')) restoreNewsPreview();
 }
 loading($("events"), 3, "news");
 restorePanelPreviews();
@@ -1407,7 +1628,7 @@ function updateNewsCountdown(now) {
       : (seconds / (NEWS_INTERVAL / 1000) * 100) + '%');
   }
 
-  if (now >= newsReloadAt && !newsReloadTriggered &&
+  if (!window.news69ScheduledSnapshots && now >= newsReloadAt && !newsReloadTriggered &&
       !document.hidden && navigator.onLine && !historyView) {
     newsReloadTriggered = true;
     $('refresh-news').disabled = true;
@@ -1420,6 +1641,7 @@ function updateNewsCountdown(now) {
 function updateRefreshCountdown() {
   const label = $('refresh-countdown');
   const selected = document.querySelector('.dashboard-tabs [aria-selected="true"]');
+  if (window.news69ScheduledSnapshots && !historyView) return;
   if (selected?.id === 'tab-news' && !historyView) {
     if (!newsSchedule) { label.textContent = 'Checking scheduled news update times…'; return; }
     const now = Date.now() + newsServerOffset;
@@ -1497,6 +1719,7 @@ function istDay(offset=0) {
   const value=new Date(day+'T12:00:00Z');value.setUTCDate(value.getUTCDate()+offset);return value.toISOString().slice(0,10);
 }
 function showNewsHistory() {
+  ++newsNavigation;
   document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   historyView=true;
   $('sector-filters').hidden=true;
@@ -1560,7 +1783,7 @@ async function loadHistory(targetPage=1, keepSnapshot=false) {
     for(const source of data.publishers){const option=element('option','',source.name);option.value=source.id;options.push(option);}
     $('history-source').replaceChildren(...options);if(options.some(option=>option.value===selected))$('history-source').value=selected;
     for(const item of data.items){
-      const card=element('article','news-card');const meta=element('div','news-meta');meta.append(element('span','tag',item.region),element('span','',item.source),publicationTimestamp(item.published_at));
+      const card=element('article','news-card');const meta=element('div','news-meta');meta.append(element('span','tag',item.region),element('span','',item.source),publicationTimestamp(item.published_at, item));
       const heading=element('h3');heading.append(link(item.url,item.headline));card.append(meta,heading,element('p','story-summary',item.summary||'No brief was supplied when this headline was collected. Read the original article for details.'));
       const details=element('details','history-record');details.append(element('summary','','Record details'),element('p','','Published: '+(item.published_at?formatTime(item.published_at,'Asia/Kolkata',true):'Not supplied by publisher')),element('p','','First collected: '+formatTime(item.collected_at,'Asia/Kolkata',true)));card.append(details);if(globalThis.News69Saved)card.append(globalThis.News69Saved.actions(item, {shareOriginal: true}));$('history-list').append(card);
     }
@@ -1798,13 +2021,14 @@ if (historyEmailButton) {
 // The saved stories are already rendered; viewing an alert needs no network call.
 document.addEventListener('news69:view-alert', () => {
   if (historyView) leaveNewsHistory();
-  $('tab-news').click();
-  state.newsPage = 1;
-  drawNews();
+  if ($('panel-news').hidden) $('tab-news').click();
+  goToNewsPage(1);
   $('news-title').setAttribute('tabindex', '-1');
   $('news-title').focus({preventScroll:true});
   $('news-title').scrollIntoView({block:'start', behavior:'auto'});
 });
+
+$('news-latest').addEventListener('click', () => goToNewsPage(1));
 
 // Resolve the initial tab after all panel state and handlers have been initialized.
 function normalizeLegacyTab(tab) {
@@ -1818,9 +2042,21 @@ function restoreDashboardTab() {
   if (tab.getAttribute('aria-selected') !== 'true') activateTab(tab, { updateUrl: false });
 }
 window.addEventListener('popstate', restoreDashboardTab);
-window.addEventListener('hashchange', restoreDashboardTab);
+window.addEventListener('hashchange', () => {
+  restoreDashboardTab();
+  if (location.hash.startsWith('#story=')) {
+    if (historyView) leaveNewsHistory();
+    ++newsNavigation;
+    readStoryLink();
+    refreshNews(true);
+  } else {
+    revealedStoryId = null;
+    $('news-story-status').replaceChildren();
+  }
+});
 const initialDashboardTab = tabFromLocation();
 normalizeLegacyTab(initialDashboardTab);
+readStoryLink();
 if (initialDashboardTab.getAttribute('aria-selected') !== 'true') {
   activateTab(initialDashboardTab, { updateUrl: false, load: false });
 }
@@ -1840,8 +2076,8 @@ refreshAll();
   const timers = {};
   const loaded = {};
   const inFlight = new Set();
-  let status = null, offset = 0, checking = false;
-  let nextNewsReload = 0, nextEarlyScheduleCheck = 0, nextXScheduleCheck = 0;
+  let status = null, offset = 0, checking = false, unavailable = false;
+  let nextNewsReload = 0, nextEarlyScheduleCheck = 0;
   const defaultIntervals = { news: 300, markets: 300, commodities: 300, events: 3600, weekly: 21600, telegram: 300 };
   const istOffset = 19800000;
   const style = document.createElement('style');
@@ -1854,12 +2090,15 @@ refreshAll();
     if (panel !== 'news' && panel !== 'telegram') {
       const box = document.createElement('div');
       box.className = 'shared-timer';
-      box.setAttribute('aria-label', 'Time until next update');
+      box.setAttribute('aria-label', 'Collection status in India Standard Time');
       countdown = document.createElement('strong');
       box.append(countdown);
       host.prepend(box);
     }
-    timers[panel] = { scope, countdown };
+    const saved = element('small', 'collection-success');
+    const box = countdown?.parentElement || $('cron-news-countdown');
+    box.append(saved);
+    timers[panel] = { scope, countdown, saved };
   }
   async function reload(panel, data) {
     if (inFlight.has(panel)) return;
@@ -1898,13 +2137,24 @@ refreshAll();
       const hours = Math.floor(seconds / 3600), mins = Math.floor(seconds % 3600 / 60), secs = seconds % 60;
       const countdown = (hours ? String(hours).padStart(2,'0') + ':' : '') + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0');
       const pending = data && ['queued', 'running'].includes(data.status);
+      const overdue = data && (now >= nextAt || data.boundary < nextBoundary - interval);
+      const label = !navigator.onLine ? 'Offline' : unavailable ? 'Schedule unavailable' :
+        !data ? 'Checking schedule' : data.status === 'paused' ? 'Paused' :
+        data.status === 'running' ? 'Updating' : data.status === 'queued' ? 'Queued' :
+        overdue ? 'Waiting for collection' : data.status === 'failed' ? 'Refresh failed' :
+        data.status === 'degraded' ? 'Partial update' : '';
+      const next = !label || label === 'Partial update' || label === 'Refresh failed';
+      const time = data?.last_success_at;
+      view.saved.textContent = time ? 'Last success ' + formatTime(time, 'Asia/Kolkata', true) :
+        data ? 'No successful update yet' : '';
+      view.saved.title = Number.isFinite(nextAt) ? 'Scheduled for ' + formatTime(data.next_at, 'Asia/Kolkata', true) : '';
       if (view.countdown) {
-        view.countdown.textContent = 'Updates in ' + countdown;
+        view.countdown.textContent = [label, next ? 'Next check in ' + countdown : ''].filter(Boolean).join(' · ');
       } else {
-        $('cron-news-title').textContent = 'Next update in';
-        $('cron-news-clock').textContent = countdown;
-        $('cron-news-seconds').textContent = '↻';
-        $('cron-news-ring').style.setProperty('--cron-progress', (seconds * 1000 / interval * 100) + '%');
+        $('cron-news-title').textContent = label || 'Next check in';
+        $('cron-news-clock').textContent = next ? countdown : '';
+        $('cron-news-seconds').textContent = pending ? '…' : '↻';
+        $('cron-news-ring').style.setProperty('--cron-progress', (next ? Math.min(100,seconds * 1000 / interval * 100) : 0) + '%');
       }
       if (!data) continue;
       const active = !document.getElementById('panel-' + panel).hidden;
@@ -1912,20 +2162,8 @@ refreshAll();
       const newerSnapshot = panel === 'news' && Number.isFinite(Date.parse(data.snapshot_version)) &&
         (!state.news?.cache?.updated_at || Date.parse(data.snapshot_version) > Date.parse(state.news.cache.updated_at));
       if (newerSnapshot || (data.last_success_at && loaded[panel] !== data.last_success_at)) reload(panel, data).catch(() => {});
-      if (panel === 'telegram' && Date.now() >= nextXScheduleCheck) {
-        const due = nextBoundary - interval;
-        const currentRunFinished = data.boundary >= due && !pending;
-        if (!currentRunFinished && now - due <= 90000) {
-          nextXScheduleCheck = Date.now() + 15000;
-          check();
-        }
-      }
-      if (panel === 'news' && Date.now() >= nextEarlyScheduleCheck) {
-        const next = Date.parse(data.next_at);
-        const due = next - data.interval_seconds * 1000;
-        const awaitingRun = data.boundary < due || ['queued', 'running'].includes(data.status);
-        if (now >= next || (now >= due && now - due <= 75000 && awaitingRun)) check();
-      }
+      if (Date.now() >= nextEarlyScheduleCheck && navigator.onLine && !unavailable &&
+          data.status !== 'paused' && (pending || overdue) && now - (nextBoundary - interval) <= 90000) check();
     }
   }
   async function check() {
@@ -1935,11 +2173,16 @@ refreshAll();
     try {
       const response = await fetch('/api/schedule', { cache: 'no-store', signal: AbortSignal.timeout(12000) });
       if (!response.ok) throw new Error('Schedule unavailable');
-      status = await response.json(); offset = Date.parse(status.server_time) - Date.now();
-    } catch { /* Continue counting from the configured schedule until the next successful sync. */ }
+      const body = await response.json();
+      if (!body.datasets || !Number.isFinite(Date.parse(body.server_time))) throw new Error('Invalid schedule');
+      status = body;
+      offset = Date.parse(status.server_time) - Date.now();
+      unavailable = false;
+    } catch { unavailable = true; }
     finally { checking = false; draw(); }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  window.addEventListener('online', check);
   draw();
   setInterval(draw, 1000); setInterval(check, 60000); check();
 })();

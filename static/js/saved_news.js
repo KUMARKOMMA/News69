@@ -54,7 +54,7 @@
       if(commit(exists?saved.filter(v=>v.url!==record.url):[record,...saved]))say(exists?'Story removed.':'Saved on this browser.');
     });return b;
   }
-  function actions(item, {shareOriginal = false} = {}) {
+  function actions(item, {shareOriginal = false, filters = {}} = {}) {
     const record = normalize(item);
     if (!record) return node('span');
     const group = node('div', 'news-card-actions');
@@ -65,7 +65,13 @@
       const canonical = document.querySelector('link[rel="canonical"]')?.href;
       const isDeployPreview = window.location.hostname.startsWith('deploy-preview-');
       const origin = isDeployPreview ? window.location.origin + '/' : (canonical || window.location.origin + '/');
-      const shareUrl = shareOriginal ? record.url : new URL('/#story=' + encodeURIComponent(item.id), origin).href;
+      // Only public filter selections travel in the link. Keep search text private.
+      const fragment = new URLSearchParams({story:item.id});
+      for (const key of ['source', 'sector', 'region']) {
+        const value = filters[key];
+        if (value && value !== 'all' && value !== 'All') fragment.set(key, value);
+      }
+      const shareUrl = shareOriginal ? record.url : new URL('/#' + fragment, origin).href;
       if (typeof navigator.share === 'function') {
         try {
           await navigator.share({

@@ -11,14 +11,16 @@ function setup(saved='',broken=false,path='/'){
   setTimeout(fn){timers.set(++timer,fn);return timer;},clearTimeout(id){timers.delete(id);}});
  return {get,scripts,window,timers,values,listeners,click:id=>get(id).handlers.click()};
 }
-let a=setup();assert.equal(a.scripts.length,0);assert.equal(a.get('analytics-consent').hidden,false);
-a.click('analytics-reject');assert.equal(a.scripts.length,0);assert.equal(a.get('analytics-consent').hidden,true);
+let a=setup();assert.equal(a.scripts.length,1);assert.equal(a.get('analytics-consent').hidden,true);
+a.click('analytics-reject');assert.equal(a.window['ga-disable-G-X67QQ3T58D'],true);assert.equal(a.get('analytics-consent').hidden,true);
 a.click('analytics-preferences');assert.equal(a.get('analytics-consent').hidden,false);
 a.click('analytics-allow');assert.equal(a.scripts.length,1);assert.match(a.scripts[0].src,/id=G-X67QQ3T58D/);
 const config=a.window.dataLayer.find(x=>x[0]==='config')[2];assert.equal(config.page_location,'https://news69.onrender.com/');assert.equal(config.page_referrer,'https://example.test/start');assert.equal(config.allow_google_signals,false);
 a.click('analytics-allow');assert.equal(a.scripts.length,1);a.click('analytics-reject');assert.equal(a.window['ga-disable-G-X67QQ3T58D'],true);
 a=setup('granted');assert.equal(a.scripts.length,1);a.scripts[0].onload();assert.equal(a.timers.size,0);
 a=setup('denied');assert.equal(a.scripts.length,0);assert.equal(a.get('analytics-consent').hidden,true);
-a=setup('',true);a.click('analytics-allow');assert.equal(a.scripts.length,1);
+a=setup('',true);assert.equal(a.scripts.length,1);a.click('analytics-reject');
+assert.equal(a.window['ga-disable-G-X67QQ3T58D'],true);
+assert.match(a.get('analytics-status').textContent,/this page only/);
 a=setup('granted',false,'/admin');assert.equal(a.scripts.length,0);
-console.log('Analytics checks passed: off until consent, reject, repeat clicks, stored consent, blocked storage, URL redaction and admin exclusion.');
+console.log('Analytics checks passed: default on with browser opt-out, reject, repeat clicks, stored consent, blocked storage, URL redaction and admin exclusion.');

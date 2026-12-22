@@ -44,7 +44,7 @@ function fixture() {
   const loaded = new Map();
   async function moduleAt(file) {
     if (loaded.has(file)) return loaded.get(file);
-    const names = new Map([["@netlify/blobs", { getStore: () => backend }], ["node:crypto", crypto], ["cheerio", cheerio]]);
+    const names = new Map([["@netlify/blobs", { getStore: () => backend }], ["node:crypto", crypto], ["node:timers/promises", {setTimeout:async()=>{}}], ["cheerio", cheerio]]);
     const value = names.get(file);
     const mod = value
       ? new vm.SyntheticModule(Object.keys(value), function () {

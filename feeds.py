@@ -31,7 +31,7 @@ def get_feeds():
     return [
         Feed("reuters", "Reuters Business" if reuters else "Reuters Business (via Google News)",
              reuters or reuters_google, "Macro", publisher_domain="reuters.com",
-             via_google=not bool(reuters)),
+             via_google=not bool(reuters), fallback_url=reuters_google if reuters else ""),
         Feed("cnbc", "CNBC Markets", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258", "US"),
         Feed("et", "Economic Times Markets", "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms", "India"),
         Feed("moneycontrol", "Moneycontrol", "https://www.moneycontrol.com/rss/marketreports.xml", "India",

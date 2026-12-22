@@ -47,4 +47,4 @@ class ArticleAITests(unittest.TestCase):
     def test_contact_link(self):
         page = create_app({'TESTING':True}).test_client().get('/').get_data(as_text=True)
         self.assertIn('https://t.me/pikinava', page)
-        self.assertIn('@pikinava', page)
+        self.assertIn('Open Telegram', page)

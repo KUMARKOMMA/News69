@@ -12,8 +12,8 @@ export function validateIntervals(value) {
   const result = {};
   for (const name of Object.keys(defaults)) {
     const seconds = Number(value[name]);
-    if (!Number.isInteger(seconds) || seconds < 300 || seconds > 86400 || seconds % 60) {
-      throw new Error('Use whole minutes between 5 minutes and 24 hours for ' + name + '.');
+    if (!Number.isInteger(seconds) || seconds < 300 || seconds > 86400 || seconds % 300) {
+      throw new Error('Use five-minute steps from 5 minutes to 24 hours for ' + name + '.');
     }
     result[name] = seconds;
   }
@@ -29,13 +29,27 @@ export function collectionAllowed(name, settings) {
   return tabs?.global !== true && tabs?.tabs?.[tab] !== false;
 }
 export function intervals(settings) {
-  return { ...defaults, ...settings.collection_intervals };
+  const saved = settings.collection_intervals || {};
+  return Object.fromEntries(Object.entries(defaults).map(([name, fallback]) => {
+    const seconds = Number(saved[name]);
+    // Align legacy minute choices upwards without changing the owner's stored values.
+    return [name, Number.isInteger(seconds) && seconds >= 300 && seconds <= 86400
+      ? Math.ceil(seconds / 300) * 300 : fallback];
+  }));
 }
-export async function scheduleStatus(now = Date.now()) {
-  const values = intervals(await collectionSettings());
-  const entries = await Promise.all(Object.entries(values).map(async ([name, seconds]) => {
+export async function scheduleStatus(now = Date.now(), names = null) {
+  const settings = await collectionSettings();
+  const values = intervals(settings);
+  const entries = await Promise.all(Object.entries(values).filter(([name]) => !names || names.includes(name)).map(async ([name, seconds]) => {
     const state = await readJSON('snapshot:schedule:' + name, {});
-    return [name, { ...state, interval_seconds: seconds, next_at: new Date(boundary(now, seconds) + seconds * 1000).toISOString() }];
+    const last = Date.parse(state.last_success_at);
+    const age = Number.isFinite(last) ? Math.floor((now - last) / 1000) : null;
+    const enabled = collectionAllowed(name, settings);
+    const next = new Date(boundary(now, seconds) + seconds * 1000).toISOString();
+    const status = enabled ? state.status || 'waiting' : 'paused';
+    return [name, { ...state, status, interval_seconds: seconds, next_at: enabled ? next : null,
+      next_scheduled_at: enabled ? next : null, last_success_at: state.last_success_at || null,
+      age_seconds: age, fresh: enabled && age !== null && age >= 0 && age <= seconds }];
   }));
   return { timezone: 'Asia/Kolkata', server_time: new Date(now).toISOString(), datasets: Object.fromEntries(entries) };
 }

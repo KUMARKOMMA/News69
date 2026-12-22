@@ -165,22 +165,27 @@ export default {
       return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
     }
 
-    // Existing public routes can keep serving their prior source during the first cron cycle.
-    let snapshotsReady = true;
-    if (isProduction(env) && path === "/api/quotes") {
-      const saved = await Promise.all(["markets", "assets"].map(tab => readJSON("market:quotes:" + tab, null)));
-      snapshotsReady = saved.every(snapshot => snapshot?.updated_at);
-    } else if (isProduction(env) && ["/api/telegram", "/api/telegram/version"].includes(path)) {
-      snapshotsReady = Boolean(await readJSON("telegram:public-snapshot", null));
-    }
+    // Only cron and authenticated owner actions may contact a provider, even on a cold start.
     return handler(request, {
-      ip, scheduledSnapshotsOnly: snapshotsReady, scheduler: "Cloudflare Cron Triggers", storage: "Cloudflare D1",
+      ip, scheduledSnapshotsOnly: true, scheduleStatus, scheduler: "Cloudflare Cron Triggers", storage: "Cloudflare D1",
       articleSummaryOrigin: isProduction(env) ? "https://news69-kumar2.onrender.com" : undefined
     });
   },
 
   async scheduled(controller, env, context) {
     const production = isProduction(env);
+    const minute = Math.floor(controller.scheduledTime / 60_000);
+    const minuteSchedule = production && controller.cron === "* * * * *";
+    const notBefore = Date.parse(env.NEWS69_TELEGRAM_CRON_FROM);
+    const canPublish = production && Number.isFinite(notBefore) && notBefore > 0 &&
+      notBefore <= controller.scheduledTime && new Date(notBefore).toISOString() === env.NEWS69_TELEGRAM_CRON_FROM;
+    // Telegram always runs first on bulk minutes. Use one spare collection slot
+    // after publishing on minutes 1–3, without scheduling additional cron triggers.
+    if (minuteSchedule && minute % 5 !== 0) {
+      if (canPublish) await runPublishing({ notBefore, bulkMinute: minute });
+      if (minute % 5 !== 4) await drainQueue(production, 1);
+      return;
+    }
     const settings = await collectionSettings().catch(error => {
       console.error("Scheduled collection settings unavailable", error?.name || "Error");
       return null;
@@ -199,12 +204,9 @@ export default {
       } catch (error) {
         console.error("Scheduled News69 email processing failed", error?.name || "Error");
       }
-      const cutoff = env.NEWS69_TELEGRAM_CRON_FROM;
-      const notBefore = Date.parse(cutoff);
-      if (Number.isFinite(notBefore) && notBefore > 0 && notBefore <= controller.scheduledTime &&
-          new Date(notBefore).toISOString() === cutoff) {
+      if (canPublish) {
         try {
-          await runPublishing({ notBefore });
+          await runPublishing({ notBefore, skipBulk: minuteSchedule });
         } catch (error) {
           console.error("Scheduled News69 Telegram publishing failed", error?.name || "Error");
         }
@@ -212,7 +214,12 @@ export default {
     }
     if (!settings) return;
     await enqueueDue(request, controller.scheduledTime, production, settings);
-    for (let count = 0; count < 2; count++) {
+    await drainQueue(production, 2);
+  }
+};
+
+async function drainQueue(production, limit) {
+    for (let count = 0; count < limit; count++) {
       const job = await takeNextBackgroundJob();
       if (!job) break;
       const name = job.jobs[0];
@@ -273,5 +280,4 @@ export default {
         await releaseBackgroundJob(job);
       }
     }
-  }
-};
+}

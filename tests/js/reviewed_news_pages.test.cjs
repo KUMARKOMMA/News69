@@ -61,7 +61,7 @@ test('all 205 filtered stories are reachable, including direct navigation and ra
 test('archived stories share the validated publisher URL while Latest News shares its News69 card', async () => {
   const copied = [];
   const host = {hostname: 'news69.online', origin: 'https://news69.online'};
-  const context = vm.createContext({URL, Date, localStorage: {getItem() { return null; }},
+  const context = vm.createContext({URL, URLSearchParams, Date, localStorage: {getItem() { return null; }},
     document: {createElement: element, getElementById: element, querySelectorAll: () => [], querySelector: () => null},
     window: {location: host, addEventListener() {}}, navigator: {clipboard: {writeText: url => copied.push(url)}},
     setTimeout() {}, clearTimeout() {}});

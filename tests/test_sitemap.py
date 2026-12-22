@@ -18,7 +18,7 @@ class SitemapTests(unittest.TestCase):
             ns = {'s': 'http://www.sitemaps.org/schemas/sitemap/0.9'}
             urls = [node.text for node in root.findall('s:url/s:loc', ns)]
             self.assertEqual(urls, ['https://news69-29e8.onrender.com' + path
-                                   for path in ('/', '/privacy', '/terms', '/disclaimer')])
+                                   for path in ('/', '/commodities/', '/events/', '/privacy', '/terms', '/disclaimer')])
             self.assertEqual(root.findall('s:url/s:lastmod', ns), [])
             self.assertIn('max-age=3600', response.headers['Cache-Control'])
             robots = client.get('/robots.txt')

@@ -61,7 +61,16 @@
   });
 })();
 </script>
-<style nonce="{{ dashboard_nonce }}">.checking-tab-access body { visibility: hidden; }</style>
+<style nonce="{{ dashboard_nonce }}">.checking-tab-access body { visibility: hidden; }#cron-news-countdown,.x-feed-timer,.shared-timer{flex-wrap:wrap;max-width:100%;white-space:normal;column-gap:9px;row-gap:3px}
+ .collection-success{display:block;font-size:11px;line-height:1.4;color:var(--muted);font-variant-numeric:tabular-nums}
+ @media(max-width:430px){
+  .dashboard-js .masthead .header-tools{flex:1 1 100%;justify-content:space-between;gap:3px}
+  .dashboard-js .masthead .header-tools .header-clock{margin-right:auto}
+  .dashboard-js .news-actions,.dashboard-js .news-heading{flex-wrap:wrap;min-width:0;max-width:100%}
+  #cron-news-countdown{justify-content:flex-start;flex-wrap:wrap}
+  .collection-success{font-size:10px}
+ }
+</style>
   <script async nonce="{{ dashboard_nonce }}" src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4342943313594740"
      crossorigin="anonymous"></script>
   <meta charset="utf-8">
@@ -85,8 +94,8 @@
   <script src="{{ url_for('static', filename='js/pagination.js', v='numbered-pages-1') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
   <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/saved_news.js', v='5') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='history-email-remember') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/saved_news.js', v='6') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='feed-reliability-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
@@ -118,7 +127,9 @@
  .dashboard-js .news-card:has(.story-image-link){display:flow-root;padding:14px}.dashboard-js .news-card .story-image-link{float:right;width:72px;height:72px;margin:0 0 6px 10px}.dashboard-js .news-card .story-image{width:100%;height:100%;object-fit:cover}.dashboard-js .news-card h3{font-size:18px;line-height:1.35}.dashboard-js .news-card-actions{clear:both;display:flex;justify-content:flex-end}.dashboard-js .news-card-actions button{min-height:44px;min-width:44px}
 }
 @media(max-width:600px){
- .dashboard-js .masthead,.dashboard-js .header-tools{flex-wrap:nowrap}
+ .dashboard-js .masthead,.dashboard-js .header-tools{flex-wrap:wrap;max-width:100%;box-sizing:border-box}
+ .dashboard-js .masthead .header-tools{justify-content:flex-end;min-width:0}
+ .dashboard-js .masthead .header-clock{flex-shrink:0}
  .dashboard-js .header-tools{gap:1px}
  .dashboard-js .header-clock{order:-1;min-width:0;width:auto;margin:0}
  .dashboard-js .masthead button.mobile-reader,.dashboard-js .masthead #site-share{width:32px;min-width:32px;min-height:40px;padding:0}
@@ -135,6 +146,16 @@
  .dashboard-js #site-share span{display:none}
  .dashboard-js .masthead #site-share{background:transparent;border:0;box-shadow:none}
 }
+#selected-feed-status:empty{display:none}
+ #selected-feed-status:not(:empty){margin:6px 0;line-height:1.5}
+ #source-list li{font-size:13px;line-height:1.45;min-width:0;padding:8px 0;overflow-wrap:anywhere}
+ #source-list li small{display:block;font-size:12px;line-height:1.5}
+ @media(max-width:600px){ #source-list{grid-template-columns:1fr}}
+ #news-story-status:not(:empty){padding:10px 0;font-size:14px;overflow-wrap:anywhere}
+ #news-story-status a{color:var(--accent);text-decoration:underline}
+ .news-update{position:sticky;top:8px;z-index:4;text-align:center}
+ #news-latest:not([hidden]){margin:4px auto 8px;min-height:40px;background:var(--panel);color:var(--accent);border:1px solid var(--accent)}
+ #news-latest[hidden]{display:none}
 @media(max-width:600px){
  .dashboard-js .news-heading{display:flex;justify-content:flex-start;margin:4px 0 8px;padding:0}
  .dashboard-js #panel-news .news-heading .news-actions{display:flex!important;width:auto}
@@ -322,11 +343,17 @@ window.addEventListener('DOMContentLoaded',()=>{
         </div>
         <div id="source-news-panel" role="tabpanel" aria-labelledby="source-all">
         <div class="news-source-heading"><span id="selected-news-source">All sources · All regions</span><button id="clear-news-filters" type="button" hidden>Clear filters</button></div>
+        <div id="selected-feed-status" class="section-footnote" role="status"></div>
         <p id="news-notice" class="inline-notice" role="status"></p>
+        <div id="news-story-status" class="inline-notice" role="status" aria-live="polite"></div>
+        <div class="news-update" role="status"><button id="news-latest" class="refresh-button" type="button" hidden>New headlines available · View latest ↑</button></div>
         <div id="news-list" class="news-list" aria-busy="{{ 'false' if homepage_headlines else 'true' }}">
           {% for story in homepage_headlines %}
           <article class="news-card homepage-headline">
-            <div class="news-meta"><span>{{ story.source }}</span></div>
+            <div class="news-meta"><span>{{ story.source }}</span>
+              {% if story.stale %}<span class="status-label">Cached</span>{% endif %}
+              {% if not story.published_at %}<span>Publication date {{ 'unreadable' if story.date_status == 'invalid' else 'unavailable' }}</span>{% endif %}
+            </div>
             <h3><a href="{{ story.url }}" target="_blank" rel="noopener noreferrer">{{ story.headline }}</a></h3>
             {% if story.summary %}<p class="story-summary">{{ story.summary }}</p>{% endif %}
           </article>

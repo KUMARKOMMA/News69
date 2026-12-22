@@ -52,3 +52,12 @@ class SharedNewsTests(unittest.TestCase):
             self.shared.lock.release()
             self.shared.sync()
         thread.return_value.start.assert_called_once()
+
+    def test_new_failure_metadata_reaches_readers_without_faking_a_success(self):
+        degraded = {**self.previous, 'last_attempt_at':'2026-11-30T05:05:00Z',
+                    'sources':[{'id':'reuters', 'status':'unavailable'}],
+                    'items':[{'id':'story', 'stale':True}]}
+        self.sync_with(return_value=io.BytesIO(json.dumps(degraded).encode()))
+        self.assertEqual(self.cache.get('news'), degraded)
+        self.sync_with(return_value=io.BytesIO(json.dumps(self.previous).encode()))
+        self.assertEqual(self.cache.get('news'), degraded)

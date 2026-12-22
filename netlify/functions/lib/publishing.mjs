@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {readJSON} from './store.mjs';
-import {mutateJSON,lease} from './atomic.mjs';
+import {mutateJSON,lease,SKIP_WRITE} from './atomic.mjs';
+import {setTimeout as sleep} from 'node:timers/promises';
 const KEY='publishing:state';
 const DEFAULT={revision:0,enabled:false,channel:'news69k',chat_id:null,interval_minutes:0,format:'individual',publishers:[],region:'All',include_brief:true};
 const fresh=()=>({config:{...DEFAULT},jobs:[],seen:{},baseline:true,next_send_at:0,audit:[]});
@@ -117,31 +118,154 @@ export async function enqueuePublishing(items) {
     }
   });
 }
-export async function runPublishing({notBefore=0}={}) {
-  if(!publishingUnlocked())return {status:'paused'};
-  const release=await lease('publishing:worker',90);if(!release)return {status:'running'};
-  let processed=0;
-  try {
-    for(const target of ['primary','secondary']) {
-      const job=await mutateJSON(KEY,initial(),s=>{
-        const v=s[target]||=initial()[target];
-        for(const j of v.jobs)if(j.status==='sending'&&j.claimed_at<Date.now()-90000){j.status='uncertain';j.error='Worker stopped during send; not automatically repeated';}
-        if(!v.config.enabled||v.next_send_at>Date.now())return null;
-        const j=v.jobs.find(j=>j.status==='pending'&&j.due_at<=Date.now()&&j.revision===v.config.revision&&(!notBefore||j.created_at>=notBefore));
-        if(!j)return null;
-        j.status='sending';j.claimed_at=Date.now();j.attempts++;v.next_send_at=Date.now()+Math.max(1100,v.config.interval_minutes*60000);return structuredClone(j);
-      });
-      if(!job)continue;
-      let outcome;
-      try {
-        const options={chat_id:job.chat_id,reply_markup:{inline_keyboard:job.buttons.map(b=>[b])},protect_content:false};
-        let sent;
-        if(job.image_url&&job.can_send_photos!==false)try{sent=await telegram('sendPhoto',{...options,photo:job.image_url,caption:job.text});}catch(e){if(e.code!==400||e.uncertain)throw e;}
-        if(!sent)sent=await telegram('sendMessage',{...options,text:job.text,link_preview_options:{is_disabled:true}});
-        outcome={status:'sent',message_id:sent.message_id};
-      }catch(e){outcome=e.retry&&job.attempts<5?{status:'pending',due_at:Date.now()+(e.retry+1)*1000,error:'Telegram rate limit'}:{status:e.uncertain?'uncertain':'failed',error:e.uncertain?'Delivery unconfirmed; not automatically resent':'Telegram rejected the request'};}
-      await mutateJSON(KEY,initial(),s=>{const j=s[target].jobs.find(j=>j.id===job.id);if(j&&j.status==='sending')Object.assign(j,outcome);});processed++;
+const BULK_DESTINATION = 'secondary';
+const BULK_CHANNEL = 'news69k';
+const BULK_MINUTE_LIMIT = 10;
+const BULK_WINDOW_LIMIT = 40;
+const MINUTE_MS = 60_000;
+const SEND_SPACING_MS = 1_600;
+const BULK_SEND_BUDGET_MS = 35_000;
+
+function isBulkDestination(target, config) {
+  return target === BULK_DESTINATION && config.channel === BULK_CHANNEL && config.interval_minutes === 0;
+}
+
+function claimPublishingJobs(state, target, {notBefore, skipBulk, bulkMinute}, now) {
+  const destination = state[target] ||= initial()[target];
+  if (!destination.config.enabled) return SKIP_WRITE;
+  const bulk = bulkMinute !== null;
+  const eligibleDestination = isBulkDestination(target, destination.config);
+  if ((bulk && !eligibleDestination) || (skipBulk && eligibleDestination)) return SKIP_WRITE;
+
+  let recovered = false;
+  for (const job of destination.jobs) {
+    if (job.status !== 'sending' || job.claimed_at >= now - 90_000) continue;
+    job.status = 'uncertain';
+    job.error = 'Worker stopped during send; not automatically repeated';
+    recovered = true;
+  }
+
+  let limit = 1;
+  let windowStart;
+  if (bulk) {
+    if (destination.last_bulk_minute >= bulkMinute) return recovered ? [] : SKIP_WRITE;
+    windowStart = (bulkMinute - bulkMinute % 5) * MINUTE_MS;
+    const alreadyClaimed = destination.bulk_window_start === windowStart
+      ? destination.bulk_window_count
+      : destination.jobs.filter(job => job.claimed_at >= windowStart).length;
+    limit = Math.min(BULK_MINUTE_LIMIT, BULK_WINDOW_LIMIT - alreadyClaimed);
+  }
+  if (limit <= 0 || destination.next_send_at > now) return recovered ? [] : SKIP_WRITE;
+
+  const jobs = destination.jobs.filter(job =>
+    job.status === 'pending' && job.due_at <= now &&
+    job.revision === destination.config.revision && job.created_at >= notBefore
+  ).slice(0, limit);
+  if (!jobs.length) return recovered ? [] : SKIP_WRITE;
+
+  for (const job of jobs) {
+    job.status = 'sending';
+    job.claimed_at = now;
+    job.attempts++;
+  }
+  if (bulk) {
+    if (destination.bulk_window_start !== windowStart) {
+      destination.bulk_window_start = windowStart;
+      destination.bulk_window_count = destination.jobs.filter(job => job.claimed_at >= windowStart).length;
+    } else {
+      destination.bulk_window_count += jobs.length;
     }
-    return {status:'completed',processed};
-  }finally{await release();}
+    destination.last_bulk_minute = bulkMinute;
+  }
+  destination.next_send_at = now + Math.max(1100, destination.config.interval_minutes * MINUTE_MS);
+  return structuredClone(jobs);
+}
+
+async function sendPublishingJob(job) {
+  try {
+    const options = {
+      chat_id: job.chat_id,
+      reply_markup: {inline_keyboard: job.buttons.map(button => [button])},
+      protect_content: false,
+    };
+    let sent;
+    if (job.image_url && job.can_send_photos !== false) {
+      try {
+        sent = await telegram('sendPhoto', {...options, photo: job.image_url, caption: job.text});
+      } catch (error) {
+        if (error.code !== 400 || error.uncertain) throw error;
+      }
+    }
+    if (!sent) {
+      sent = await telegram('sendMessage', {...options, text: job.text, link_preview_options: {is_disabled: true}});
+    }
+    return {outcome: {status: 'sent', message_id: sent.message_id}};
+  } catch (error) {
+    const retryUntil = error.code === 429 ? Date.now() + ((error.retry || 60) + 1) * 1_000 : 0;
+    if (retryUntil && job.attempts < 5) {
+      return {outcome: {status: 'pending', due_at: retryUntil, error: 'Telegram rate limit'}, retryUntil};
+    }
+    return {
+      outcome: {
+        status: error.uncertain ? 'uncertain' : 'failed',
+        error: error.uncertain ? 'Delivery unconfirmed; not automatically resent' : 'Telegram rejected the request',
+      },
+      retryUntil,
+      stop: [401, 403].includes(error.code),
+    };
+  }
+}
+
+export async function runPublishing({notBefore = 0, skipBulk = false, bulkMinute = null} = {}) {
+  if (!publishingUnlocked()) return {status: 'paused'};
+  const bulk = bulkMinute !== null;
+  const windowEnd = bulk ? (bulkMinute - bulkMinute % 5 + 5) * MINUTE_MS : Infinity;
+  // A delayed cron event can still use its slot, but it cannot start another cycle.
+  if (bulk && Date.now() >= (bulkMinute + 1) * MINUTE_MS) {
+    return {status: 'expired'};
+  }
+  const release = await lease('publishing:worker', 90);
+  if (!release) return {status: 'running'};
+  let processed = 0;
+  try {
+    for (const target of bulk ? [BULK_DESTINATION] : ['primary', 'secondary']) {
+      const options = {notBefore, skipBulk, bulkMinute};
+      const jobs = await mutateJSON(KEY, initial(), state => claimPublishingJobs(state, target, options, Date.now()));
+      if (!jobs?.length) continue;
+      const outcomes = new Map();
+      let retryUntil = 0;
+      let nextAttempt = Date.now();
+      const deadline = bulk ? Math.min(windowEnd, nextAttempt + BULK_SEND_BUDGET_MS) : Infinity;
+      for (const job of jobs) {
+        const delay = nextAttempt - Date.now();
+        if (delay > 0) await sleep(delay);
+        if (Date.now() >= deadline) break;
+        nextAttempt = Date.now() + SEND_SPACING_MS;
+        const result = await sendPublishingJob(job);
+        outcomes.set(job.id, result.outcome);
+        retryUntil = result.retryUntil || 0;
+        if (retryUntil || result.stop) break;
+      }
+      const reserved = new Map(jobs.map(job => [job.id, job]));
+      await mutateJSON(KEY, initial(), state => {
+        const destination = state[target];
+        if (retryUntil) destination.next_send_at = Math.max(destination.next_send_at, retryUntil);
+        for (const job of destination.jobs) {
+          const claimed = reserved.get(job.id);
+          if (!claimed || job.status !== 'sending' || job.claimed_at !== claimed.claimed_at) continue;
+          if (outcomes.has(job.id)) {
+            Object.assign(job, outcomes.get(job.id));
+          } else {
+            job.status = job.revision === destination.config.revision ? 'pending' : 'cancelled';
+            job.attempts--;
+            delete job.claimed_at;
+          }
+        }
+      });
+      processed += outcomes.size;
+    }
+    return {status: 'completed', processed};
+  } finally {
+    await release();
+  }
 }

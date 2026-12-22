@@ -15,8 +15,12 @@ vm.runInContext(source.slice(source.indexOf('async function refreshAll('),source
  updateTelegramCountdown(){},renderTelegramPosts(){},
  fetch:async url=>{requests.push(url);return {ok:true,json:async()=>({status:'ok',version:'same',updated_at:'now'})}},
  conditionalFeed:async url=>{requests.push(url);return {response:{ok:true},data:{status:'ok',version:'new',page:2,total:15,items:[]}}}});
- vm.runInContext(source.slice(source.indexOf('async function refreshTelegram('),source.indexOf("$('refresh-telegram').addEventListener")),telegramCtx);
- await telegramCtx.refreshTelegram(false);assert.deepEqual(requests,['/api/telegram/version']);
- requests.length=0;await telegramCtx.refreshTelegram(true,2);assert.deepEqual(requests,['/api/telegram?page=2']);
- console.log('PASS: active-tab refresh selection, no hidden preload, tiny unchanged Telegram check, explicit page navigation');
+ vm.runInContext(source.slice(source.indexOf('let telegramLoad ='),source.indexOf("$('refresh-telegram').addEventListener")),telegramCtx);
+ const first=telegramCtx.refreshTelegram(false);
+ assert.equal(first,telegramCtx.refreshTelegram(false));
+ await first;assert.deepEqual(requests,['/api/telegram']);
+ assert.equal(telegramCtx.telegramVersion,'new');
+ requests.length=0;await telegramCtx.refreshTelegram(true,2);
+ assert.deepEqual(requests,['/api/telegram']);assert.equal(telegramCtx.telegramPage,2);
+ console.log('PASS: active tabs, hidden panels stay idle, shared in-flight Telegram read');
 })().catch(e=>{console.error(e);process.exitCode=1});

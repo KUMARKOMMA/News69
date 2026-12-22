@@ -8,7 +8,7 @@ function fixture(enabled=true,reduced=false){
  const events={},classes=new Set(),panels=new Map(),tabs=[];let observer;
  const classList=()=>{const values=new Set();return {add:k=>values.add(k),remove:k=>values.delete(k),contains:k=>values.has(k)}};
  for(const id of ['news','markets','assets','horizon','weekly','telegram','contact']){
-  const panel={classList:classList(),offsetWidth:100};panels.set('panel-'+id,panel);
+  const panel={dataset:{},classList:classList(),offsetWidth:100};panels.set('panel-'+id,panel);
   tabs.push({id:'tab-'+id,selected:id==='news',getAttribute(k){return k==='aria-selected'?String(this.selected):'panel-'+id;}});
  }
  const body={dataset:{site:JSON.stringify({tab_themes_enabled:enabled})},classList:{toggle(k,on){if(on)classes.add(k);else classes.delete(k)}}};

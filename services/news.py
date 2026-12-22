@@ -7,6 +7,7 @@ import ipaddress
 from html import unescape
 import logging
 import re
+import unicodedata
 from time import monotonic
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Thread, Lock
@@ -120,8 +121,17 @@ def rss_image(entry, base_url):
 
 def canonical_url(value):
     parsed = urlsplit(value)
-    query = [(k, v) for k, v in parse_qsl(parsed.query) if not k.lower().startswith("utm_")]
+    query = sorted((k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+                   if not k.lower().startswith('utm_') and k.lower() not in {'fbclid', 'gclid', 'mc_cid', 'mc_eid'})
     return urlunsplit((parsed.scheme, parsed.netloc.lower(), parsed.path.rstrip("/"), urlencode(query), ""))
+
+
+def headline_key(item):
+    title = unicodedata.normalize('NFKC', item['headline']).casefold()
+    if item.get('delivery') == 'google_news':
+        title = re.sub(r'\s+[-–—|]\s+(?:reuters|moneycontrol(?:\.com)?|axios)$', '', title)
+    title = re.sub(r'([+−-])(?=\d)', lambda match: ' plus ' if match[0] == '+' else ' minus ', title)
+    return ' '.join(re.findall(r'[^\W_]+', title))
 
 
 def similar_title(left, right):
@@ -135,10 +145,10 @@ def deduplicate(items):
     candidates = {}
     for item in items:
         url = canonical_url(item["url"])
-        title = " ".join(re.findall(r"\w+", item["headline"].lower()))
+        title = headline_key(item)
         if url in urls or title in titles:
             continue
-        numbers = tuple(re.findall(r"\d+(?:\.\d+)?", item["headline"]))
+        numbers = tuple(re.findall(r"[+−-]?\d+(?:\.\d+)?", item["headline"]))
         matchers = candidates.setdefault(numbers, [])
         if any(matches_headline(title, matcher) for matcher in matchers):
             continue
@@ -160,8 +170,8 @@ def prepare_groups(items):
     representatives, groups = [], {}
     for item in items:
         url = canonical_url(item['url'])
-        title = ' '.join(re.findall(r'\w+', item['headline'].lower()))
-        numbers = re.findall(r'\d+(?:\.\d+)?', item['headline'])
+        title = headline_key(item)
+        numbers = re.findall(r'[+−-]?\d+(?:\.\d+)?', item['headline'])
         group = groups.get(url)
         if group is None:
             group = next((key for previous, nums, key in representatives
@@ -191,6 +201,36 @@ def story_timestamp(item):
     return max(item.get('published_at') or '', item.get('updated_at') or '')
 
 
+def feed_date(stamp):
+    if not stamp:
+        return None
+    try:
+        return datetime.fromtimestamp(calendar.timegm(stamp), timezone.utc)
+    except (ValueError, OverflowError, TypeError, OSError):
+        return None
+
+
+def latest_items(snapshot, now=None):
+    """Apply age limits again when a stored snapshot outlives a refresh."""
+    now = now or datetime.now(timezone.utc)
+    oldest, newest = now - timedelta(days=7), now + timedelta(minutes=10)
+    successes = {row['id']: row.get('last_success_at') for row in snapshot.get('sources', [])}
+    for item in snapshot.get('items', []):
+        if item.get('stale'):
+            last = successes.get(item.get('source_id'))
+            if last and not recent(last, 86400):
+                continue
+        stamp = item.get('published_at') or item.get('updated_at')
+        if stamp:
+            try:
+                if not oldest <= datetime.fromisoformat(stamp) <= newest:
+                    continue
+            except (ValueError, TypeError):
+                # An unreadable timestamp is not evidence of an old publication.
+                item = {**item, 'date_status': 'invalid', 'published_at': None}
+        yield item
+
+
 def parse_feed(raw, feed, now=None, *, published_after=None, published_before=None):
     now = now or datetime.now(timezone.utc)
     parsed = feedparser.parse(raw)
@@ -207,30 +247,18 @@ def parse_feed(raw, feed, now=None, *, published_after=None, published_before=No
         url = safe_url(entry.get("link"))
         if not headline or not url:
             continue
-        stamp = entry.get("published_parsed") or entry.get("updated_parsed")
-        published = None
-        if stamp:
-            try:
-                date = datetime.fromtimestamp(calendar.timegm(stamp), timezone.utc)
-                if published_after is not None or published_before is not None:
-                    if (published_after is not None and date < published_after) or (published_before is not None and date >= published_before):
-                        continue
-                elif date > now + timedelta(minutes=10) or date < now - timedelta(days=7):
-                    continue
-                published = date.isoformat()
-            except (ValueError, OverflowError, TypeError):
-                pass
-        if (published_after is not None or published_before is not None) and published is None:
+        publication = feed_date(entry.get('published_parsed'))
+        edited = feed_date(dict.get(entry, 'updated_parsed'))
+        stamp = publication or edited
+        if published_after is not None or published_before is not None:
+            if (stamp is None or (published_after is not None and stamp < published_after)
+                    or (published_before is not None and stamp >= published_before)):
+                continue
+        elif stamp and not now - timedelta(days=7) <= stamp <= now + timedelta(minutes=10):
             continue
-        updated = None
-        updated_stamp = dict.get(entry, 'updated_parsed')
-        if updated_stamp:
-            try:
-                update_date = datetime.fromtimestamp(calendar.timegm(updated_stamp), timezone.utc)
-                if now - timedelta(days=7) <= update_date <= now + timedelta(minutes=10):
-                    updated = update_date.isoformat()
-            except (ValueError, OverflowError, TypeError):
-                pass
+        published = publication.isoformat() if publication else None
+        updated = edited.isoformat() if edited and now - timedelta(days=7) <= edited <= now + timedelta(minutes=10) else None
+        date_status = 'published' if published else 'invalid' if entry.get('published') else 'missing'
         excerpt = "" if feed.via_google else plain_text(entry.get("summary", ""), 220, 35)
         from services.articles import useful_excerpt
         if excerpt and not useful_excerpt(excerpt, headline):
@@ -244,7 +272,7 @@ def parse_feed(raw, feed, now=None, *, published_after=None, published_before=No
             "publisher_domain": feed.publisher_domain if feed.via_google else (urlsplit(url).hostname or ""),
             "url": url, "source": feed.name, "source_id": feed.id,
             "region": region_for(headline, "US" if "/us-stocks/" in url else feed.region), "published_at": published,
-            "updated_at": updated,
+            "updated_at": updated, "collected_at": now.isoformat(), "date_status": date_status,
             "stale": False, "delivery": "google_news" if feed.via_google else "direct",
         })
     if not items:
@@ -297,7 +325,9 @@ class NewsService(CachedService):
         if not recent(snapshot.get('updated_at'), 86400):
             return []
         candidates = []
-        for item in (snapshot.get('items') or [])[:28]:
+        for item in latest_items(snapshot):
+            if len(candidates) == 28:
+                break
             url = safe_url(item.get('url'))
             if url and item.get('headline'):
                 candidates.append({**item, 'url': url})
@@ -324,12 +354,16 @@ class NewsService(CachedService):
             return parse_feed(response, feed)
         if response['status'] == 304:
             if not prior.get('body'): raise ValueError('Feed returned 304 without a cached document')
-            return parse_feed(prior['body'], feed)
+            # Recheck publication age, but a 304 did not collect a new document.
+            items = parse_feed(prior['body'], feed)
+            for item in items:
+                item['collected_at'] = prior.get('collected_at') or item['collected_at']
+            return items
         items = parse_feed(response['body'], feed)
         # Bound retained XML across all sources to 12 MB.
         if len(response['body']) <= 1024*1024:
             with self.documents_lock:
-                self.feed_documents[key] = response
+                self.feed_documents[key] = {**response, 'collected_at': items[0]['collected_at']}
                 while sum(len(v.get('body',b'')) for v in self.feed_documents.values()) > 12*1024*1024 or len(self.feed_documents)>80:
                     self.feed_documents.pop(next(iter(self.feed_documents)))
         return items
@@ -337,6 +371,7 @@ class NewsService(CachedService):
     def load(self, old, publish=None):
         def one(feed):
             checked = now_iso()
+            primary_failure = None
             if not feed.enabled:
                 return [], {"id": feed.id, "name": feed.name, "status": "disabled",
                             "note": "Disabled by owner", "checked_at": checked}
@@ -354,17 +389,21 @@ class NewsService(CachedService):
                 except Exception as direct_error:
                     if not feed.fallback_url:
                         raise
+                    primary_failure = ('NoRecentEntries' if 'No usable recent entries' in str(direct_error)
+                                       else type(direct_error).__name__)
                     log.warning("Direct RSS unavailable: %s (%s); using labelled aggregator", feed.id, type(direct_error).__name__)
                     selected = replace(feed, url=feed.fallback_url, via_google=True,
                                        name=feed.name + " (via Google News)")
                     items = self.read_feed(selected)
                 items = deduplicate(items)
+                checked = now_iso()
                 self.feed_failures.pop(retry_key, None)
                 if self.archive is not None:
                     try:self.archive.submit(items)
                     except Exception:log.warning('Archive queue unavailable; live feed continues')
                 return items, {"id": feed.id, "name": selected.name, "status": "ok",
                                "delivery": "google_news" if selected.via_google else "direct",
+                               "primary_failure": primary_failure,
                                "note": "Publisher-checked headlines; Google News links to original articles" if selected.via_google else "",
                                "count": len(items), "checked_at": checked, "last_success_at": checked,
                                "newest_story_at": max((story_timestamp(x) for x in items), default='') or None,
@@ -381,11 +420,13 @@ class NewsService(CachedService):
                 last_success = prior_status.get("last_success_at")
                 retained = []
                 if recent(last_success, 86400):
-                    retained = [{**item, "stale": True} for item in (old or {}).get("items", [])
+                    retained = [{**item, "stale": True} for item in latest_items(old or {})
                                 if item["source_id"] == feed.id]
                 return retained, {"id": feed.id, "name": feed.name, "status": "unavailable",
                                   "note": "Source unavailable" + (" · showing cached headlines" if retained else ""),
                                   "checked_at": prior_status.get('checked_at') if waiting else checked, "last_success_at": last_success,
+                                  "delivery": prior_status.get('delivery'), "count": len(retained),
+                                  "primary_failure": prior_status.get('primary_failure') if waiting else primary_failure,
                                   "newest_story_at": prior_status.get('newest_story_at'),
                                   "consecutive_failures": failures,
                                   "retry_after_seconds": max(0, int(retry_at-monotonic())),
@@ -396,14 +437,12 @@ class NewsService(CachedService):
             sources = [status for _, status in results]
             if partial and old:
                 completed = {status['id'] for status in sources}
-                items.extend({**item, 'stale': True} for item in old.get('items', [])
+                items.extend({**item, 'stale': True} for item in latest_items(old)
                              if item['source_id'] not in completed)
             items.sort(key=story_timestamp, reverse=True)
             good = sum(status['status'] == 'ok' for status in sources)
             # Keep each publisher's copy so source tabs do not lose syndicated stories.
-            unique = items
-            unique.sort(key=story_timestamp, reverse=True)
-            return {'items': prepare_groups(unique[:60 * len(self.feeds)]), 'sources': sources,
+            return {'items': prepare_groups(items[:60 * len(self.feeds)]), 'sources': sources,
                     'updated_at': now_iso() if good else (old or {}).get('updated_at'),
                     'status': 'ok' if good == sum(f.enabled for f in self.feeds) else 'degraded' if items else 'loading' if partial else 'unavailable'}
 
@@ -415,9 +454,11 @@ class NewsService(CachedService):
                     publish(combine(results, partial=True))
         return combine(results)
 
-    def filtered(self, region="", query="", limit=60, *, progressive=False, source="all", force=False, stored_only=False, sector="All", offset=0):
+    def filtered(self, region="", query="", limit=60, *, progressive=False, source="all", force=False,
+                 stored_only=False, sector="All", offset=0, locate=""):
         result = self.cached_snapshot() if stored_only else self.fast_snapshot(force=True) if force else self.fast_snapshot() if progressive else self.snapshot()
-        items = result["items"]
+        eligible = list(latest_items(result))
+        items = eligible
         # Compute before region/source/search/limit so tabs never lose publisher recency.
         source_latest = {feed.id: None for feed in self.feeds}
         for item in items:
@@ -438,6 +479,12 @@ class NewsService(CachedService):
         combined = prepared_unique(items)
         counts['all'] = len(combined)
         items = [x for x in items if x['source_id'] == source] if source != 'all' else combined
+        # Locate against the final ordering before slicing. A publisher's copy
+        # can still exist even when All sources collapses duplicate headlines.
+        if locate:
+            index = next((i for i, item in enumerate(items) if item.get('id') == locate), -1)
+            publisher = next((x['source_id'] for x in eligible if x.get('id') == locate), None)
+            result = {**result, 'story_index': index, 'story_source': publisher}
         return {**result, "items": [{k: v for k, v in item.items() if not k.startswith("_")} for item in items[offset:offset + limit]], "total": len(items), "limit": limit, "offset": offset,
                 "source": source, "sector": sector, "source_counts": counts, "source_latest": source_latest}
 

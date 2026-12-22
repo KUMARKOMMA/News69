@@ -21,7 +21,7 @@ const fs=require('node:fs');const path=require('node:path');const vm=require('no
  const special={
   '/lib/news.mjs':{getNews:async()=>({items:[],status:'ok'}),getHistory:async()=>({items:[],total:0})},
   '/lib/summary.mjs':{buildDailySummary:async()=>({}),summaryDay:()=>new Date().toISOString().slice(0,10)},
-  '/lib/telegram.mjs':{publicTelegram:async()=>({status:'ok',items:Array.from({length:21},(_,i)=>({id:String(i+1),text:'Fixture post'}))}),adminTelegramState:async()=>({}),saveTelegramState:async()=>{}},
+  '/lib/telegram.mjs':{managedTelegramSnapshot:async()=>({status:'ok',items:[]}),publicTelegram:async()=>({status:'ok',items:Array.from({length:21},(_,i)=>({id:String(i+1),text:'Fixture post'}))}),adminTelegramState:async()=>({}),saveTelegramState:async()=>{}},
  };
  const modules=new Map();
  async function load(file){

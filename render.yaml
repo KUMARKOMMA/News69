@@ -1,7 +1,10 @@
-# Optional blueprint; review the host's plan before deploying.
+# Reference for the existing Render service. Keep environment values in Render.
+# The live branch deploys on commit. Do not point it at a development branch.
 services:
   - type: web
-    name: market-atlas
+    name: news69-kumar2
+    branch: release/render-kumar2-website
+    region: singapore
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
@@ -15,6 +18,6 @@ services:
       - key: QUOTE_PROVIDER
         value: yfinance
       - key: GEMINI_ENABLED
-        value: 'false'
+        sync: false
       - key: LOG_LEVEL
         value: INFO
