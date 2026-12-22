@@ -81,3 +81,16 @@ test("frozen history keeps its oldest story through midnight and the publisher m
   assert.deepEqual(selected.publishers.map(x => x.id), ["a", "b"]);
   await assert.rejects(page({as_of: original.as_of}, "2026-12-07T00:00:00.000Z"), /expired/);
 });
+
+test("shared links use exact retained IDs and never return an unrelated headline", async () => {
+  const { readHistoryPage } = await import("../../netlify/functions/lib/history-view.mjs");
+  const now = new Date("2026-12-22T10:00:00Z");
+  const row = (id, date) => ({id, source_id: "a", source: "Alpha", published_at: date, collected_at: date});
+  const rows = [row("old", "2026-12-15T09:59:00Z"), row("422", "2026-12-19T03:00:00Z"),
+    row("4220", "2026-12-21T07:00:00Z")];
+  const lookup = story => readHistoryPage(new URLSearchParams({story, limit:"1"}),
+    day => rows.filter(r => r.collected_at.startsWith(day)), now);
+  assert.deepEqual((await lookup("422")).items.map(r => r.id), ["422"]);
+  assert.equal((await lookup("old")).total, 0);
+  assert.equal((await lookup("missing")).total, 0);
+});

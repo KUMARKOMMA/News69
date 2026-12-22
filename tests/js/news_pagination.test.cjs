@@ -8,14 +8,16 @@ const $=id=>{if(!nodes.has(id))nodes.set(id,{children:[],value:'',hidden:false,d
 const calls=[];
 let fail=false;
 const context=vm.createContext({$,NEWS_PAGE_SIZE:7,state:{newsPage:1,weeklyPage:1,lastPoll:{}},
-  element:()=>({children:[],append(...v){this.children.push(...v);}}),link:()=>({}),formatTime:()=>'',
+  element:()=>({children:[],append(...v){this.children.push(...v);}}),link:()=>({}),publicationTimestamp:()=>({}),formatTime:()=>'',
   storyCard:item=>item,watchArticleSummaries(){},loading(node){node.replaceChildren('loading');},empty(node){node.replaceChildren('empty');},
-  AbortController,URLSearchParams,setTimeout,clearTimeout,Date,Number,Math,
+  AbortController,URLSearchParams,location:{hash:""},setTimeout,clearTimeout,Date,Number,Math,
   fetch:async url=>{calls.push(new URL(url,'https://example.test').searchParams);if(fail)throw Error('offline');const params=calls.at(-1),offset=Number(params.get('offset'));return {ok:true,json:async()=>({as_of:'snapshot',total:15,publishers:[],items:Array.from({length:Math.min(7,15-offset)},(_,i)=>({headline:'story '+(offset+i),region:'US',source:'Test',url:'https://example.test/'+i}))})};}
 });
 const run=code=>vm.runInContext(code,context);
 function fn(start,end){return source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));}
 run("let historySnapshot='',historyPage=1,historyTotal=0,historyBusy=false,historySerial=0,historyController;");
+run("let extraNewsBatch=null, revealedStoryId=null;");
+run(fn('function sharedStoryFromLocation()', 'async function loadNewsBatch('));
 run(fn('function drawNews() {','function renderEvents('));
 run(fn('function drawWeeklyNews() {','for (const [id,step] of'));
 run(fn('function renderHistoryPageNumbers(',"for(const id of ['history-from'"));

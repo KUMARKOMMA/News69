@@ -186,7 +186,10 @@ async function requestData(name, path, render, timeout = 90000, replace = false,
       if (sequence !== state.sequences[name]) return;
       state.lastPoll[name] = Date.now();
       state.failures[name] = false;
-      render(data);
+      if (name === 'news') {
+        await render(data, controller.signal);
+        if (sequence !== state.sequences[name]) return;
+      } else render(data);
       if (unchanged && name === 'news') {
         const notice = $('news-notice');
         notice.textContent += (notice.textContent ? ' ' : '') + 'You’re up to date with saved headlines.';
@@ -225,6 +228,9 @@ function showFailure(name) {
     }
   }
   if (name === "news") {
+    if (sharedStoryFromLocation() && !revealedStoryId) {
+      $('news-story-status').textContent = 'Could not load the shared story. Please retry.';
+    }
     $("refresh-news").disabled = false;
     $("refresh-news").textContent = "↻ Reload saved news";
     $("news-list").setAttribute("aria-busy", "false");
@@ -500,7 +506,9 @@ function storyCard(item, historical = false) {
     if (!genuineSummary(item) || document.body.dataset.articleAi === "true") card.dataset.needsSummary = "true";
     const arrow = element("span", "story-arrow", "↗"); arrow.setAttribute("aria-hidden", "true");
     card.append(arrow);
-    if (globalThis.News69Saved) card.append(globalThis.News69Saved.actions(item));
+    if (globalThis.News69Saved) card.append(globalThis.News69Saved.actions(item, {
+      filters: {source: state.source, sector: state.sector, region: state.region}
+    }));
     return card;
 }
 
@@ -539,7 +547,7 @@ function readingNews() {
 function hasHomepageHeadlines() {
   return Boolean($('news-list').querySelector('.homepage-headline'));
 }
-function renderNews(data) {
+function renderNews(data, view = {}) {
   const scope = newsScope();
   if (!data.browser_cached && data.cache?.updated_at) receivedNewsVersion = data.cache.updated_at;
   document.dispatchEvent(new CustomEvent('news69:snapshot', {detail: {
@@ -554,14 +562,24 @@ function renderNews(data) {
   saveNewsPreview(data);
   if (((state.news?.items?.length && displayedNewsScope === scope) || hasHomepageHeadlines()) &&
       (data.status === 'unavailable' || (data.refreshing && !data.items?.length))) return;
-  showNewsSnapshot(data);
+  showNewsSnapshot(data, view);
 }
-function showNewsSnapshot(data) {
+function showNewsSnapshot(data, {page = 1, extra = null} = {}) {
   const scope = newsScope();
-  if (displayedNewsScope !== scope || !sameNewsSnapshot(state.news, data)) {
-    extraNewsBatch = null;
-    if ((state.newsPage - 1) * NEWS_PAGE_SIZE >= (data.items || []).length) state.newsPage = 1;
+  const previous = state.news;
+  const latest = $('news-latest');
+  if (displayedNewsScope !== scope || previous?.browser_cached || previous?.archive_fallback) {
+    latest.hidden = true;
+  } else if (previous?.items?.length && data.items?.length && !data.browser_cached && !data.archive_fallback) {
+    const known = new Set(previous.items.map(item => item.id));
+    // An insertion can follow a pinned headline. Avoid counting old items
+    // pulled into the tail of this batch by deletions.
+    const firstNew = data.items.findIndex(item => !known.has(item.id));
+    const added = firstNew === 0 || (firstNew > 0 && data.items.slice(firstNew + 1).some(item => known.has(item.id)));
+    if (added && $('news-alert-toast').hidden) latest.hidden = false;
   }
+  state.newsPage = page;
+  extraNewsBatch = extra;
   displayedNewsScope = scope;
   state.news = data;
   renderSourceTabs(data);
@@ -665,8 +683,46 @@ $('clear-news-filters').addEventListener('click', () => {
 let revealedStoryId = null;
 function sharedStoryFromLocation() {
   if (!location.hash.startsWith('#story=')) return '';
-  try { return decodeURIComponent(location.hash.slice(7)); }
-  catch { return ''; }
+  const id = new URLSearchParams(location.hash.slice(1)).get('story');
+  return /^[a-zA-Z0-9_-]{1,80}$/.test(id) ? id : '';
+}
+
+function clearSharedStory() {
+  if (location.hash.startsWith('#story=')) {
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
+  revealedStoryId = null;
+  $('news-story-status').replaceChildren();
+}
+
+function useStoryFilters(params) {
+  clearTimeout(state.searchTimer);
+  state.query = $('search').value = '';
+  const source = params.get('source');
+  state.source = source && $('source-' + source)?.dataset.source === source ? source : 'all';
+  for (const key of ['sector', 'region']) {
+    const buttons = [...$(key + '-filters').querySelectorAll('[data-' + key + ']')];
+    const selected = params.get(key);
+    state[key] = buttons.some(button => button.dataset[key] === selected) ? selected : 'All';
+    for (const button of buttons) {
+      const active = button.dataset[key] === state[key];
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+  }
+  updateSourceSelection();
+}
+
+function readStoryLink() {
+  if (!location.hash.startsWith('#story=')) return;
+  revealedStoryId = null;
+  const status = $('news-story-status');
+  if (!sharedStoryFromLocation()) {
+    status.textContent = 'This shared story link is invalid.';
+    return;
+  }
+  status.textContent = 'Finding the shared story…';
+  useStoryFilters(new URLSearchParams(location.hash.slice(1)));
 }
 
 function sameNewsSnapshot(left, right) {
@@ -674,61 +730,69 @@ function sameNewsSnapshot(left, right) {
   return Boolean(version(left)) && version(left) === version(right) && left.total === right.total;
 }
 
-function batchForPage(data, page) {
+function batchForPage(data, page, extra = extraNewsBatch) {
   const start = (page - 1) * NEWS_PAGE_SIZE;
   const end = Math.min(start + NEWS_PAGE_SIZE, data.total ?? data.items?.length ?? 0);
-  return [data, extraNewsBatch].find(batch => batch && start >= (batch.offset || 0) &&
+  return [data, extra].find(batch => batch && start >= (batch.offset || 0) &&
     end <= (batch.offset || 0) + (batch.items || []).length);
+}
+
+async function loadNewsBatch(page, signal) {
+  const query = newsQuery();
+  const offset = Math.floor((page - 1) * NEWS_PAGE_SIZE / NEWS_BATCH_SIZE) * NEWS_BATCH_SIZE;
+  query.set('offset', String(offset));
+  const {response, data, unchanged} = await conditionalFeed('/api/news?' + query, signal);
+  if (!(response.ok || unchanged) || !Array.isArray(data.items) || data.offset !== offset ||
+      data.status === 'pending' || data.status === 'unavailable') throw Error('Page unavailable');
+  return data;
 }
 
 async function goToNewsPage(page) {
   const navigation = ++newsNavigation;
   const current = state.news;
-  if (!current || displayedNewsScope !== newsScope()) return;
+  if (!current || displayedNewsScope !== newsScope() || historyView) return;
   const scope = newsScope();
+  const valid = () => navigation === newsNavigation && scope === newsScope() && !historyView;
+  const notice = $('news-notice');
   if (!batchForPage(current, page)) {
-    const query = newsQuery();
-    const start = (page - 1) * NEWS_PAGE_SIZE;
-    const offset = Math.floor(start / NEWS_BATCH_SIZE) * NEWS_BATCH_SIZE;
-    query.set('offset', String(offset));
-    const notice = $('news-notice');
     notice.textContent = 'Loading page ' + page + '…';
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 30000);
     try {
-      const {response, data, unchanged} = await conditionalFeed('/api/news?' + query, controller.signal);
-      if (navigation !== newsNavigation || scope !== newsScope() || historyView) return;
-      if (!(response.ok || unchanged) || !Array.isArray(data.items) || data.offset !== offset) throw Error('Page unavailable');
+      const data = await loadNewsBatch(page, controller.signal);
+      if (!valid()) return;
       if (!sameNewsSnapshot(state.news, data)) {
-        state.newsPage = 1;
-        await refreshNews(true);
-        if (navigation === newsNavigation && scope === newsScope()) notice.textContent = 'The headlines changed. Choose a page from the updated list.';
+        // The feed changed while crossing a batch boundary. Keep the requested
+        // page and replace both batches together, or retain the previous view.
+        await refreshNews(true, false, page);
         return;
       }
+      if (!batchForPage(current, page, data)) throw Error('Incomplete page');
       extraNewsBatch = data;
-      notice.textContent = '';
     } catch {
-      if (navigation === newsNavigation && scope === newsScope()) notice.textContent = 'Could not load this page. Please try again.';
+      if (valid()) notice.textContent = 'Could not load this page. Please try again.';
       return;
     } finally {
       clearTimeout(timer);
     }
   }
-  if (location.hash.startsWith('#story=')) {
-    history.replaceState(history.state, '', location.pathname + location.search);
-  }
-  revealedStoryId = null;
+  ++newsNavigation;
+  notice.textContent = '';
+  clearSharedStory();
+  if (page === 1) $('news-latest').hidden = true;
   state.newsPage = page;
   drawNews();
   scrollToNewsStart();
 }
+
 function scrollToNewsStart() {
   const firstCard = $('news-list').firstElementChild;
   if (firstCard) {
     const header = document.querySelector('.masthead');
-    if (header && ['fixed', 'sticky'].includes(getComputedStyle(header).position)) {
-      firstCard.style.scrollMarginTop = (header.offsetHeight + 8) + 'px';
-    }
+    const headerHeight = header && ['fixed', 'sticky'].includes(getComputedStyle(header).position)
+      ? header.offsetHeight + 8 : 0;
+    const banner = $('news-latest');
+    firstCard.style.scrollMarginTop = Math.max(headerHeight, banner.hidden ? 0 : banner.offsetHeight + 20) + 'px';
     firstCard.scrollIntoView({block: 'start'});
   } else {
     $('news-count').scrollIntoView({block: 'start'});
@@ -737,8 +801,6 @@ function scrollToNewsStart() {
 function drawNews() {
   const data = state.news;
   const sharedStoryId = sharedStoryFromLocation();
-  const sharedStoryIndex = sharedStoryId && revealedStoryId !== sharedStoryId ? (data?.items || []).findIndex(item => item.id === sharedStoryId) : -1;
-  if (sharedStoryIndex >= 0) state.newsPage = Math.floor(sharedStoryIndex / NEWS_PAGE_SIZE) + 1;
   $("news-list").replaceChildren();
   $("news-list").setAttribute("aria-busy", "false");
   $("news-count").textContent = (data.total || 0) + " stories";
@@ -754,7 +816,7 @@ function drawNews() {
   const total = data.total ?? items.length;
   const pages = Math.max(1, Math.ceil(total / NEWS_PAGE_SIZE));
   state.newsPage = Math.min(state.newsPage, pages);
-  const batch = batchForPage(data, state.newsPage) || data;
+  const batch = batchForPage(data, state.newsPage);
   const start = (state.newsPage - 1) * NEWS_PAGE_SIZE - (batch.offset || 0);
   for (const item of (batch.items || []).slice(start, start + NEWS_PAGE_SIZE)) {
     $("news-list").append(storyCard(item));
@@ -849,15 +911,129 @@ function refreshQuotes() { return requestData("quotes", "/api/quotes", renderQuo
 function newsQuery() {
   return new URLSearchParams({region: state.region, sector: state.sector, source: state.source, q: state.query, limit: String(NEWS_BATCH_SIZE)});
 }
-function refreshNews(replace = false, waitForSnapshot = false) {
-  if (window.news69TabLocked?.('news')) return;
+function readingCard() {
+  if (!state.news || state.news.browser_cached || displayedNewsScope !== newsScope() ||
+      historyView || $('panel-news').hidden) return null;
+  const cards = [...$('news-list').querySelectorAll('.news-card[data-article-id]')];
+  const visible = cards.filter(card => {
+    const box = card.getBoundingClientRect();
+    return box.bottom > 0 && box.top < window.innerHeight;
+  });
+  return cards.find(card => card.contains(document.activeElement)) ||
+    visible.find(card => card.dataset.articleId === revealedStoryId) || visible[0] ||
+    (state.newsPage > 1 ? cards[0] : null);
+}
+
+async function archivedStory(id, signal) {
+  try {
+    const response = await fetch('/api/news/history?' + new URLSearchParams({story:id, limit:'1'}), {signal});
+    if (!response.ok) throw Error('Archive unavailable');
+    const data = await response.json();
+    if (!Array.isArray(data.items) || (data.items.length && data.items[0].id !== id)) throw Error('Incomplete lookup');
+    return data.items[0] || null;
+  } catch {
+    return undefined;
+  }
+}
+
+function explainMissingStory(record) {
+  const status = $('news-story-status');
+  if (record) {
+    status.textContent = 'This shared story has moved to News History. ';
+    status.append(link(record.url, record.headline + ' · Read at source'));
+  } else {
+    status.textContent = record === null
+      ? 'This shared story has expired or is no longer available. You can still browse Latest News.'
+      : 'This story is outside Latest News. News History could not be checked. Please retry.';
+  }
+  status.scrollIntoView({block:'center'});
+}
+
+// Prepare the replacement off screen. Do not combine different versions of
+// the list, or overwrite a filter or page the reader chose during a request.
+async function prepareNewsView(data, target, signal) {
+  const {anchor, shared, page, valid} = target;
+  const index = anchor ? (data.story_index ?? data.items.findIndex(item => item.id === anchor)) : -1;
+  const canWiden = data.story_source !== state.source || state.region !== 'All' || state.sector !== 'All';
+  if (shared && index < 0 && data.story_source && canWiden &&
+      $('source-' + data.story_source)?.dataset.source === data.story_source) {
+    // Older links omitted the publisher. All sources may have folded this
+    // exact article into another publisher's headline.
+    useStoryFilters(new URLSearchParams({source:data.story_source}));
+    return refreshNews(true);
+  }
+  const last = Math.max(1, Math.ceil(data.total / NEWS_PAGE_SIZE));
+  const next = index >= 0 ? Math.floor(index / NEWS_PAGE_SIZE) + 1 : Math.min(page, last);
+  let extra = sameNewsSnapshot(state.news, data) && displayedNewsScope === newsScope() ? extraNewsBatch : null;
+  if (!batchForPage(data, next, extra)) {
+    extra = await loadNewsBatch(next, signal);
+    if (!valid()) return;
+    if (!sameNewsSnapshot(data, extra)) {
+      if (!target.retried) return refreshNews(true, false, target.requested, true);
+      throw Error('Headlines changed again');
+    }
+  }
+  const batch = batchForPage(data, next, extra);
+  if (!batch || (index >= 0 && batch.items[index - (batch.offset || 0)]?.id !== anchor)) {
+    throw Error('Incomplete news page');
+  }
+  const missing = shared && index < 0;
+  const archived = missing ? await archivedStory(shared, signal) : null;
+  if (!valid()) return;
+  const oldCard = anchor ? document.getElementById('story-' + anchor) : null;
+  const before = oldCard?.getBoundingClientRect();
+  const focused = oldCard?.contains(document.activeElement) ? document.activeElement : null;
+  if (target.requested) {
+    clearSharedStory();
+    if (next === 1) $('news-latest').hidden = true;
+  }
+  if (shared) $('news-story-status').replaceChildren();
+  renderNews(data, {page:next, extra});
+  if (missing) {
+    if (archived !== undefined) revealedStoryId = shared;
+    explainMissingStory(archived);
+  } else if (target.requested) {
+    ++newsNavigation;
+    scrollToNewsStart();
+  } else if (anchor && index < 0) {
+    $('news-story-status').textContent = data.total
+      ? 'The story you were reading left this list. Showing the closest available page.'
+      : 'The story you were reading left this list. There are no matching headlines right now.';
+  } else if (before && index >= 0 && !shared) {
+    const card = document.getElementById('story-' + anchor);
+    if (card && before.bottom > 0 && before.top < window.innerHeight) {
+      window.scrollBy({top: card.getBoundingClientRect().top - before.top, behavior:'instant'});
+    }
+    if (card && focused) {
+      const controls = 'a,button';
+      const position = [...oldCard.querySelectorAll(controls)].indexOf(focused);
+      card.querySelectorAll(controls)[position]?.focus({preventScroll:true});
+    }
+  }
+}
+
+function refreshNews(replace = false, waitForSnapshot = false, requested = 0, retried = false) {
+  if (window.news69TabLocked?.('news') || historyView) return;
   const scope = newsScope();
+  const navigation = newsNavigation;
+  const story = sharedStoryFromLocation();
+  const shared = !requested && story && story !== revealedStoryId ? story : '';
+  const anchor = requested ? '' : shared || readingCard()?.dataset.articleId || '';
   const query = newsQuery();
+  if (anchor) query.set('locate', anchor);
   if (waitForSnapshot || !state.news || state.news.browser_cached || state.news.archive_fallback) query.set("initial", "1");
-  return requestData("news", "/api/news?" + query.toString(), data => {
-    if (scope === newsScope()) renderNews(data);
+  const page = requested || (shared ? 1 : state.newsPage);
+  return requestData("news", "/api/news?" + query.toString(), (data, signal) => {
+    const valid = () => !signal.aborted && navigation === newsNavigation && scope === newsScope() && !historyView;
+    if (!valid()) return;
+    if (data.status === 'unavailable' || (data.refreshing && !data.items?.length)) {
+      if (shared) $('news-story-status').textContent = 'The shared story could not be checked. Please retry.';
+      return renderNews(data);
+    }
+    return prepareNewsView(data, {anchor, shared, page, requested, retried, valid}, signal);
   }, 90000, replace);
 }
+
 function refreshEvents(force = false) {
   const endpoint = "/api/events";
   return requestData("events", force ? endpoint + "?refresh=1" : endpoint, renderEvents, 90000, force, endpoint);
@@ -873,6 +1049,8 @@ function applyFilters() {
   ++newsNavigation;
   extraNewsBatch = null;
   receivedNewsVersion = null;
+  clearSharedStory();
+  $('news-latest').hidden = true;
   document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   if (historyView) leaveNewsHistory();
   clearTimeout(newsProgressTimer);
@@ -1075,7 +1253,7 @@ setInterval(setClock, 1000);
 loading($("indices"), 10, "quote"); loading($("assets"), 3, "news");
 if (!window.news69TabLocked?.("news") && !hasHomepageHeadlines()) {
   loading($("news-list"), 5, "news");
-  restoreNewsPreview();
+  if (!location.hash.startsWith('#story=')) restoreNewsPreview();
 }
 loading($("events"), 3, "news");
 restorePanelPreviews();
@@ -1497,6 +1675,7 @@ function istDay(offset=0) {
   const value=new Date(day+'T12:00:00Z');value.setUTCDate(value.getUTCDate()+offset);return value.toISOString().slice(0,10);
 }
 function showNewsHistory() {
+  ++newsNavigation;
   document.dispatchEvent(new CustomEvent('news69:filters-changed'));
   historyView=true;
   $('sector-filters').hidden=true;
@@ -1798,13 +1977,14 @@ if (historyEmailButton) {
 // The saved stories are already rendered; viewing an alert needs no network call.
 document.addEventListener('news69:view-alert', () => {
   if (historyView) leaveNewsHistory();
-  $('tab-news').click();
-  state.newsPage = 1;
-  drawNews();
+  if ($('panel-news').hidden) $('tab-news').click();
+  goToNewsPage(1);
   $('news-title').setAttribute('tabindex', '-1');
   $('news-title').focus({preventScroll:true});
   $('news-title').scrollIntoView({block:'start', behavior:'auto'});
 });
+
+$('news-latest').addEventListener('click', () => goToNewsPage(1));
 
 // Resolve the initial tab after all panel state and handlers have been initialized.
 function normalizeLegacyTab(tab) {
@@ -1818,9 +1998,21 @@ function restoreDashboardTab() {
   if (tab.getAttribute('aria-selected') !== 'true') activateTab(tab, { updateUrl: false });
 }
 window.addEventListener('popstate', restoreDashboardTab);
-window.addEventListener('hashchange', restoreDashboardTab);
+window.addEventListener('hashchange', () => {
+  restoreDashboardTab();
+  if (location.hash.startsWith('#story=')) {
+    if (historyView) leaveNewsHistory();
+    ++newsNavigation;
+    readStoryLink();
+    refreshNews(true);
+  } else {
+    revealedStoryId = null;
+    $('news-story-status').replaceChildren();
+  }
+});
 const initialDashboardTab = tabFromLocation();
 normalizeLegacyTab(initialDashboardTab);
+readStoryLink();
 if (initialDashboardTab.getAttribute('aria-selected') !== 'true') {
   activateTab(initialDashboardTab, { updateUrl: false, load: false });
 }

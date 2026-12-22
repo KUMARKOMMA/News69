@@ -3,7 +3,7 @@ const code = fs.readFileSync('static/js/app.js', 'utf8');
 let version = 'old', calls = 0, checks = 0;
 const panel = {hidden:false};
 const state = {news:{cache:{updated_at:'old'}}, requests:{}, source:'reuters', region:'India', query:'bank'};
-const context = vm.createContext({state, document:{hidden:false}, navigator:{onLine:true}, $:()=>panel,
+const context = vm.createContext({state, document:{hidden:false, dispatchEvent(){}}, CustomEvent:class {}, siteConfig:{}, receivedNewsVersion:null, navigator:{onLine:true}, $:()=>panel,
   AbortController, setTimeout, clearTimeout,
   fetch:async()=>{checks++; return {ok:true,json:async()=>({version})};},
   refreshNews:async()=>{calls++; state.news.cache.updated_at=version;}});

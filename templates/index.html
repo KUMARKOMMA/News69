@@ -85,8 +85,8 @@
   <script src="{{ url_for('static', filename='js/pagination.js', v='numbered-pages-1') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
   <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/saved_news.js', v='5') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='history-email-remember') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/saved_news.js', v='6') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='story-position-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
@@ -136,6 +136,11 @@
  .dashboard-js .masthead #site-share{background:transparent;border:0;box-shadow:none}
 }
 @media(max-width:600px){
+ #news-story-status:not(:empty){padding:10px 0;font-size:14px;overflow-wrap:anywhere}
+ #news-story-status a{color:var(--accent);text-decoration:underline}
+ .news-update{position:sticky;top:8px;z-index:4;text-align:center}
+ #news-latest:not([hidden]){margin:4px auto 8px;min-height:40px;background:var(--panel);color:var(--accent);border:1px solid var(--accent)}
+ #news-latest[hidden]{display:none}
  .dashboard-js .news-heading{display:flex;justify-content:flex-start;margin:4px 0 8px;padding:0}
  .dashboard-js #panel-news .news-heading .news-actions{display:flex!important;width:auto}
  .dashboard-js .news-heading .heading-group,.dashboard-js .news-heading .news-actions>button,.dashboard-js #cron-news-ring{display:none}
@@ -323,6 +328,8 @@ window.addEventListener('DOMContentLoaded',()=>{
         <div id="source-news-panel" role="tabpanel" aria-labelledby="source-all">
         <div class="news-source-heading"><span id="selected-news-source">All sources · All regions</span><button id="clear-news-filters" type="button" hidden>Clear filters</button></div>
         <p id="news-notice" class="inline-notice" role="status"></p>
+        <div id="news-story-status" class="inline-notice" role="status" aria-live="polite"></div>
+        <div class="news-update" role="status"><button id="news-latest" class="refresh-button" type="button" hidden>New headlines available · View latest ↑</button></div>
         <div id="news-list" class="news-list" aria-busy="{{ 'false' if homepage_headlines else 'true' }}">
           {% for story in homepage_headlines %}
           <article class="news-card homepage-headline">

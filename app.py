@@ -216,6 +216,9 @@ def news():
     source = request.args.get('source', 'all').strip().lower() or 'all'
     if source != 'all' and source not in {feed.id for feed in service('news').feeds}:
         raise BadRequest('Unknown news source')
+    locate = request.args.get('locate', '')
+    if locate and not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', locate):
+        raise BadRequest('Invalid story ID')
     sync_shared_news(wait=1.5 if request.args.get('initial') == '1' else 0)
     news_service = service('news')
     # Public requests only read saved headlines. Feed fetching is owned by the
@@ -232,7 +235,8 @@ def news():
                 raise
         return jsonify(status='pending', refreshing=True, retry_after_seconds=2,
                        note='Loading saved headlines…')
-    result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True, sector=sector, offset=offset)
+    result = news_service.filtered(region, query, limit, progressive=False, source=source, stored_only=True,
+                                   sector=sector, offset=offset, locate=locate)
     result['news_alerts_enabled'] = site_values().get('news_alerts_enabled', False)
     result['photos_enabled'] = site_values().get('rss_images_enabled', True)
     if not result['photos_enabled']:
@@ -242,8 +246,10 @@ def news():
 
 @api.get('/news/history')
 def news_history():
-    allowed=('source','region','q','from','to','limit','offset','as_of')
+    allowed=('source','region','q','from','to','limit','offset','as_of','story')
     params={key:request.args[key] for key in allowed if key in request.args}
+    if 'story' in params and not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', params['story']):
+        raise BadRequest('Invalid story ID')
     if any(len(value)>150 for value in params.values()):raise BadRequest('Archive filter is too long')
     return jsonify(current_app.extensions['news_history'].query(params))
 

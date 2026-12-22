@@ -415,7 +415,8 @@ class NewsService(CachedService):
                     publish(combine(results, partial=True))
         return combine(results)
 
-    def filtered(self, region="", query="", limit=60, *, progressive=False, source="all", force=False, stored_only=False, sector="All", offset=0):
+    def filtered(self, region="", query="", limit=60, *, progressive=False, source="all", force=False,
+                 stored_only=False, sector="All", offset=0, locate=""):
         result = self.cached_snapshot() if stored_only else self.fast_snapshot(force=True) if force else self.fast_snapshot() if progressive else self.snapshot()
         items = result["items"]
         # Compute before region/source/search/limit so tabs never lose publisher recency.
@@ -438,6 +439,12 @@ class NewsService(CachedService):
         combined = prepared_unique(items)
         counts['all'] = len(combined)
         items = [x for x in items if x['source_id'] == source] if source != 'all' else combined
+        # Locate against the final ordering before slicing. A publisher's copy
+        # can still exist even when All sources collapses duplicate headlines.
+        if locate:
+            index = next((i for i, item in enumerate(items) if item.get('id') == locate), -1)
+            publisher = next((x['source_id'] for x in result['items'] if x.get('id') == locate), None)
+            result = {**result, 'story_index': index, 'story_source': publisher}
         return {**result, "items": [{k: v for k, v in item.items() if not k.startswith("_")} for item in items[offset:offset + limit]], "total": len(items), "limit": limit, "offset": offset,
                 "source": source, "sector": sector, "source_counts": counts, "source_latest": source_latest}
 

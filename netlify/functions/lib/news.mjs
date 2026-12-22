@@ -223,7 +223,7 @@ export async function refreshNews() {
   return payload;
 }
 
-export async function getNews({ region = "All", sector = "All", query = "", source = "all", limit = 60, offset = 0, refresh = false, noRefresh = false } = {}) {
+export async function getNews({ region = "All", sector = "All", query = "", source = "all", limit = 60, offset = 0, locate = "", refresh = false, noRefresh = false } = {}) {
   let payload = await readJSON("news:current", null);
   if (!noRefresh && (refresh || !payload || Date.now() - Date.parse(payload.updated_at || 0) > 300_000)) {
     if (!refreshInProcess) refreshInProcess = refreshNews().finally(() => { refreshInProcess = null; });
@@ -254,6 +254,10 @@ export async function getNews({ region = "All", sector = "All", query = "", sour
   sourceCounts.all = unique.length;
   if (source !== "all") items = items.filter((item) => item.source_id === source);
   else items = unique;
+  if (locate) {
+    payload = { ...payload, story_index: items.findIndex(item => item.id === locate),
+      story_source: payload.items?.find(item => item.id === locate)?.source_id ?? null };
+  }
   return { ...payload, items: items.slice(offset, offset + limit), total: items.length, offset, limit, source, source_counts: sourceCounts, source_latest: sourceLatest };
 }
 

@@ -91,10 +91,12 @@ export default async (request, context) => {
       if (!Number.isInteger(limit) || limit < 1 || limit > 10000) return responseError("limit must be an integer from 1 to 10000");
       const offset = Number(url.searchParams.get("offset") ?? 0);
       if (!Number.isSafeInteger(offset) || offset < 0) return responseError("offset must be a non-negative integer");
+      const locate = url.searchParams.get("locate") || "";
+      if (locate && !/^[a-zA-Z0-9_-]{1,80}$/.test(locate)) return responseError("Invalid story ID");
       const current = await readJSON("news:current", null);
       const needsRefresh = url.searchParams.get("refresh") === "1" || !current || Date.now() - Date.parse(current.updated_at || 0) > 300_000;
       const queued = needsRefresh && !context?.scheduledSnapshotsOnly ? await triggerBackground(request, ["news"]) : false;
-      const data = await getNews({ region, sector, query, source, limit, offset, noRefresh: true });
+      const data = await getNews({ region, sector, query, source, limit, offset, locate, noRefresh: true });
       if (!current && queued) { data.status = "pending"; data.note = "Loading headlines from the configured RSS sources…"; }
       data.refreshing = needsRefresh && queued;
       const job = await readJSON("jobs:news-refresh", null);
@@ -109,6 +111,7 @@ export default async (request, context) => {
       return jsonResponse({ version:data?.updated_at||null, photos_enabled:settings.rss_images_enabled!==false, news_alerts_enabled:settings.news_alerts_enabled!==false, tab_themes_enabled:settings.tab_themes_enabled!==false, schedule:{status:job?.status||"waiting",last_success_at:job?.finished_at||data?.updated_at||null,server_time:new Date().toISOString(),next_scheduled_at:next,interval_seconds:300} });
     }
     if (method === "GET" && path === "news/history") {
+      if (url.searchParams.has("story") && !/^[a-zA-Z0-9_-]{1,80}$/.test(url.searchParams.get("story"))) return responseError("Invalid story ID");
       for (const [key, value] of url.searchParams) if (value.length > 150) return responseError("Archive filter is too long");
       return jsonResponse(await getHistory(url.searchParams));
     }

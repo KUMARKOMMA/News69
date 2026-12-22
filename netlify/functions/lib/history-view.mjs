@@ -17,6 +17,8 @@ export async function readHistoryPage(params, readDay, now = new Date()) {
   if (endTime - startTime > 31 * 86_400_000) throw new Error("History date range is too wide");
   for (let time = Date.parse(`${cutoff.toISOString().slice(0, 10)}T00:00:00Z`), end = Date.parse(`${asOf.toISOString().slice(0, 10)}T00:00:00Z`); time <= end; time += 86_400_000) days.push(new Date(time).toISOString().slice(0, 10));
   let items = (await Promise.all(days.map(readDay))).flat().filter((item) => !item.collected_at || Date.parse(item.collected_at) <= asOf);
+  const story = params.get("story");
+  if (story) items = items.filter(item => item.id === story);
   const source = params.get("source") || "all", region = params.get("region") || "All", query = (params.get("q") || "").toLocaleLowerCase();
   if (params.get("q")?.length > 120 || !["All", "US", "Europe", "Asia", "India", "Macro"].includes(region)) throw new Error("Invalid archive filters");
   if (region !== "All") items = items.filter((item) => item.region === region);
