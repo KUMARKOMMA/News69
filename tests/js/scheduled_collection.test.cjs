@@ -147,11 +147,14 @@ test('extra queue slots drain a simultaneous five-tab burst without duplicate jo
   const options = {NEWS69_TELEGRAM_CRON_FROM:'2020-01-01T00:00:00.000Z'};
   const run = minute => worker.scheduled({scheduledTime:start+minute*60000,cron:'* * * * *'}, options);
   await run(0);
-  assert.equal(backend.get('jobs:background-queue').length,3);
+  assert.equal(backend.get('jobs:background-queue').length,4);
+  assert.equal(calls.filter(([name])=>name==='quotes').length,0);
   await run(1);
   await run(2);
   await run(3);
+  assert.equal(backend.get('jobs:background-queue').length,1);
   await run(4);
+  assert.ok(calls.filter(([name,options]) => name==='runPublishing' && options.bulkMinute).every(([,options])=>options.maxPosts===3));
   assert.equal(backend.get('jobs:background-queue').length,0);
   assert.deepEqual(calls.filter(([name])=>name==='quotes').map(([,tab])=>tab),['markets','assets']);
   for(const name of ['events','weekly','sync','email']) assert.equal(calls.filter(call=>call[0]===name).length,1);

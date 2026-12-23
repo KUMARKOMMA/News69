@@ -9,11 +9,13 @@ export const SKIP_WRITE = Symbol("skip storage write");
 
 export function atomicUpdater(backend) {
   const getBackend = () => (typeof backend === "function" ? backend() : backend);
-  return async (key, fallback, change) => {
+  return async (key, fallback, change, deliveryTarget) => {
     for (let attempt = 0; attempt < 12; attempt++) {
       // Resolve the backend for each compare-and-swap attempt. Netlify's
       // function storage context can rotate while a warm function is reused.
-      const store = getBackend();
+      const backend = getBackend();
+      const store = key === "publishing:state" && deliveryTarget && backend.deliveryStore
+        ? backend.deliveryStore(deliveryTarget) : backend;
       const old = await store.getWithMetadata(key, { type: "json" });
       const value = structuredClone(old?.data ?? fallback);
       const result = change(value);
@@ -39,7 +41,7 @@ export const mutateJSON = atomicUpdater(primaryStore);
 export async function lease(key, seconds = 90) {
   const token = randomUUID();
   const ok = await mutateJSON(key, {}, (value) => {
-    if (value.until > Date.now()) return false;
+    if (value.until > Date.now()) return SKIP_WRITE;
     value.token = token;
     value.until = Date.now() + seconds * 1000;
     return true;

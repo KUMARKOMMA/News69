@@ -100,7 +100,36 @@ async function bankLoad(bank, previous) {
   }
 }
 
+// The US quote summary JSON endpoint requires authorization. Read the
+// public, labeled estimate instead, matching the security and a single date.
+// Never guess from a price timestamp, a date range or another ticker.
+async function publicEarnings(symbol) {
+  const url = "https://finance.yahoo.com/quote/" + encodeURIComponent(symbol) + "/";
+  // Only the page title and the complete, short quote row are needed.
+  const complete = (html, offset) => /title="Earnings Date(?: \(est\.\))?"[\s\S]{0,600}?<\/li>/i
+    .test(html.slice(Math.max(0, offset - 650)));
+  const html = await fetchPublicPage(url, ["finance.yahoo.com"], 7000, {Accept:"text/html"}, complete);
+  const title = /<title[^>]*>([^<]{1,400})<\/title>/i.exec(html)?.[1] || "";
+  if (!title.includes("(" + symbol + ")")) throw new Error("Invalid earnings calendar");
+  const label = /title="Earnings Date(?: \(est\.\))?"/i.exec(html);
+  if (!label) throw new Error("No earnings dates returned");
+  const end = html.indexOf("</li>", label.index);
+  if (end < 0 || end - label.index > 600) throw new Error("Invalid earnings calendar");
+  const row = html.slice(label.index, end);
+  const dates = [...row.matchAll(/title="([A-Z][a-z]{2}) (\d{1,2}), (20\d{2})"/g)];
+  const match = dates.length === 1 && dates[0];
+  const date = match && validDate(+match[3], MONTHS[match[1].toLowerCase()], +match[2]);
+  if (!date) throw new Error("No earnings dates returned");
+  const result = upcoming([{id:`earnings-${symbol}-${date}`, title:symbol+" earnings", kind:"earnings",
+    region:"US", date, starts_at:null, timezone:"America/New_York", source:"Yahoo Finance",
+    source_url:url, status:"estimated", verified_at:nowIso(),
+    note:"Provider estimate; confirm with company investor relations."}]);
+  if (!result.length) throw new Error("No earnings dates returned");
+  return result;
+}
+
 async function earnings(symbol) {
+  if (!/\.(NS|BO)$/.test(symbol)) return publicEarnings(symbol);
   const url = `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbol)}?modules=calendarEvents`;
   const response = await fetchJson(url);
   const payload = await response.json();
@@ -171,6 +200,9 @@ async function nasdaqEarnings() {
         failures[reason] = (failures[reason] || 0) + 1;
       }
     }));
+    // Three identical transport failures are sufficient evidence of an
+    // outage. A rate limit also ends this pass. Unchecked dates stay unknown.
+    if (failures.HTTP_429 || (!checked && Object.values(failures).some(n => n >= 3))) break;
   }
   return {events, complete:checked === days.length, checked, failures, checkedDates};
 }
@@ -181,11 +213,21 @@ export async function getEvents(force = false) {
     return { ...previous, events: upcoming(previous.events || []) };
   }
   const banks = await Promise.all(Object.keys(BANKS).map((bank) => bankLoad(bank, previous)));
-  const symbols = await Promise.all(EARNINGS_SYMBOLS.map(async (symbol) => {
-    const region = /\.(NS|BO)$/.test(symbol) ? 'India' : 'US';
-    try { return { events: await earnings(symbol), source: { region, name: `${symbol} earnings`, status: "ok", checked_at: nowIso() } }; }
-    catch (error) { return { events: (previous?.events || []).filter((event) => event.id.startsWith(`earnings-${symbol}-`)).map(event => ({...event, status:"stale"})), source: { name: `${symbol} earnings`, region, primary_failure:calendarError(error), status: "unavailable", checked_at: nowIso() } }; }
-  }));
+  const symbols = [];
+  // Bound concurrent page bodies, especially when the US site is slow.
+  for (let offset = 0; offset < EARNINGS_SYMBOLS.length; offset += 2) {
+    symbols.push(...await Promise.all(EARNINGS_SYMBOLS.slice(offset, offset+2).map(async (symbol) => {
+      const region = /\.(NS|BO)$/.test(symbol) ? 'India' : 'US';
+      const source = {region, name:symbol + " earnings", checked_at:nowIso()};
+      try {
+        return {events:await earnings(symbol), source:{...source, status:"ok"}};
+      } catch (error) {
+        const events = (previous?.events || []).filter(event => event.id.startsWith("earnings-" + symbol + "-"));
+        return {events:events.map(event => ({...event, status:"stale"})),
+          source:{...source, primary_failure:calendarError(error), status:"unavailable"}};
+      }
+    })));
+  }
   const failedUS = symbols.filter((group, index) => group.source.status !== "ok" && !/\.(NS|BO)$/.test(EARNINGS_SYMBOLS[index]));
   if (failedUS.length) {
     const fallback = await nasdaqEarnings();

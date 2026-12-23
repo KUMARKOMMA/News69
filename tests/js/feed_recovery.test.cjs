@@ -171,3 +171,47 @@ test('a working Moneycontrol backup keeps its own status while direct failures b
   assert.equal(recovered.sources[0].primary_failure, undefined);
   assert.equal(calls.length, 6);
 });
+
+test('recovery validates recent business listings, ignores unrelated URLs and avoids publishing old stories',async()=>{
+  const calls=[];
+  const src={...sources[1],name:'Moneycontrol',publisher_domain:'moneycontrol.com'};
+  const row=(url,stamp)=>'<url><loc>'+url+'</loc><news:news><news:publication><news:language>en</news:language></news:publication>'+
+    '<news:publication_date>'+stamp+'</news:publication_date><news:title><![CDATA[Story '+stamp+']]></news:title></news:news></url>';
+  const business='https://www.moneycontrol.com/news/business/';
+  const {ctx,advance}=feedFixture([src],async url=>{
+    calls.push(url);
+    if(url===direct) return xml(entry('a','Expiring','2024-04-23T01:00:00Z'));
+    if(url===src.fallback_url) throw Error('Publisher returned HTTP 503');
+    assert.equal(url,'https://www.moneycontrol.com/news/news-sitemap.xml');
+    return '<urlset>'+row(business+'new','2026-12-22T10:04:00Z')+
+      row(business+'older','2026-12-22T08:00:00Z')+row(business+'expired','2024-04-23T01:00:00Z')+
+      row('https://example.org/?'+business,'2026-12-22T10:03:00Z')+'</urlset>';
+  });
+  assert.equal((await ctx.collectNews()).status,'unavailable');
+  advance(5);
+  const result=await ctx.collectNews();
+  assert.equal(result.status,'ok');
+  assert.equal(result.items.length,2);
+  assert.equal(result.items[0].archive_only,undefined);
+  assert.equal(result.items[1].archive_only,true);
+  assert.equal(result.sources[0].route,'business_map');
+  assert.equal(result.sources[0].delivery,'sitemap');
+  assert.equal(result.items[0].delivery,'sitemap');
+  advance(5);
+  assert.equal((await ctx.collectNews()).status,'ok');
+  assert.equal(calls.length,4);
+});
+
+test('a prolonged Reuters 503 rotates the stock Google query only',()=>{
+  const {ctx}=feedFixture([]);
+  const stock={...sources[0],url:google+'&gl=US&ceid=US%3Aen'};
+  const prior={consecutive_failures:24,failure_reason:'HTTP_503'};
+  const plan=ctx.news69FeedPlan(stock,prior);
+  assert.match(plan.primary,/markets\+OR\+economy/);
+  const ok={route:'business_query', compact_successes:1};
+  assert.equal(ctx.news69FeedPlan(stock,ok).primary,plan.primary);
+  assert.equal(ctx.news69FeedPlan(stock,{...ok,compact_successes:6}).primary,stock.url);
+  assert.equal(plan.fallback,null);
+  const custom='https://example.org/approved';
+  assert.equal(ctx.news69FeedPlan({...stock,url:custom},prior).primary,custom);
+});

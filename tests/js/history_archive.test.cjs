@@ -94,3 +94,27 @@ test("shared links use exact retained IDs and never return an unrelated headline
   assert.equal((await lookup("old")).total, 0);
   assert.equal((await lookup("missing")).total, 0);
 });
+
+test('daily key indexes are reused, invalidated by version and removed with the day', async () => {
+  const { d1History } = await import('../../cloudflare/d1-history.mjs');
+  const {sqlite,db} = fixture();
+  const history = d1History(db,false);
+  const day = 'history:2026-12-20';
+  const insert = sqlite.prepare('INSERT INTO news69_state(key,value) VALUES (?,?)');
+  const keys = Array.from({length:900},(_,i)=>({key:'k'+i,summary:'fixture'.repeat(60)}));
+  insert.run(day,JSON.stringify(keys));
+  const find = () => history.findHistoryArticleKeys([day],['k400','k0','new']);
+  assert.deepEqual((await find()).sort(), ['k0','k400']);
+  const index = sqlite.prepare("SELECT version,value FROM news69_state WHERE key='history-keys:2026-12-20'");
+  assert.equal(JSON.parse(index.get().value).length,900);
+  const before = sqlite.prepare('SELECT total_changes() n').get().n;
+  assert.deepEqual((await find()).sort(),['k0','k400']);
+  assert.equal(sqlite.prepare('SELECT total_changes() n').get().n,before);
+  sqlite.prepare("UPDATE news69_state SET version=version+1,value=? WHERE key=?").run('[{"key":"new"}]',day);
+  assert.deepEqual(await find(),['new']);
+  assert.equal(index.get().version,2);
+  await history.deleteHistoryDay(day);
+  assert.equal(index.get(),undefined);
+  assert.deepEqual(await find(),[]);
+  sqlite.close();
+});

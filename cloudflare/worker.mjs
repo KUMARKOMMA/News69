@@ -179,11 +179,20 @@ export default {
     const notBefore = Date.parse(env.NEWS69_TELEGRAM_CRON_FROM);
     const canPublish = production && Number.isFinite(notBefore) && notBefore > 0 &&
       notBefore <= controller.scheduledTime && new Date(notBefore).toISOString() === env.NEWS69_TELEGRAM_CRON_FROM;
-    // Telegram always runs first on bulk minutes. Use one spare collection slot
-    // after publishing on minutes 1–3, without scheduling additional cron triggers.
+    // Spread a five-dataset burst over the existing five cron slots. Never
+    // start a second expensive collection on the same tick as news.
+    const started = Date.now();
     if (minuteSchedule && minute % 5 !== 0) {
-      if (canPublish) await runPublishing({ notBefore, bulkMinute: minute });
-      if (minute % 5 !== 4) await drainQueue(production, 1);
+      if (canPublish) {
+        try {
+          await runPublishing({ notBefore, bulkMinute: minute, maxPosts: 3 });
+        } catch (error) {
+          console.error("Scheduled publishing interrupted", error?.name || "Error");
+        }
+      }
+      // A slow provider must leave time to persist results. Deferred work
+      // stays on the existing durable queue for the next available tick.
+      if (Date.now() - started < 25_000) await drainQueue(production, 1);
       return;
     }
     const settings = await collectionSettings().catch(error => {
@@ -214,7 +223,7 @@ export default {
     }
     if (!settings) return;
     await enqueueDue(request, controller.scheduledTime, production, settings);
-    await drainQueue(production, 2);
+    await drainQueue(production, minuteSchedule ? 1 : 2);
   }
 };
 
@@ -223,6 +232,7 @@ async function drainQueue(production, limit) {
       const job = await takeNextBackgroundJob();
       if (!job) break;
       const name = job.jobs[0];
+      const began = Date.now();
       try {
         const scheduled = typeof name === "string" && Object.hasOwn(defaults, name);
         // Locks may have changed after this job was queued.
@@ -278,6 +288,8 @@ async function drainQueue(production, limit) {
         });
       } finally {
         await releaseBackgroundJob(job);
+        const elapsed = Date.now() - began;
+        if (elapsed > 10_000) console.warn("Slow collection", Object.hasOwn(defaults, name) ? name : "background", elapsed);
       }
     }
 }

@@ -12,6 +12,8 @@ export function getStore({ name }) {
 
   const publishing = publishingRecords(database(), env.NEWS69_PUBLISHING_PARTS === "true");
   return {
+    deliveryStore: publishing.deliveryStore,
+    mayHavePublishingWork: publishing.mayHaveWork,
     ...d1History(database(), env.NEWS69_ARCHIVE_SHARDS === "true"),
     async get(key) {
       if (key === "publishing:state") return (await publishing.read())?.data ?? null;

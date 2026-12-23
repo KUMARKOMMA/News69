@@ -20,7 +20,7 @@ function checked(url, allowedHosts) {
 }
 export async function validatePublicUrl(url) { checked(url); return true; }
 
-export async function fetchPublicResponse(url, allowedHosts, timeoutMs = 7000, headers = {}) {
+export async function fetchPublicResponse(url, allowedHosts, timeoutMs = 7000, headers = {}, complete) {
   const signal = AbortSignal.timeout(timeoutMs);
   for (let hop = 0; hop <= 3; hop++) {
     const target = checked(url, allowedHosts);
@@ -43,14 +43,17 @@ export async function fetchPublicResponse(url, allowedHosts, timeoutMs = 7000, h
     for await (const chunk of response.body) {
       size += chunk.length;
       if (size > 3 * 1024 * 1024) throw new Error("Feed exceeds 3 MB");
+      const offset = result.body.length;
       result.body += decoder.decode(chunk, { stream: true });
+      // Breaking a ReadableStream iterator cancels the unused response body.
+      if (complete && complete(result.body, offset)) break;
     }
     result.body += decoder.decode();
     return result;
   }
 }
-export async function fetchPublicPage(url, hosts, timeout, headers) {
-  const response = await fetchPublicResponse(url, hosts, timeout, headers);
+export async function fetchPublicPage(url, hosts, timeout, headers, complete) {
+  const response = await fetchPublicResponse(url, hosts, timeout, headers, complete);
   if (response.status !== 200) throw new Error("Publisher returned HTTP " + response.status);
   return response.body;
 }

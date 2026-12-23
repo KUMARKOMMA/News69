@@ -9,7 +9,7 @@ const moduleSource = fs.readFileSync('netlify/functions/lib/publishing.mjs', 'ut
 const windowStart = 30_000_000_000;
 const minute = windowStart / 60_000;
 
-function fixture(send = () => ({ok: true, result: {message_id: 1}})) {
+function fixture(send = () => ({ok: true, result: {message_id: 1}}), status = 200) {
   const channel = 'news69k';
   const secondary = {
     config: {channel, revision: 2, enabled: true, interval_minutes: 0},
@@ -34,13 +34,14 @@ function fixture(send = () => ({ok: true, result: {message_id: 1}})) {
     AbortSignal,
     fetch: async () => {
       sentAt.push(now);
-      return {ok: true, status: 200, json: async () => send(sentAt.length)};
+      return {ok: status === 200, status, json: async () => send(sentAt.length)};
     },
     mutateJSON: async (_key, _initial, change) => {
       const result = change(state);
       return result === skip ? null : result;
     },
     lease: async () => async () => {},
+    mayHavePublishingWork: async () => true,
     sleep: async ms => {now += ms;},
   });
   const run = vm.runInContext(moduleSource + '\nrunPublishing', ctx);
@@ -99,4 +100,43 @@ test('uses a late dispatch, without carrying the last batch into the next window
   assert.equal((await f.runMinute(4, {}, 56_000)).processed, 3);
   assert.equal(f.secondary.jobs.filter(job => job.status === 'sending').length, 0);
   assert.ok(f.sentAt.at(-1) < windowStart + 5 * 60_000);
+});
+
+test('the next send starts only after the prior receipt is durable', async () => {
+  let snapshot;
+  const f = fixture(attempt => {
+    if (attempt === 2) {
+      snapshot = structuredClone(f.secondary.jobs.slice(1,4));
+      return {ok:true, result:null};
+    }
+    return {ok:true, result:{message_id:111}};
+  });
+  assert.equal((await f.runMinute(1, {maxPosts:3})).processed, 2);
+  assert.equal(snapshot[0].message_id,111);
+  assert.deepEqual(snapshot.map(job => job.status),['sent','sending','pending']);
+  assert.equal(f.secondary.jobs[2].status,'uncertain');
+  assert.equal(f.secondary.jobs[3].attempts,0);
+  assert.equal((await f.runMinute(2, {maxPosts:3})).processed,3);
+  assert.equal(f.secondary.jobs[2].attempts,1);
+  assert.equal(f.secondary.jobs[3].status,'sent');
+});
+
+test('a conflicting rate-limit response from a failed gateway is never retried', async () => {
+  const f = fixture(() => ({ok:false, error_code:429, parameters:{retry_after:1}}),502);
+  assert.equal((await f.runMinute(1, {maxPosts:3})).processed,1);
+  assert.equal(f.secondary.jobs[1].status,'uncertain');
+  assert.equal(f.secondary.jobs[2].attempts,0);
+  await f.runMinute(2, {maxPosts:3});
+  assert.equal(f.secondary.jobs[1].attempts,1);
+});
+
+test('interrupted reservation remains uncertain and never claims its neighbours', async () => {
+  const f = fixture();
+  Object.assign(f.secondary.jobs[1],{status:'sending', claimed_at:windowStart-120000, attempts:1});
+  await f.runMinute(1,{maxPosts:3});
+  assert.equal(f.sentAt.length,3);
+  assert.equal(f.secondary.jobs[1].status,'uncertain');
+  assert.equal(f.secondary.jobs[1].attempts,1);
+  assert.equal(f.secondary.jobs[5].attempts,0);
+  assert.equal(f.secondary.jobs.filter(job=>job.status==='sending').length,0);
 });

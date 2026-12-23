@@ -18,6 +18,8 @@ const fs=require('node:fs');const path=require('node:path');const vm=require('no
   throw Error('Unexpected outbound call');
  }});
  const store={writeHistoryDay:async(k,data)=>{const merged=new Map((rows.get(k)?.data||[]).map(x=>[x.key||x.id,x]));for(const x of data)merged.set(x.key||x.id,x);await backend.setJSON(k,[...merged.values()]);},readJSON:async(k,f)=>structuredClone(rows.get(k)?.data??f),writeJSON:async(k,v)=>backend.setJSON(k,v),removeKey:async(k)=>rows.delete(k),jsonResponse:(value,status=200,headers={})=>Response.json(value,{status,headers})};
+ let mayHaveWork=true;
+ store.mayHavePublishingWork=async()=>mayHaveWork;
  const special={
   '/lib/news.mjs':{getNews:async()=>({items:[],status:'ok'}),getHistory:async()=>({items:[],total:0})},
   '/lib/summary.mjs':{buildDailySummary:async()=>({}),summaryDay:()=>new Date().toISOString().slice(0,10)},
@@ -70,6 +72,13 @@ const fs=require('node:fs');const path=require('node:path');const vm=require('no
  await store.writeJSON('publishing:state',{primary:{config:{revision:0,enabled:true,channel:'news69k',chat_id:-123,interval_minutes:0,format:'individual',publishers:[],region:'All',include_brief:true},jobs:[],seen:{},baseline:true,next_send_at:0,audit:[]},secondary:{config:{enabled:false},jobs:[],seen:{},baseline:true,audit:[]}});
  const old={headline:'Old fixture story',url:'https://example.invalid/old',source:'Fixture',source_id:'fixture',region:'India'};const newer={...old,headline:'New fixture story',url:'https://example.invalid/new'};
  await pub.enqueuePublishing([old]);assert.equal(rows.get('publishing:state').data.primary.jobs.length,0,'First baseline must not replay old stories');
+ await pub.enqueuePublishing([{...newer,archive_only:true},{...newer,stale:true}]);
+ assert.equal(rows.get('publishing:state').data.primary.jobs.length,0,'Cached or historical listings must stay out of the queue');
+ mayHaveWork=false;
+ const writesBeforeIdle=serial;
+ assert.equal((await pub.runPublishing()).processed,0);
+ assert.equal(serial,writesBeforeIdle,'No lease writes on an idle timer');
+ mayHaveWork=true;
  await pub.enqueuePublishing([old,newer]);await pub.enqueuePublishing([old,newer]);assert.equal(rows.get('publishing:state').data.primary.jobs.length,1);
  await Promise.all([pub.runPublishing(),pub.runPublishing()]);assert.equal(telegramCalls,1,'Concurrent workers must not duplicate Telegram posts');
  await atomic.mutateJSON('publishing:state',{},s=>{s.primary.next_send_at=0;s.primary.jobs.push({...s.primary.jobs[0],id:'ambiguous-post',status:'pending',attempts:0});});ambiguousTelegram=true;await pub.runPublishing();const telegramCount=telegramCalls;await pub.runPublishing();assert.equal(telegramCalls,telegramCount);assert.equal(rows.get('publishing:state').data.primary.jobs.at(-1).status,'uncertain');

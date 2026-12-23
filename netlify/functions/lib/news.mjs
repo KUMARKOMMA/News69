@@ -98,9 +98,41 @@ function uniqueStories(items) {
     return true;
   });
 }
+const MONEYCONTROL_RSS = "https://www.moneycontrol.com/rss/marketreports.xml";
+const MONEYCONTROL_MAP = "https://www.moneycontrol.com/news/news-sitemap.xml";
+
+// Read only the dated English business listings. Do not fetch article bodies
+// or treat an arbitrary sitemap, brand promotion or third-party link as news.
+function businessListings(raw) {
+  const entries = [], blocks = [];
+  for (const [block] of raw.matchAll(/<url>[\s\S]*?<\/url>/g)) {
+    if (!block.includes("https://www.moneycontrol.com/news/business/") || block.length > 16000) continue;
+    blocks.push(block);
+    if (blocks.length === 80) break;
+  }
+  const listings = parser.parse("<urlset>" + blocks.join("") + "</urlset>");
+  for (const node of array(listings.urlset?.url)) {
+    const info = node?.["news:news"];
+    const published = text(info?.["news:publication_date"]);
+    const link = urlSafe(node?.loc);
+    if (!link?.startsWith("https://www.moneycontrol.com/news/business/") ||
+        info?.["news:publication"]?.["news:language"] !== "en" ||
+        !Number.isFinite(Date.parse(published))) continue;
+    entries.push({title:info["news:title"], link, pubDate:published});
+    if (entries.length === 60) break;
+  }
+  return entries;
+}
+
+function feedDelivery(source) {
+  if (source.via_google) return "google_news";
+  return source.id === "moneycontrol" && source.url === MONEYCONTROL_MAP ? "sitemap" : "direct";
+}
+
 export function itemsFromXml(raw, source, { publishedAfter = null, publishedBefore = null } = {}) {
   const now = Date.now();
-  const document = parser.parse(raw);
+  const document = source.id === "moneycontrol" && source.url === MONEYCONTROL_MAP
+    ? {item:businessListings(raw)} : parser.parse(raw);
   const root = document.rss?.channel || document.feed || document["rdf:RDF"] || document;
   const entries = array(root.item ?? root.entry);
   const items = [];
@@ -124,7 +156,7 @@ export function itemsFromXml(raw, source, { publishedAfter = null, publishedBefo
       publisher_domain: domain, url: articleUrl, source: source.name, source_id: source.id,
       region: storyRegion(headline, headline.includes("/us-stocks/") ? "US" : source.region),
       ...dates, stale: false,
-      delivery: source.via_google ? "google_news" : "direct",
+      delivery: feedDelivery(source),
     });
   }
   if (!items.length) throw new Error("No usable recent entries in feed");
@@ -194,9 +226,20 @@ function news69FeedPlan(source, previous) {
     if (!compact || typeof url !== "string" || !url.startsWith("https://news.google.com/rss/search?")) return url;
     return url.replace(/when(?:%3A|:)7d(?=&|$)/i, "when%3A1d");
   }
-  const primary = urlFor(source.url);
+  // Replace only the obsolete stock route, never an owner-supplied URL.
+  const useMap = source.id === "moneycontrol" && source.url === MONEYCONTROL_RSS && !source.via_google &&
+    (previous?.route === "business_map" || (previous?.status === "unavailable" && previous.primary_failure === "NoRecentEntries"));
+  let primary = useMap ? MONEYCONTROL_MAP : urlFor(source.url);
+  // Use one alternative targeted query during a persistent provider outage.
+  // Never add a second Google request to the same collection.
+  const targetedQuery = failures >= 3 && previous.failure_reason === "HTTP_503" && failures % 4 !== 3 ||
+    previous?.route === "business_query" && !failures && previous.compact_successes < 6;
+  if (source.id === "reuters" && source.via_google && targetedQuery &&
+      /^https:\/\/news\.google\.com\/rss\/search\?q=site%3Areuters\.com%2Fbusiness\+when%3A7d&hl=en-US&gl=US&ceid=US%3Aen$/i.test(source.url)) {
+    primary = source.url.replace("+when%3A7d", "+%28markets+OR+economy+OR+finance%29+when%3A1d");
+  }
   const fallback = urlFor(source.fallback_url);
-  return { primary, fallback: fallback !== primary ? fallback : null, timeout: targeted ? 12000 : undefined };
+  return { primary, useMap, fallback: fallback && fallback !== primary ? fallback : null, timeout: targeted ? 12000 : undefined };
 }
 function news69FeedFailure(error) {
   const msg = String(error?.message || "");
@@ -225,7 +268,7 @@ function cachedSource(source, prior, previousItems, failure, now) {
 async function collectSource(source, previous, previousItems) {
   const now = Date.now();
   const plan = news69FeedPlan(source, previous);
-  const primary = {};
+  const primary = plan.useMap ? {route:"business_map"} : {};
   if (previous.primary_failure && plan.fallback) {
     primary.primary_failure = previous.primary_failure;
     primary.primary_failures = previous.primary_failures || 1;
@@ -237,13 +280,13 @@ async function collectSource(source, previous, previousItems) {
       consecutive_failures:previous.consecutive_failures, retry_at:previous.retry_at
     }, now);
   }
-  let selected = source;
-  let compact = plan.primary !== source.url;
+  let selected = plan.useMap ? {...source, url:plan.primary, via_google:false} : source;
+  let compact = !plan.useMap && plan.primary !== source.url;
   try {
     let parsed;
     if (!(plan.fallback && previous.status === "ok" && Date.parse(primary.primary_retry_at) > now)) {
       try {
-        parsed = itemsFromXml(await fetchFeed(plan.primary, plan.timeout), source);
+        parsed = itemsFromXml(await fetchFeed(plan.primary, plan.timeout), selected);
       } catch (error) {
         if (!plan.fallback) throw error;
         primary.primary_failure = news69FeedFailure(error);
@@ -259,12 +302,23 @@ async function collectSource(source, previous, previousItems) {
     }
     const items = uniqueStories(parsed);
     const checked = new Date().toISOString();
+    // A route change can return dozens of older, previously unseen URLs.
+    // Make them readable without replaying the back catalogue to Telegram.
+    if (plan.useMap || (source.id === "reuters" && source.via_google)) {
+      const last = Date.parse(previous.last_success_at);
+      const since = Math.max(now - 15 * 60_000, Number.isFinite(last) ? last : 0);
+      for (const item of items) {
+        if (!(Date.parse(item.published_at) > since)) item.archive_only = true;
+      }
+    }
     return {items, status:{
-      id:source.id, name:selected.name, status:"ok", delivery:selected.via_google ? "google_news" : "direct",
+      id:source.id, name:selected.name, status:"ok", delivery:feedDelivery(selected),
       count:items.length, checked_at:checked, last_success_at:checked,
       newest_story_at:items.map(storyTime).sort().at(-1) || null,
       consecutive_failures:0, retry_after_seconds:0,
-      ...(selected !== source ? primary : {}),
+      ...(plan.useMap ? {route:"business_map"} : {}),
+      ...(source.id === "reuters" && plan.primary.includes("+%28markets+OR+economy+OR+finance%29+") ? {route:"business_query"} : {}),
+      ...(selected.url === plan.fallback ? primary : {}),
       ...(compact ? {query_days:1, compact_successes:(previous.compact_successes || 0) + 1} : {})
     }};
   } catch (error) {

@@ -21,6 +21,11 @@ export async function readJSON(key, fallback = null) {
   }
 }
 
+export async function mayHavePublishingWork(target) {
+  const store = primaryStore();
+  return store.mayHavePublishingWork ? store.mayHavePublishingWork(target) : true;
+}
+
 export async function findHistoryArticleKeys(days, articleKeys) {
   const store = primaryStore();
   if (typeof store.findHistoryArticleKeys === "function") {

@@ -26,7 +26,7 @@ async function collect(mode) {
   const source = readFileSync('netlify/functions/lib/events.mjs','utf8').replace(/^import .*;$/gm,'').replaceAll('export ','');
   vm.runInContext(source,context);
   const result = await context.getEvents(true);
-  assert.equal(calls,14,'the fallback should be shared by all symbols');
+  assert.equal(calls,['offline','partial','malformed'].includes(mode) ? 3 : 14, 'stop on outage or rate limit, share the window across tickers');
   assert.equal(docs.get('market:events'),result);
   const sources = result.sources.filter(s=>s.region==='US');
   assert.equal(sources.length,2);
@@ -38,7 +38,7 @@ test('a failed or malformed calendar cannot report a successful empty window',as
   for (const mode of ['offline','malformed']) {
     const {sources} = await collect(mode);
     assert.ok(sources.every(row=>row.status==='unavailable' && row.days_checked===0));
-    assert.equal(sources[0].fallback_failures[mode==='offline'?'HTTP_429':'InvalidCalendar'],14);
+    assert.equal(sources[0].fallback_failures[mode==='offline'?'HTTP_429':'InvalidCalendar'],3);
   }
 });
 
@@ -57,4 +57,42 @@ test('partial and complete Nasdaq responses recover only matching symbols',async
     assert.equal(sources[0].days_checked,mode==='partial'?1:14);
     assert.equal(sources[0].status,mode==='partial'?'partial':'ok');
   }
+});
+
+test('public earnings dates must match the ticker, be in the future and describe one real date',async()=>{
+  let html;
+  const context=vm.createContext({process:{env:{}},URL,fetchPublicPage:async()=>html});
+  vm.runInContext(readFileSync('netlify/functions/lib/events.mjs','utf8').replace(/^import .*;$/gm,'').replaceAll('export ',''),context);
+  const date=new Date(Date.now()+7*86400000);
+  const display=date.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+  const page=(symbol,stamp)=>'<title>Example ('+symbol+') Stock</title><li><span title="Earnings Date (est.)">Earnings Date</span><span title="'+stamp+'">'+stamp+'</span></li>';
+  html=page('AAPL',display);
+  const result=await context.earnings('AAPL');
+  assert.equal(result[0].date,date.toISOString().slice(0,10));
+  assert.equal(result[0].status,'estimated');
+  const range = page('AAPL',display).replace('</li>', ' - <span title="'+display+'"></span></li>');
+  for(const invalid of [page('MSFT',display),page('AAPL','Feb 30, 2027'),page('AAPL','May 1, 2021'),page('AAPL',display+' - '+display),
+    range, page('AAPL',display).replace('</li>',''), '']) {
+    html=invalid;
+    await assert.rejects(context.earnings('AAPL'));
+  }
+});
+
+test('quote collector stops only after a complete row across network chunks', async () => {
+  const context=vm.createContext({
+    process:{env:{}}, URL, DEFAULT_SOURCES:[], AbortSignal, TextDecoder,
+    fetch:async()=>({
+      status:200, headers:[],
+      body:(async function*(){
+        for(const part of ['<title>Example (AAPL)</title><li><span title="Earn','ings Date">Earnings</span>',
+          '<span title="'+display+'"></span></li>']) yield Buffer.from(part);
+        throw Error('read past quote row');
+      })()
+    })
+  });
+  const display=new Date(Date.now()+7*86400000).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+  for(const file of ['cloudflare/feed-fetch.mjs','netlify/functions/lib/events.mjs']){
+    vm.runInContext(readFileSync(file,'utf8').replace(/^import .*;$/gm,'').replaceAll('export ',''),context);
+  }
+  assert.equal((await context.earnings('AAPL')).length,1);
 });
