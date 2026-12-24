@@ -70,7 +70,7 @@ function feedFixture(config, fetchFeed) {
   }
   const ctx = vm.createContext({
     XMLParser: require('fast-xml-parser').XMLParser, createHash: require('node:crypto').createHash,
-    DEFAULT_SOURCES:config, URL, Date:Clock, fetchFeed, sectorsFor:()=>[],
+    DEFAULT_SOURCES:config, URL, AbortSignal, Date:Clock, fetchFeed, sectorsFor:()=>[],
     readJSON: async key => key === 'news:current' ? saved : null,
     writeJSON: async (key, data) => { assert.equal(key, 'news:current'); saved = data; },
     enqueuePublishing: async () => {}
@@ -287,4 +287,115 @@ test('large RSS reuses a complete page only after a fresh identical response',as
   advance(5);
   assert.equal((await ctx.collectNews()).items[0].stale,false);
   assert.equal(parses,6);
+});
+
+const builtins = require('../../netlify/functions/lib/feeds.mjs').DEFAULT_SOURCES
+  .filter(s=>['reuters','moneycontrol'].includes(s.id));
+const rbiFeed = 'https://www.rbi.org.in/pressreleases_rss.xml';
+const ecbFeed = 'https://www.ecb.europa.eu/rss/press.html';
+const rbiLink = 'https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=123';
+const ecbLink = 'https://www.ecb.europa.eu//press/pr/date/2026/html/ecb.pr261221_1~abc123.en.html';
+const release = (link,date='Tue, 22 Dec 2026 09:00:00',title='Official release') =>
+  entry('a',title,date,'<description>Do not copy the entire press release or media</description>')
+    .replace('https://example.test/a',link);
+
+test('reader backups are isolated from publisher identity, archive, publishing and email inputs', async () => {
+  let down = false;
+  const calls = [], outputs = [];
+  const {ctx,advance} = feedFixture(builtins,async (url,timeout)=>{
+    calls.push(url);
+    if (url===rbiFeed || url===ecbFeed) {
+      assert.equal(timeout,6500);
+      return url===rbiFeed ? xml(release(rbiLink)) :
+        xml(release(ecbLink,'Tue, 22 Dec 2026 09:00:00 +0100','Monetary policy'));
+    }
+    if (down) throw Error('Publisher returned HTTP 503');
+    const s = url.includes('reuters')?'reuters':'moneycontrol';
+    return xml(entry(s,s+' news','2026-12-22T09:58:00Z','<source url="https://'+s+'.com">Publisher</source>'));
+  });
+  ctx.archive = ctx.enqueuePublishing = async items=>outputs.push(items);
+  const normal=await ctx.collectNews();
+  assert.equal(normal.status,'ok');
+  assert.equal(calls.length,2);
+  assert.equal(normal.reader_items,undefined);
+  const last=normal.sources[0].last_success_at;
+  advance(5);down=true;
+  const saved=await ctx.collectNews();
+  assert.equal(saved.status,'degraded');
+  assert.equal(saved.items.length,2);
+  assert(saved.items.every(item=>item.stale && !item.backup_for));
+  assert(saved.sources.every(s=>s.status==='unavailable' && s.last_success_at===last &&
+    s.failure_reason==='HTTP_503' && s.backup.active && s.backup.count===1));
+  const visible=ctx.readerSnapshot(saved);
+  assert.equal(visible.items.length,4);
+  assert(!visible.reader_items);
+  assert.equal(new Set(visible.items.map(item=>item.id)).size,4);
+  assert.equal(saved.items.length,2);
+  for (const [slot,publisher,time] of [['moneycontrol','rbi','03:30'],['reuters','ecb','08:00']]) {
+    const page=await ctx.getNews({source:slot,noRefresh:true});
+    assert.equal(page.total,2);
+    const row=page.items.find(i=>i.backup_for===slot);
+    assert.equal(row.publisher_id,publisher);
+    assert.equal(row.published_at,'2026-12-22T'+time+':00.000Z');
+    assert(row.source.includes('(backup)') && row.archive_only && !row.summary && !row.image_url);
+    assert.equal((await ctx.getNews({noRefresh:true,locate:row.id})).story_source,slot);
+  }
+  ctx.fetch = async ()=>({ok:true,json:async()=>JSON.parse(JSON.stringify(visible))});
+  const mirror=await ctx.refreshNews();
+  assert.equal(mirror.items.length,2);
+  assert.equal(ctx.readerSnapshot(mirror).items.length,4);
+  assert(outputs.flat().every(i=>!i.backup_for));
+  advance(5);down=false;
+  const restored=await ctx.collectNews();
+  assert.equal(restored.status,'ok');
+  assert.equal(ctx.readerSnapshot(restored).items.length,2);
+  assert(restored.sources.every(s=>!s.backup.active && !s.retry_at));
+  advance(5);down=true;
+  const relapse=await ctx.collectNews();
+  assert.equal(ctx.readerSnapshot(relapse).items.length,4);
+  for(const feed of [rbiFeed,ecbFeed]) assert.equal(calls.filter(x=>x===feed).length,1);
+  assert.equal(relapse.sources[0].last_success_at,restored.sources[0].checked_at);
+});
+
+test('failed backups respect hourly budget, original retry timers, custom and disabled sources',async()=>{
+  const checks=[];
+  const {ctx,advance}=feedFixture(builtins,async url=>{
+    checks.push(url);
+    if (url===rbiFeed) return '<html>Blocked</html>';
+    throw Error('Publisher returned HTTP 503');
+  });
+  let second;
+  for(let i=0;i<12;i++){
+    const data=await ctx.collectNews();
+    assert(data.sources.every(s=>!s.backup.active && s.backup.failure_reason && !s.last_success_at));
+    assert.equal(data.status,'unavailable');
+    if(i===1)second=data.sources[0];
+    if(i===2)assert.equal(data.sources[0].retry_at,second.retry_at);
+    advance(5);
+  }
+  assert.equal(checks.filter(url=>url===ecbFeed||url===rbiFeed).length,2);
+  await ctx.collectNews();
+  assert.equal(checks.filter(url=>url===ecbFeed||url===rbiFeed).length,4);
+  const custom=builtins.map(s=>({...s,url:'https://custom.example/feed',fallback_url:null}));
+  const other=feedFixture([...custom,...builtins.map(s=>({...s,enabled:false}))],async url=>{
+    checks.push(url);throw Error('Publisher returned HTTP 503');
+  });
+  checks.length=0;
+  const failed=await other.ctx.collectNews();
+  assert.equal(failed.sources.length,2);
+  assert(failed.sources.every(s=>!s.backup));
+  assert.deepEqual(checks,custom.map(s=>s.url));
+});
+
+test('reject unverified URLs, undated, future, duplicate and expired releases and exclude speeches',()=>{
+  const {ctx}=feedFixture([]);
+  const [ecb,rbi]=builtins.map(ctx.releaseFeed);
+  const now=Date.parse('2026-12-22T10:00:00Z');
+  const body=xml(release(rbiLink),release(rbiLink),release(rbiLink.replace('www.rbi.org.in','www.rbi.org.in.example'),'Tue, 22 Dec 2026 10:00:00','Spoof'),
+    release(rbiLink+'4','','Missing'),release(rbiLink+'5','garbage','Bad date'),
+    release(rbiLink+'6','2026-12-22T10:01:00Z','Future'),release(rbiLink+'7','2026-12-01T10:01:00Z','Expired'),
+    release(rbiLink+'&next=bad','2026-12-22T10:00:00Z','Unexpected query'));
+  assert.equal(ctx.releaseItems(body,rbi,'moneycontrol',now).length,1);
+  assert.equal(ctx.releaseItems(xml(release(ecbLink.replace('/pr/','/key/'))),ecb,'reuters',now).length,0);
+  assert.throws(()=>ctx.releaseItems('a'.repeat(256001),ecb,'reuters',now),/exceeds/);
 });

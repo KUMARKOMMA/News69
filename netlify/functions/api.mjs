@@ -4,7 +4,7 @@ import { weeklySnapshotKey } from "./lib/weekly-key.mjs";
 import { SECTOR_RULES } from "./lib/sectors.mjs";
 import { readJSON, writeJSON, jsonResponse } from "./lib/store.mjs";
 import { DEFAULT_SETTINGS } from "./lib/feeds.mjs";
-import { getNews, getHistory } from "./lib/news.mjs";
+import { getNews, getHistory, readerSnapshot } from "./lib/news.mjs";
 import { publicTelegram, managedTelegramSnapshot, adminTelegramState, saveTelegramState } from "./lib/telegram.mjs";
 import { triggerBackground } from "./lib/background.mjs";
 import { buildDailySummary, summaryDay } from "./lib/summary.mjs";
@@ -75,7 +75,7 @@ export default async (request, context) => {
       }
     }
     if (method === "GET" && path === "news/snapshot") {
-      const data = await readJSON("news:current", null);
+      const data = readerSnapshot(await readJSON("news:current", null));
       return jsonResponse(data || { error: { message: "News snapshot unavailable" } }, data ? 200 : 503);
     }
     if (method === "GET" && path === "news") {
@@ -184,6 +184,9 @@ export default async (request, context) => {
       const weekly = url.searchParams.get("section") === "weekly";
       const snapshotKey = weekly ? weeklySnapshotKey() : "news:current";
       const data = await readJSON(snapshotKey, null);
+      if (!weekly && data?.reader_items?.some(entry => entry.id === articleMatch[1])) {
+        return jsonResponse({status:"unavailable", note:"Open the official release for details."});
+      }
       const item = data?.items?.find((entry) => entry.id === articleMatch[1]);
       if (!item) return responseError("Article not found; refresh the headlines", 404);
       const cached = await readJSON(`article-summary:${item.id}`, null);

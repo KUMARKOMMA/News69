@@ -371,17 +371,99 @@ async function collectSource(source, previous, previousItems) {
   }
 }
 
+// These are independent financial releases, never entries from the failing
+// publisher. Limit them to the two built-in routes, including the fallback.
+function releaseFeed(source) {
+  if (source.id === "reuters" && source.via_google && !source.fallback_url &&
+      source.publisher_domain === "reuters.com" &&
+      source.url === "https://news.google.com/rss/search?q=site%3Areuters.com%2Fbusiness+when%3A7d&hl=en-US&gl=US&ceid=US%3Aen") {
+    return {id:"ecb", name:"European Central Bank", region:"Europe", url:"https://www.ecb.europa.eu/rss/press.html",
+      link:/^https:\/\/www\.ecb\.europa\.eu\/{1,2}press\/pr\/date\/\d{4}\/html\/[\w.~-]+\.en\.html$/};
+  }
+  if (source.id === "moneycontrol" && !source.via_google && source.publisher_domain === "moneycontrol.com" &&
+      source.url === MONEYCONTROL_RSS && source.fallback_url === MONEYCONTROL_GOOGLE) {
+    return {id:"rbi", name:"Reserve Bank of India", region:"India", url:"https://www.rbi.org.in/pressreleases_rss.xml",
+      link:/^https:\/\/www\.rbi\.org\.in\/scripts\/BS_PressReleaseDisplay\.aspx\?prid=\d+$/i};
+  }
+}
+
+function releaseItems(raw, feed, slot, now) {
+  if (raw.length > 256_000) throw Error("Feed exceeds backup limit");
+  const entries = array(parser.parse(raw).rss?.channel?.item);
+  const items = [];
+  for (const entry of entries.slice(0, 30)) {
+    const headline = text(entry?.title);
+    const url = urlSafe(entry?.link)?.replace("europa.eu//press/", "europa.eu/press/");
+    if (!headline || headline.length > 240 || !url || !feed.link.test(url)) continue;
+    // RBI's RSS uses Indian local time when the time zone is omitted.
+    let pubDate = text(entry.pubDate);
+    if (feed.id === "rbi" && /\d{4} \d\d:\d\d:\d\d$/.test(pubDate)) pubDate += " +0530";
+    const dates = storyDates({pubDate}, now, now - 7 * DAY, now + 1);
+    if (!dates) continue;
+    items.push({id:createHashId(url), headline, url, ...dates, region:feed.region,
+      source:feed.name + " (backup)", publisher_domain:new URL(url).hostname, publisher_id:feed.id,
+      // The existing web and mobile filters use source_id as the tab key.
+      source_id:slot, backup_for:slot, delivery:"backup", archive_only:true, stale:false,
+      summary:"", summary_kind:"unavailable", image_url:null});
+  }
+  return uniqueStories(items).sort((a,b) => b.published_at.localeCompare(a.published_at)).slice(0, 6);
+}
+
+async function readerBackup(source, status, previous, oldItems) {
+  const feed = releaseFeed(source);
+  if (!feed) return [];
+  const now = Date.now();
+  const prior = previous.backup;
+  const age = now - Date.parse(prior?.checked_at);
+  let items = [];
+  let check;
+  // Cache failures too. A brief primary recovery must not restart the clock.
+  if (prior?.id === feed.id && age >= 0 && age < 3_600_000) {
+    items = oldItems.filter(item => item.backup_for === source.id && item.publisher_id === feed.id &&
+      feed.link.test(item.url) && Date.parse(item.published_at) >= now - 7 * DAY && Date.parse(item.published_at) <= now);
+    check = prior;
+  } else if (status.status === "unavailable") {
+    check = {id:feed.id, name:feed.name, checked_at:new Date(now).toISOString()};
+    try {
+      items = releaseItems(await fetchFeed(feed.url, 6500), feed, source.id, Date.now());
+      if (!items.length) check.failure_reason = "NoRecentEntries";
+    } catch (error) {
+      check.failure_reason = news69FeedFailure(error);
+    }
+  } else return [];
+  const active = status.status === "unavailable" && items.length > 0;
+  status.backup = {...check, active, count:active ? items.length : 0};
+  if (active) status.note += ". Additional releases from " + feed.name;
+  return items;
+}
+
+// Only the reader receives the extra items. Preserve the original checks,
+// retry times and health, and keep history and subscriber editions unchanged.
+export function readerSnapshot(snapshot) {
+  if (!snapshot?.reader_items) return snapshot;
+  const {reader_items, ...output} = snapshot;
+  const active = new Set(output.sources.filter(row => row.status === "unavailable" && row.backup?.active).map(row => row.id));
+  const ids = new Set(output.items.map(item => item.id));
+  const extra = reader_items.filter(item => active.has(item.backup_for) && !ids.has(item.id));
+  if (extra.length) output.items = [...output.items, ...extra].sort((a,b) => storyTime(b).localeCompare(storyTime(a)));
+  return output;
+}
+
 export async function collectNews() {
   const sources = await configuredSources();
   const old = await readJSON("news:current", null);
   const enabled = sources.filter((source) => source.enabled !== false);
-  const results = await mapLimit(enabled, 6, source => {
+  const results = await mapLimit(enabled, 6, async source => {
     const previous = old?.sources?.find(item => item.id === source.id) || {};
-    return collectSource(source, previous, old?.items || []);
+    const result = await collectSource(source, previous, old?.items || []);
+    result.readerItems = await readerBackup(source, result.status, previous, old?.reader_items || []);
+    return result;
   });
   const items = results.flatMap((result) => result.items).sort((a, b) => storyTime(b).localeCompare(storyTime(a))).slice(0, Math.max(60, 60 * sources.length));
   const good = results.filter((result) => result.status.status === "ok").length;
   const payload = { items, sources: results.map((result) => result.status), updated_at: good ? new Date().toISOString() : old?.updated_at || null, status: good && good === enabled.length ? "ok" : items.length ? "degraded" : "unavailable", refreshing: false, last_attempt_at: new Date().toISOString() };
+  const releases = results.flatMap(result => result.readerItems);
+  if (releases.length) payload.reader_items = releases;
   await writeJSON("news:current", payload);
   if (good && items.length) { await archive(items); await enqueuePublishing(items); }
   return payload;
@@ -407,6 +489,13 @@ export async function refreshNews() {
   if (Date.parse(previous?.updated_at || "") > stamp) {
     throw new Error("Cloudflare news snapshot predates the saved news");
   }
+  // A downstream mirror also gets the public projection. Separate reader-only
+  // stories again before storing or passing items to any delivery code.
+  const releases = payload.items.filter(item => item.backup_for);
+  if (releases.length) {
+    payload.reader_items = releases;
+    payload.items = payload.items.filter(item => !item.backup_for);
+  }
   // Both operations tolerate retries. Publishing records seen article identities.
   if (payload.items.length) {
     await archive(payload.items);
@@ -423,7 +512,7 @@ export async function getNews({ region = "All", sector = "All", query = "", sour
     try { payload = await refreshInProcess; }
     catch { payload = await readJSON("news:current", null); }
   }
-  payload ||= { items: [], sources: [], updated_at: null, status: "unavailable", refreshing: false };
+  payload = readerSnapshot(payload) || { items: [], sources: [], updated_at: null, status: "unavailable", refreshing: false };
   const sources = await configuredSources();
   const now = Date.now();
   const successes = new Map((payload.sources || []).map(row => [row.id, Date.parse(row.last_success_at)]));
