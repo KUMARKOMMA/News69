@@ -95,7 +95,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/news_alerts.css', v='1') }}">
   <script src="{{ url_for('static', filename='js/news_alerts.js', v='2') }}" defer></script>
   <script src="{{ url_for('static', filename='js/saved_news.js', v='6') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='feed-reliability-1') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='backup-status-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/dashboard_motion.js', v='motion-1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/news_seen.js', v='seen-4') }}" defer></script>
 {% include 'partials/analytics-head.html' %}<script src="/static/js/site_labels.js?v=1" defer></script>
@@ -146,7 +146,9 @@
  .dashboard-js #site-share span{display:none}
  .dashboard-js .masthead #site-share{background:transparent;border:0;box-shadow:none}
 }
-#selected-feed-status:empty{display:none}
+#feed-backups:not(:empty){display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin:10px 0;padding:6px 12px;border-inline-start:3px solid #ca942e;background:rgba(206,151,47,.11);border-radius:6px;font-size:13px;line-height:1.45;color:var(--text)}
+ #feed-backups a{display:flex;align-items:center;min-height:44px;text-decoration:underline;text-underline-offset:3px;color:inherit}
+ #selected-feed-status:empty{display:none}
  #selected-feed-status:not(:empty){margin:6px 0;line-height:1.5}
  #source-list li{font-size:13px;line-height:1.45;min-width:0;padding:8px 0;overflow-wrap:anywhere}
  #source-list li small{display:block;font-size:12px;line-height:1.5}
@@ -343,6 +345,7 @@ window.addEventListener('DOMContentLoaded',()=>{
         </div>
         <div id="source-news-panel" role="tabpanel" aria-labelledby="source-all">
         <div class="news-source-heading"><span id="selected-news-source">All sources · All regions</span><button id="clear-news-filters" type="button" hidden>Clear filters</button></div>
+        <div id="feed-backups" role="status" aria-live="polite"></div>
         <div id="selected-feed-status" class="section-footnote" role="status"></div>
         <p id="news-notice" class="inline-notice" role="status"></p>
         <div id="news-story-status" class="inline-notice" role="status" aria-live="polite"></div>

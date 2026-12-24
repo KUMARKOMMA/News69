@@ -649,10 +649,37 @@ function orderSourceTabs(data) {
   const note = 'Sources · latest story update first' + (newest ? ' · Latest: ' + newest.dataset.name : '');
   if ($('source-order-note').textContent !== note) $('source-order-note').textContent = note;
 }
+function activeBackup(source) {
+  return source.status === 'unavailable' && source.backup?.active === true && source.backup.count > 0;
+}
+
+function renderBackupStatus(data) {
+  const panel = $('feed-backups');
+  if (!panel) return;
+  const rows = (data.sources || []).filter(s => activeBackup(s) &&
+    (state.source === 'all' || state.source === s.id) && $('source-' + s.id));
+  const entries = [];
+  if (rows.length) entries.push(element('strong', '', rows.length === 1 ? 'Backup active' : 'Backups active'));
+  for (const row of rows) {
+    const name = $('source-' + row.id).dataset.name;
+    const count = row.backup.count;
+    const id = data.backup_links?.[row.id];
+    const entry = element(id ? 'a' : 'span', '', name + ' · ' + row.backup.name +
+      ' (' + count + (count === 1 ? ' release)' : ' releases)'));
+    if (id) {
+      entry.href = '#story=' + encodeURIComponent(id) + '&source=' + encodeURIComponent(row.id);
+      entry.title = 'Open the latest release from ' + row.backup.name;
+    }
+    entries.push(entry);
+  }
+  panel.replaceChildren(...entries);
+}
+
 function sourceDetails(source) {
   if (!source || source.status === 'disabled') return source ? 'Disabled' : 'Not yet checked';
   const parts = [];
   if (source.status === 'unavailable') {
+    if (activeBackup(source)) parts.push('Backup active · ' + source.backup.name);
     parts.push(source.count ? 'Cached headlines' : 'Source unavailable');
   }
   if (source.delivery === 'google_news') parts.push('Via Google News');
@@ -668,6 +695,7 @@ function sourceDetails(source) {
 }
 
 function renderSourceTabs(data) {
+  renderBackupStatus(data);
   orderSourceTabs(data);
   updateSourceSelection();
   $('source-directory').replaceChildren();
@@ -932,7 +960,7 @@ function renderSources() {
     const name = feed ? (source.name || source.id).replace(/ \(via Google News\)$/, '') + ' · ' + count : source.name;
     const li = element("li", "", name);
     const up = source.status === 'ok';
-    const label = up ? (source.primary_failure ? 'Backup' : 'Available') :
+    const label = feed && activeBackup(source) ? 'Backup active' : up ? (source.primary_failure ? 'Backup' : 'Available') :
       source.status === 'disabled' ? 'Disabled' : feed && source.count ? 'Cached' : 'Unavailable';
     li.append(element("span", up ? "positive" : "neutral", label));
     if (feed || source.note) li.append(element("small", "", feed ? sourceDetails(source) : source.note));

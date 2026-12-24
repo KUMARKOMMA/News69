@@ -461,8 +461,12 @@ class NewsService(CachedService):
         items = eligible
         # Compute before region/source/search/limit so tabs never lose publisher recency.
         source_latest = {feed.id: None for feed in self.feeds}
+        # Include a jump target even when a release is beyond the current page.
+        backup_links = {}
         for item in items:
             source_id = item['source_id']
+            if item.get('backup_for') == source_id and item.get('id'):
+                backup_links.setdefault(source_id, item['id'])
             stamp = story_timestamp(item)
             if stamp and stamp > (source_latest.get(source_id) or ''):
                 source_latest[source_id] = stamp
@@ -486,7 +490,7 @@ class NewsService(CachedService):
             publisher = next((x['source_id'] for x in eligible if x.get('id') == locate), None)
             result = {**result, 'story_index': index, 'story_source': publisher}
         return {**result, "items": [{k: v for k, v in item.items() if not k.startswith("_")} for item in items[offset:offset + limit]], "total": len(items), "limit": limit, "offset": offset,
-                "source": source, "sector": sector, "source_counts": counts, "source_latest": source_latest}
+                "source": source, "sector": sector, "source_counts": counts, "source_latest": source_latest, "backup_links": backup_links}
 
 
 

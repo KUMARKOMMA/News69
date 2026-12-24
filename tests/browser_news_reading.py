@@ -97,8 +97,24 @@ def check(browser, width):
         expect(number)
 
     try:
+        # A backup can be older than several pages of cached originals.
+        snapshot = APP.extensions['market_cache'].get('news', allow_stale=True)
+        snapshot['sources'][1]['backup'] = {'active': True, 'name': 'European Central Bank', 'count': 1}
+        snapshot['items'] = [dict(story(i), source_id='reuters', source='Reuters') for i in range(1, 65)]
+        snapshot['items'][60].update(backup_for='reuters', source='European Central Bank (backup)')
+        APP.extensions['market_cache'].set('news', snapshot, 300)
+        page.goto(ORIGIN)
+        verify(page.locator('#feed-backups')).to_contain_text('Backup active')
+        verify(page.locator('#feed-backups a')).to_contain_text('European Central Bank (1 release)')
+        assert page.locator('#feed-backups').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+        click('#feed-backups a')
+        expect(9)
+        verify(page.locator('#story-61.shared-story-highlight')).to_be_visible()
+        page.goto('about:blank')
+        seed()
         page.goto(ORIGIN)
         expect(1, 1)
+        verify(page.locator('#feed-backups')).to_be_empty()
         assert not page.locator('#news-notice').text_content()
         click('.source-panel:has(#source-list) summary')
         verify(page.locator('#source-list')).to_be_visible()
