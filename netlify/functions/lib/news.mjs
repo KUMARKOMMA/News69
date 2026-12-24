@@ -100,12 +100,16 @@ function uniqueStories(items) {
 }
 const MONEYCONTROL_RSS = "https://www.moneycontrol.com/rss/marketreports.xml";
 const MONEYCONTROL_MAP = "https://www.moneycontrol.com/news/news-sitemap.xml";
+const MONEYCONTROL_GOOGLE = "https://news.google.com/rss/search?q=site%3Amoneycontrol.com%2Fnews%2Fbusiness+when%3A7d&hl=en-US&gl=US&ceid=US%3Aen";
 
 // Read only the dated English business listings. Do not fetch article bodies
 // or treat an arbitrary sitemap, brand promotion or third-party link as news.
 function businessListings(raw) {
+  if (!/<urlset(?:\s|>)/.test(raw)) {
+    throw new Error(/<html(?:\s|>)/i.test(raw) ? "Publisher returned HTML" : "Missing news sitemap");
+  }
   const entries = [], blocks = [];
-  for (const [block] of raw.matchAll(/<url>[\s\S]*?<\/url>/g)) {
+  for (const [block] of raw.matchAll(/<url(?:\s[^>]*)?>[\s\S]*?<\/url>/g)) {
     if (!block.includes("https://www.moneycontrol.com/news/business/") || block.length > 16000) continue;
     blocks.push(block);
     if (blocks.length === 80) break;
@@ -116,11 +120,12 @@ function businessListings(raw) {
     const published = text(info?.["news:publication_date"]);
     const link = urlSafe(node?.loc);
     if (!link?.startsWith("https://www.moneycontrol.com/news/business/") ||
-        info?.["news:publication"]?.["news:language"] !== "en" ||
+        !/^en(?:-[a-z]{2})?$/i.test(text(info?.["news:publication"]?.["news:language"])) ||
         !Number.isFinite(Date.parse(published))) continue;
     entries.push({title:info["news:title"], link, pubDate:published});
     if (entries.length === 60) break;
   }
+  if (entries.length === 0) throw new Error("Missing business listings");
   return entries;
 }
 
@@ -238,7 +243,14 @@ function news69FeedPlan(source, previous) {
       /^https:\/\/news\.google\.com\/rss\/search\?q=site%3Areuters\.com%2Fbusiness\+when%3A7d&hl=en-US&gl=US&ceid=US%3Aen$/i.test(source.url)) {
     primary = source.url.replace("+when%3A7d", "+%28markets+OR+economy+OR+finance%29+when%3A1d");
   }
-  const fallback = urlFor(source.fallback_url);
+  let fallback = urlFor(source.fallback_url);
+  // The default US edition and the direct feed both failed. Substitute the
+  // publisher's home edition in the existing fallback slot, never add a poll.
+  if (useMap && source.fallback_url === MONEYCONTROL_GOOGLE &&
+      ((failures >= 3 && previous.failure_reason === "HTTP_503" && failures % 4 !== 0) ||
+       (!failures && previous?.edition === "IN" && previous.compact_successes < 6))) {
+    fallback = MONEYCONTROL_GOOGLE.replace("7d&hl=en-US&gl=US&ceid=US", "1d&hl=en-IN&gl=IN&ceid=IN");
+  }
   return { primary, useMap, fallback: fallback && fallback !== primary ? fallback : null, timeout: targeted ? 12000 : undefined };
 }
 function news69FeedFailure(error) {
@@ -246,6 +258,9 @@ function news69FeedFailure(error) {
   const http = /^(?:Publisher|Feed|Public page) returned HTTP (\d{3})$/.exec(msg);
   if (http) return "HTTP_" + http[1];
   if (msg.includes("No usable recent entries")) return "NoRecentEntries";
+  if (msg === "Publisher returned HTML") return "UnexpectedHtml";
+  if (msg === "Missing news sitemap") return "InvalidSitemap";
+  if (msg === "Missing business listings") return "MissingBusinessListings";
   if (msg.includes("outside the configured HTTPS")) return "UntrustedFeedHost";
   if (msg.includes("Feed exceeds")) return "FeedTooLarge";
   return error?.name || "FeedError";
@@ -282,13 +297,35 @@ async function collectSource(source, previous, previousItems) {
   }
   let selected = plan.useMap ? {...source, url:plan.primary, via_google:false} : source;
   let compact = !plan.useMap && plan.primary !== source.url;
+  let validated = {};
   try {
     let parsed;
     if (!(plan.fallback && previous.status === "ok" && Date.parse(primary.primary_retry_at) > now)) {
       try {
-        parsed = itemsFromXml(await fetchFeed(plan.primary, plan.timeout), selected);
+        const raw = await fetchFeed(plan.primary, plan.timeout);
+        // Axios routinely serves over 1 MB of duplicate XML on quiet ticks.
+        // Reuse only a full validated 60-story page after a successful fetch
+        // of identical bytes and identical publisher metadata. Never reuse on
+        // an outage, an incomplete page, expiry or a different source route.
+        const largeFeed = selected.id === "axios" && plan.primary === "https://api.axios.com/feed/" &&
+          !selected.via_google && raw.length >= 100_000;
+        if (largeFeed) {
+          const signature = createHash("sha256").update(JSON.stringify([selected.name, selected.region,
+            selected.publisher_domain])).update(raw).digest("hex");
+          const elapsed = now - Date.parse(previous.parsed_at);
+          if (previous.status === "ok" && previous.body_sha256 === signature &&
+              previous.count === 60 && elapsed >= 0 && elapsed < 3_600_000) {
+            const prior = previousItems.filter(item => item.source_id === selected.id);
+            if (prior.length === 60 && prior.every(item => item.id && item.headline && item.url &&
+                item.published_at && !item.stale && currentStory(item, now) &&
+                (!item.updated_at || Date.parse(item.updated_at) >= now - 7 * DAY))) parsed = prior;
+          }
+          validated = {body_sha256:signature, parsed_at:parsed ? previous.parsed_at : new Date(now).toISOString()};
+        }
+        if (!parsed) parsed = itemsFromXml(raw, selected);
       } catch (error) {
         if (!plan.fallback) throw error;
+        validated = {};
         primary.primary_failure = news69FeedFailure(error);
         primary.primary_failures = (previous.primary_failures || 0) + 1;
         const delay = recoveryDelay(primary.primary_failures);
@@ -312,11 +349,13 @@ async function collectSource(source, previous, previousItems) {
       }
     }
     return {items, status:{
+      ...validated,
       id:source.id, name:selected.name, status:"ok", delivery:feedDelivery(selected),
       count:items.length, checked_at:checked, last_success_at:checked,
       newest_story_at:items.map(storyTime).sort().at(-1) || null,
       consecutive_failures:0, retry_after_seconds:0,
       ...(plan.useMap ? {route:"business_map"} : {}),
+      ...(plan.useMap && selected.via_google && plan.fallback?.includes("&gl=IN&") ? {edition:"IN"} : {}),
       ...(source.id === "reuters" && plan.primary.includes("+%28markets+OR+economy+OR+finance%29+") ? {route:"business_query"} : {}),
       ...(selected.url === plan.fallback ? primary : {}),
       ...(compact ? {query_days:1, compact_successes:(previous.compact_successes || 0) + 1} : {})

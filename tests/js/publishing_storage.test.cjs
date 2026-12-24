@@ -44,6 +44,11 @@ test('oversized Telegram state converts atomically and preserves pending jobs, I
   assert.equal(sql.prepare('SELECT count(*) n FROM news69_state').get().n,1);
   failNext=false;
   assert.deepEqual(await staged.set(data,{onlyIfMatch:'1'}),{modified:true});
+  const detached=await staged.read();
+  assert.equal(detached.detachedSnapshot,true);
+  detached.data.primary.jobs[0].status='cancelled';
+  detached.data.secondary.seen={};
+  assert.deepEqual((await staged.read()).data,data);
   assert.equal(await staged.mayHaveWork('secondary'),false);
   assert.equal(await staged.mayHaveWork(null),true);
   assert.deepEqual((await old.read()).data,data);

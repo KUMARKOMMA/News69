@@ -57,4 +57,16 @@ export async function fetchPublicPage(url, hosts, timeout, headers, complete) {
   if (response.status !== 200) throw new Error("Publisher returned HTTP " + response.status);
   return response.body;
 }
-export const fetchFeed = (url, timeout) => fetchPublicPage(url, null, timeout);
+export function fetchFeed(url, timeout) {
+  // Ask for XML on the stock publisher routes. Keep custom transports and
+  // existing URL checks unchanged. Request uncompressed XML for the sitemap.
+  if (url === "https://www.moneycontrol.com/news/news-sitemap.xml") {
+    return fetchPublicPage(url, ["www.moneycontrol.com"], timeout, {
+      Accept: "application/xml, text/xml;q=0.9", "Accept-Encoding": "identity"
+    });
+  }
+  if (url.startsWith("https://news.google.com/rss/search?")) {
+    return fetchPublicPage(url, null, timeout, {Accept:"application/rss+xml, application/xml;q=0.9, text/xml;q=0.8"});
+  }
+  return fetchPublicPage(url, null, timeout);
+}

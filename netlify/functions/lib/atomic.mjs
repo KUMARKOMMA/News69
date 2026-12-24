@@ -17,7 +17,8 @@ export function atomicUpdater(backend) {
       const store = key === "publishing:state" && deliveryTarget && backend.deliveryStore
         ? backend.deliveryStore(deliveryTarget) : backend;
       const old = await store.getWithMetadata(key, { type: "json" });
-      const value = structuredClone(old?.data ?? fallback);
+      const value = key === "publishing:state" && old?.detachedSnapshot === true
+        ? old.data : structuredClone(old?.data ?? fallback);
       const result = change(value);
       if (result === SKIP_WRITE) return null;
       if (Buffer.byteLength(JSON.stringify(value)) > 4_800_000) {

@@ -87,7 +87,9 @@ export function publishingRecords(db, allowConversion) {
       const name = section + '-' + key;
       if (Object.hasOwn(manifest.counts, name)) data[section][key] = field(name);
     }
-    return {data, etag:String(head.version), metadata:{}};
+    // All parts were freshly JSON-decoded in this read. The caller owns
+    // the snapshot, including on a CAS retry. No object is shared or cached.
+    return {data, etag:String(head.version), metadata:{}, detachedSnapshot:true};
   }
 
   async function writeOnce(data, options, target) {

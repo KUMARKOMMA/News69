@@ -215,3 +215,76 @@ test('a prolonged Reuters 503 rotates the stock Google query only',()=>{
   const custom='https://example.org/approved';
   assert.equal(ctx.news69FeedPlan({...stock,url:custom},prior).primary,custom);
 });
+
+test('a sitemap response distinguishes HTML, missing listings and old news', () => {
+  const {ctx}=feedFixture([]);
+  const src={id:'moneycontrol',url:'https://www.moneycontrol.com/news/news-sitemap.xml'};
+  const reason=raw=>{
+    try { ctx.itemsFromXml(raw,src); } catch(error) { return ctx.news69FeedFailure(error); }
+  };
+  assert.equal(reason('<!doctype html><html><title>Temporarily unavailable</title></html>'),'UnexpectedHtml');
+  assert.equal(reason('no xml'),'InvalidSitemap');
+  assert.equal(reason('<urlset></urlset>'),'MissingBusinessListings');
+  const xml='<urlset><url xmlns="urn:fixture"><loc>https://www.moneycontrol.com/news/business/a</loc>'+
+    '<news:news><news:publication><news:language>en-IN</news:language></news:publication>'+
+    '<news:publication_date>2026-12-22T09:59:00Z</news:publication_date><news:title>Valid headline</news:title></news:news></url></urlset>';
+  assert.equal(ctx.itemsFromXml(xml,src).length,1);
+  assert.equal(reason(xml.replace('2026-12-22','2024-12-22')),'NoRecentEntries');
+  assert.equal(reason(xml.replace('en-IN','fr')),'MissingBusinessListings');
+});
+
+test('Moneycontrol can use the Indian edition in the existing retry slot only',()=>{
+  const {ctx}=feedFixture([]);
+  const src={...sources[1],fallback_url:'https://news.google.com/rss/search?q=site%3Amoneycontrol.com%2Fnews%2Fbusiness+when%3A7d&hl=en-US&gl=US&ceid=US%3Aen'};
+  const prev={route:'business_map',status:'unavailable',failure_reason:'HTTP_503',consecutive_failures:9};
+  const plan=ctx.news69FeedPlan(src,prev);
+  assert.equal(plan.primary,'https://www.moneycontrol.com/news/news-sitemap.xml');
+  assert.match(plan.fallback,/when%3A1d&hl=en-IN&gl=IN&ceid=IN%3Aen$/);
+  assert.equal(ctx.news69FeedPlan(src,{}).fallback,src.fallback_url);
+  const custom='https://example.org/owner.xml';
+  assert.equal(ctx.news69FeedPlan({...src,fallback_url:custom},prev).fallback,custom);
+  assert.equal(ctx.news69FeedPlan({...src,url:custom},prev).primary,custom);
+});
+
+test('large RSS reuses a complete page only after a fresh identical response',async()=>{
+  const src={id:'axios',url:'https://api.axios.com/feed/',name:'Axios',region:'US'};
+  const raw=xml(...Array.from({length:60},(_,i)=>entry(i,'Story '+i,'2026-12-22T09:00:00Z',
+    '<description>'+'x'.repeat(1900)+'</description>')));
+  let body=raw,calls=0;
+  const {ctx,advance}=feedFixture([src],async()=>{calls++;if(!body)throw Error('Publisher returned HTTP 503');return body});
+  let parses=0;
+  const parse=ctx.itemsFromXml;
+  ctx.itemsFromXml=(...args)=>{parses++;return parse(...args)};
+  const a=await ctx.collectNews();
+  assert.equal(a.items.length,60);
+  advance(5);
+  const b=await ctx.collectNews();
+  assert.equal(parses,1);
+  assert.equal(calls,2);
+  assert.equal(b.sources[0].parsed_at,a.sources[0].parsed_at);
+  assert.notEqual(b.sources[0].last_success_at,a.sources[0].last_success_at);
+  b.items.pop();
+  advance(5);
+  await ctx.collectNews();
+  assert.equal(parses,2);
+  body=raw.replace('Story 0','Changed headline');
+  advance(5);
+  assert.equal((await ctx.collectNews()).items[0].headline,'Changed headline');
+  assert.equal(parses,3);
+  src.region='India';
+  advance(5);
+  assert.equal((await ctx.collectNews()).items[0].region,'India');
+  assert.equal(parses,4);
+  advance(60);
+  await ctx.collectNews();
+  assert.equal(parses,5);
+  body=null;
+  advance(5);
+  const bad=await ctx.collectNews();
+  assert.equal(bad.sources[0].status,'unavailable');
+  assert.ok(bad.items.every(i=>i.stale));
+  body=raw;
+  advance(5);
+  assert.equal((await ctx.collectNews()).items[0].stale,false);
+  assert.equal(parses,6);
+});
